@@ -232,9 +232,11 @@ describe('CLI process outside the project', () => {
                 port: 9448,
                 tracked: []
             })
-            writeFileSync(file, 'existing settings')
-            expect(run(args, pkg.path)).toMatchObject(success)
-            expect(readFileSync(file, 'utf8')).toBe('existing settings')
+            for (const invalid of ['malformed JSON', '{"port":0,"tracked":null}']) {
+                writeFileSync(file, invalid)
+                expect(run(args, pkg.path)).toMatchObject(success)
+                expect(readFileSync(file, 'utf8')).toBe(invalid)
+            }
         })
 
         test('the install hook skips local installs, initializes globally and preserves upgrades', () => {

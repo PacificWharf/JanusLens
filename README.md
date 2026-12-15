@@ -9,9 +9,10 @@ A live, local-first code review workspace for iterative development.
 A [Pacific Wharf project](https://github.com/PacificWharf/JanusLens) · [MIT license](LICENSE) ·
 [Technical specification](DEVELOPMENT.md) · [Roadmap](ROADMAP.md)
 
-> **Development status** — The CLI creates the per-user configuration, prints its location, displays
-> help, reports its version and validates arguments. Configuration editing, the server, repository
-> monitoring, diagnostics and browser workspace are planned.
+> **Development status** — The CLI initializes settings, prints the file path, displays help,
+> reports its version and checks arguments. The configuration service can read and validate
+> settings. Editing, the server, repository monitoring, diagnostics and browser workspace are
+> planned.
 
 ## Try the CLI today
 
@@ -140,7 +141,8 @@ januslens monitor | tee -a debug.log
 ## Configuration
 
 Run `januslens config` from any directory to get the absolute path to your settings file. The
-command prints one line so you can use it in shell commands.
+command prints one line so you can use it in shell commands. It skips validation so you can locate
+and repair the file even when its contents are invalid.
 
 | Platform | Configuration file                                                                                                        |
 | -------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -160,12 +162,26 @@ runs leave existing files untouched. New files contain these defaults.
 }
 ```
 
+### Configuration rules
+
+The file must contain a JSON object. Missing settings use the defaults above. An explicit `null` is
+invalid for any of the three settings.
+
+- `host` accepts an IPv4 address, an IPv6 address without brackets or a hostname such as
+  `localhost`. Keep the port separate.
+- `port` must be a JSON integer from 1 through 65535.
+- `tracked` must be an array of absolute paths for the machine running JanusLens. Repeated identical
+  paths count once, in order of first appearance.
+
+The reader keeps extra properties separate and leaves the file unchanged, even on errors. It checks
+syntax without looking up the host, opening a port or accessing the listed paths. Commands that use
+these settings are still planned.
+
 ### Planned settings and browser storage
 
-The CLI does not yet read or validate settings. `tracked` will hold absolute Git working-tree roots.
-Display names will normally come from directory names. You'll be able to manage the list with the
-CLI and edit settings in the browser or JSON file. Tracking changes will take effect live. Host or
-port changes may require a restart.
+`tracked` will hold absolute Git working-tree roots. Display names will normally come from directory
+names. You'll be able to manage the list with the CLI and edit settings in the browser or JSON file.
+Tracking changes will take effect live. Host or port changes may require a restart.
 
 Each reviewing browser keeps checkpoints, including reviewed file content, and annotations in
 IndexedDB. Preferences live in localStorage. These stay on that device across normal restarts.

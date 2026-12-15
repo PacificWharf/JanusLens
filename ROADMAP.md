@@ -49,7 +49,7 @@ implementing affected behavior. Completing a phase does not authorize the next p
 
 ## Phase 2 — CLI and configuration management
 
-### 2.1 Configuration location and initialization
+### 2.1 Configuration location, initialization and validation
 
 - [x] **2.1.1** Resolve the per-user configuration path on Linux, Windows and macOS. Verify XDG
       overrides and confirm `januslens config` reports the same location from unrelated directories.
@@ -57,12 +57,19 @@ implementing affected behavior. Completing a phase does not authorize the next p
       [documented defaults](DEVELOPMENT.md#configuration-lifecycle) on first use and when practical
       during global installation. Preserve existing files on repeated runs and upgrades. Report
       initialization failures on stderr.
-- [ ] **2.1.3** Distinguish missing, unreadable and malformed files. Report invalid settings without
-      overwriting them.
+- [x] **2.1.3** Read and
+      [validate settings](DEVELOPMENT.md#reading-and-validating-settings-implemented). Distinguish
+      missing, unreadable and malformed files. Report all invalid properties together. Apply
+      defaults and deduplicate identical paths in memory. Preserve unknown properties and leave the
+      file unchanged. Keep `januslens config` usable with invalid settings.
 
 **Manual verification of 2.1.1 and 2.1.2 passed on Linux.** The maintainer confirmed that the
 globally linked CLI initialized the configuration, printed the expected path with `januslens config`
 and displayed help and the package version. Native Windows and macOS verification remains pending.
+
+**Verification of 2.1.3 passed on Linux.** Isolated tests confirmed that reads preserved file
+contents and modification times. The compiled reader reported denied access, and the linked CLI
+printed the path for both malformed JSON and invalid settings.
 
 ### 2.2 Configuration writes
 

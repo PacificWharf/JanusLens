@@ -58,10 +58,10 @@ Docker, a database server or an authentication framework.
 | Presentation preferences                   | Browser localStorage, independent of server configuration.                                                               |
 | Server log history                         | Bounded circular buffer in server memory for the lifetime of one process.                                                |
 
-The current build implements command discovery, argument validation, version reporting and
-configuration location and initialization. Express and `ws` are dependencies. Configuration parsing
-and editing, server operations, tracking, log storage and monitoring remain planned. Add the
-remaining libraries only in the work items that use them.
+The CLI supports command discovery, argument validation, version reporting and configuration path
+discovery. The configuration service initializes, reads and validates settings. Express and `ws` are
+dependencies. Configuration editing, server operations, tracking, log storage and monitoring remain
+planned. Add the remaining libraries only in the work items that use them.
 
 ## Installation and command line
 
@@ -189,10 +189,33 @@ byte on every invocation, installation and upgrade. Write these defaults only on
 }
 ```
 
-### Reading and updating settings (planned)
+### Reading and validating settings (implemented)
 
-- Distinguish missing, unreadable and malformed files. Report invalid settings without replacing
-  them.
+`readConfig` reads an existing JSON file. `parseConfig` accepts text and `validateConfig` accepts a
+decoded JSON value. The latter two take a file path for diagnostics and perform no I/O. All three
+return `config` with the effective settings and `unknownProperties` with the remaining JSON values.
+Only the three known settings affect the application.
+
+- Require a JSON object. Apply the initialization defaults to omitted properties in memory. Reject
+  explicit `null` and values of the wrong type without coercion.
+- Accept IPv4 and unbracketed IPv6 literals using Node's `isIP`. Check hostname labels using their
+  ASCII representation, allowing a final dot. Labels contain 1 to 63 letters, digits or hyphens and
+  start and end with a letter or digit. Limit the name to 253 characters excluding the final dot.
+  Retain the original spelling.
+- Require `port` to be an integer from 1 through 65535.
+- Require `tracked` to be an array of absolute path strings in the host platform's syntax. Reject
+  embedded NULs and paths that depend on a current directory or drive. Keep the first occurrence of
+  each exact string, preserving order, case and path spelling.
+- Skip DNS resolution, binding, port availability, filesystem checks on tracked paths and Git
+  discovery. Those checks belong to operations that need them.
+
+Report missing and unreadable files separately from malformed JSON and invalid settings. Identify
+the file and report all detectable property errors together, with array indexes, expected values and
+the received scalar or container type. A read never initializes or rewrites the file. Keep
+`januslens config` independent of the reader so invalid contents cannot prevent path discovery.
+
+### Updating settings (planned)
+
 - `host` and `port` define the listener. `tracked` contains absolute paths to Git working-tree
   roots. Use the directory name as the normal display name. Two roots with the same name remain
   distinct.
