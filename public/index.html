@@ -23,6 +23,7 @@
                 <button
                     id="toggle"
                     class="icon"
+                    title="Open sidebar"
                     aria-label="Open sidebar"
                     aria-controls="sidebar"
                     aria-expanded="false"
@@ -32,69 +33,45 @@
                         <path d="M9 4v16" />
                     </svg>
                 </button>
-                <img src="/januslens.svg" width="36" height="36" alt="" />
+                <img src="/januslens.svg" width="30" height="30" alt="" />
                 <div class="brand">
                     <h1>JanusLens</h1>
                     <span id="connection" role="status">Disconnected</span>
                 </div>
-                <span class="version">v{{version}}</span>
-                <span id="updated"></span>
-                <button type="button" id="refresh">
+                <button
+                    id="gear"
+                    class="icon"
+                    aria-label="Settings"
+                    title="Settings"
+                    aria-haspopup="dialog"
+                    aria-controls="settings"
+                >
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M20 4v6h-6M4 20v-6h6M20 10a8 8 0 0 0-14-3M4 14a8 8 0 0 0 14 3" />
+                        <path
+                            d="m10 2-.6 2.3-2 .9L5 4l-2.2 3.8L4.6 9.5v5L2.8 16.2 5 20l2.4-1.2 2 .9L10 22h4l.6-2.3 2-.9L19 20l2.2-3.8-1.8-1.7v-5l1.8-1.7L19 4l-2.4 1.2-2-.9L14 2z"
+                        />
+                        <circle cx="12" cy="12" r="3.5" />
                     </svg>
-                    Refresh
                 </button>
             </div>
         </header>
-        <div id="workspace">
-            <div id="backdrop"></div>
-            <aside id="sidebar" aria-label="Repository navigation">
-                <div class="modes">
-                    <button id="explorer-mode" aria-controls="explorer" aria-pressed="true">
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                            <path
-                                d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
-                            />
-                        </svg>
-                        Explorer
-                    </button>
-                    <button id="changes-mode" aria-controls="changes" aria-pressed="false">
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                            <circle cx="6" cy="5" r="3" />
-                            <circle cx="6" cy="19" r="3" />
-                            <circle cx="18" cy="9" r="3" />
-                            <path d="M6 8v8m12-4v1a6 6 0 0 1-6 6H9" />
-                        </svg>
-                        Changes <span id="total"></span>
-                    </button>
-                    <button class="icon" id="close" aria-label="Close sidebar">
+        <dialog id="settings" aria-labelledby="settings-title">
+            <div class="settings-body">
+                <div class="settings-heading">
+                    <h2 id="settings-title">Settings</h2>
+                    <button
+                        class="icon"
+                        id="close-settings"
+                        title="Close settings"
+                        aria-label="Close settings"
+                    >
                         <svg viewBox="0 0 24 24" aria-hidden="true">
                             <path d="M6 6l12 12M18 6 6 18" />
                         </svg>
                     </button>
                 </div>
-                <section id="explorer" aria-label="Explorer">
-                    <label class="filter"
-                        >Show ignored files<input type="checkbox" id="ignored" checked
-                    /></label>
-                    <ul id="tree" aria-label="Repository files"></ul>
-                </section>
-                <section id="changes" aria-label="Changed files" hidden>
-                    <label class="filter"
-                        >Hide reviewed files<input type="checkbox" id="hide-reviewed"
-                    /></label>
-                    <ul id="files"></ul>
-                </section>
-                <div
-                    id="resize"
-                    role="separator"
-                    aria-label="Sidebar width"
-                    aria-orientation="vertical"
-                    tabindex="0"
-                ></div>
-            </aside>
-            <main>
+                <h3>Repository</h3>
+                <p id="no-repository">No repository selected</p>
                 <section id="repository" aria-label="Repository" hidden>
                     <div>
                         <label class="picker">
@@ -131,32 +108,34 @@
                     <h2 id="heading" aria-live="polite">Changed files <span id="count"></span></h2>
                     <div id="counts"></div>
                 </div>
-                <p id="live-error" role="status" hidden></p>
-                <p id="storage-error" role="alert" hidden></p>
-                <section id="selection" hidden aria-live="polite">
-                    <div id="file-icon"></div>
-                    <h2 id="file-name" tabindex="-1"></h2>
-                    <p id="file-path"></p>
-                    <span id="file-status"></span>
-                    <div id="tools" role="group" aria-label="File controls">
-                        <div id="view-modes" role="group" aria-label="File view">
-                            <span id="markdown-modes" hidden>
-                                <button id="view-rendered" aria-pressed="true">Rendered</button>
-                            </span>
-                            <button id="view-source" aria-pressed="false">Source</button>
-                            <button id="view-diff" aria-pressed="false">Diff</button>
-                        </div>
-                        <span id="language"></span>
+
+                <div class="settings-row">
+                    <span id="updated"></span
+                    ><button type="button" id="refresh">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path
+                                d="M20 4v6h-6M4 20v-6h6M20 10a8 8 0 0 0-14-3M4 14a8 8 0 0 0 14 3"
+                            />
+                        </svg>
+                        Refresh
+                    </button>
+                </div>
+                <h3>Code viewer</h3>
+                <div class="settings-row">
+                    Font size
+                    <div class="stepper">
                         <button
-                            id="smaller"
+                            id="settings-smaller"
+                            class="icon"
                             aria-label="Decrease font size"
                             title="Decrease font size"
                         >
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
                         </button>
-                        <span id="font-size"></span>
+                        <span id="settings-size"></span>
                         <button
-                            id="larger"
+                            id="settings-larger"
+                            class="icon"
                             aria-label="Increase font size"
                             title="Increase font size"
                         >
@@ -164,40 +143,208 @@
                                 <path d="M5 12h14M12 5v14" />
                             </svg>
                         </button>
+                    </div>
+                </div>
+                <label class="filter">Wrap lines<input id="settings-wrap" type="checkbox" /></label>
+                <span class="version">JanusLens v{{version}}</span>
+            </div>
+        </dialog>
+        <div id="workspace">
+            <div id="backdrop"></div>
+            <aside id="sidebar" aria-label="Repository navigation">
+                <div id="context" hidden>
+                    <strong id="sidebar-name"></strong
+                    ><span class="branch">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <circle cx="6" cy="18" r="3" />
+                            <circle cx="18" cy="6" r="3" />
+                            <path d="M6 3v12m0 0c0-5 12 0 12-6" />
+                        </svg>
+                        <bdi id="sidebar-branch"></bdi
+                    ></span>
+                </div>
+                <div class="modes">
+                    <button id="explorer-mode" aria-controls="explorer" aria-pressed="true">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path
+                                d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+                            />
+                        </svg>
+                        Explorer
+                    </button>
+                    <button id="changes-mode" aria-controls="changes" aria-pressed="false">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <circle cx="6" cy="5" r="3" />
+                            <circle cx="6" cy="19" r="3" />
+                            <circle cx="18" cy="9" r="3" />
+                            <path d="M6 8v8m12-4v1a6 6 0 0 1-6 6H9" />
+                        </svg>
+                        Changes <span id="total"></span>
+                    </button>
+                    <button
+                        class="icon"
+                        id="close"
+                        title="Close sidebar"
+                        aria-label="Close sidebar"
+                    >
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M6 6l12 12M18 6 6 18" />
+                        </svg>
+                    </button>
+                </div>
+                <section id="explorer" aria-label="Explorer">
+                    <label class="filter"
+                        >Show ignored files<input type="checkbox" id="ignored" checked
+                    /></label>
+                    <ul id="tree" aria-label="Repository files"></ul>
+                </section>
+                <section id="changes" aria-label="Changed files" hidden>
+                    <label class="filter"
+                        >Hide reviewed files<input type="checkbox" id="hide-reviewed"
+                    /></label>
+                    <ul id="files"></ul>
+                </section>
+                <div
+                    id="resize"
+                    role="separator"
+                    aria-label="Sidebar width"
+                    aria-orientation="vertical"
+                    tabindex="0"
+                ></div>
+            </aside>
+            <main>
+                <p id="live-error" role="status" hidden></p>
+                <p id="storage-error" role="alert" hidden></p>
+                <section id="selection" hidden aria-live="polite">
+                    <div id="file-icon"></div>
+                    <h2 id="breadcrumb" tabindex="0">
+                        <span id="file-path"></span><bdi id="file-name"></bdi>
+                    </h2>
+                    <p id="file-hint">Choose a file in Explorer or Changes.</p>
+                    <span id="file-status"></span>
+                    <div id="tools" role="group" aria-label="File controls">
+                        <div id="view-modes" role="group" aria-label="File view">
+                            <span id="markdown-modes" hidden>
+                                <button
+                                    id="view-rendered"
+                                    aria-label="Rendered"
+                                    title="Rendered"
+                                    aria-pressed="true"
+                                >
+                                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                                        <path
+                                            d="M2 12Q12 -3 22 12Q12 27 2 12ZM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0"
+                                        /></svg
+                                    ><span>Rendered</span>
+                                </button>
+                            </span>
+                            <button
+                                id="view-source"
+                                aria-label="Source"
+                                title="Source"
+                                aria-pressed="false"
+                            >
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-15-2 18" /></svg
+                                ><span>Source</span>
+                            </button>
+                            <button
+                                id="view-diff"
+                                aria-label="Diff"
+                                title="Diff"
+                                aria-pressed="false"
+                            >
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M5 3h14v18H5zM9 8h6m-3-3v6m-3 5h6" /></svg
+                                ><span>Diff</span>
+                            </button>
+                        </div>
+                        <span id="language"></span>
+                        <span id="review-status"></span>
                         <button
-                            id="wrap"
-                            aria-label="Wrap lines"
-                            title="Wrap lines"
-                            aria-pressed="false"
-                        >
-                            <svg viewBox="0 0 24 24" aria-hidden="true">
-                                <path d="M3 5h18M3 10h14a4 4 0 0 1 0 8h-5m3-3-3 3 3 3M3 17h4" />
-                            </svg>
-                        </button>
-                        <button
-                            id="copy"
-                            aria-label="Copy entire file"
-                            title="Copy entire file"
+                            id="mark-reviewed"
+                            aria-label="Mark reviewed"
+                            title="Mark reviewed"
                             disabled
                         >
                             <svg viewBox="0 0 24 24" aria-hidden="true">
-                                <rect x="8" y="8" width="12" height="13" rx="2" />
-                                <path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2" />
-                            </svg>
+                                <path d="M4 12l5 5L21 5" /></svg
+                            ><span>Mark reviewed</span>
                         </button>
-                        <span id="feedback" role="status"></span>
-                    </div>
-                    <div id="review-bar">
-                        <span id="review-status"></span>
-                        <button id="mark-reviewed" disabled>Mark reviewed</button>
                         <button
-                            id="clear-checkpoint"
-                            aria-label="Clear checkpoint"
-                            title="Clear checkpoint"
+                            id="more"
+                            aria-label="More file controls"
+                            title="More file controls"
+                            popovertarget="viewer-options"
                             hidden
                         >
-                            Clear
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <circle cx="5" cy="12" r="1" />
+                                <circle cx="12" cy="12" r="1" />
+                                <circle cx="19" cy="12" r="1" />
+                            </svg>
                         </button>
+                        <div id="viewer-options">
+                            <span id="review-detail"></span>
+                            <button
+                                id="clear-checkpoint"
+                                aria-label="Clear checkpoint"
+                                title="Clear checkpoint"
+                                hidden
+                            >
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <path
+                                        d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"
+                                    /></svg
+                                ><span>Clear checkpoint</span>
+                            </button>
+                            <div class="stepper" id="font-controls">
+                                <span>Font size</span>
+                                <button
+                                    id="smaller"
+                                    aria-label="Decrease font size"
+                                    title="Decrease font size"
+                                >
+                                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                                        <path d="M5 12h14" />
+                                    </svg>
+                                </button>
+                                <span id="font-size"></span>
+                                <button
+                                    id="larger"
+                                    aria-label="Increase font size"
+                                    title="Increase font size"
+                                >
+                                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                                        <path d="M5 12h14M12 5v14" />
+                                    </svg>
+                                </button>
+                            </div>
+                            <button
+                                id="wrap"
+                                aria-label="Wrap lines"
+                                title="Wrap lines"
+                                aria-pressed="false"
+                            >
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M3 5h18M3 10h14a4 4 0 0 1 0 8h-5m3-3-3 3 3 3M3 17h4" />
+                                </svg>
+                                <span>Wrap lines</span>
+                            </button>
+                            <button
+                                id="copy"
+                                aria-label="Copy entire file"
+                                title="Copy entire file"
+                                disabled
+                            >
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <rect x="8" y="8" width="12" height="13" rx="2" />
+                                    <path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2" />
+                                </svg>
+                                <span>Copy entire file</span>
+                            </button>
+                        </div>
+                        <span id="feedback" role="status"></span>
                     </div>
                     <div id="diff-bar" hidden>
                         <select id="comparison" aria-label="Git comparison">

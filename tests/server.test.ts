@@ -289,6 +289,67 @@ describe('Express development server', () => {
                 await closed
             }
         }
+        test('keeps the filename and review controls visible while moving tools into drawers', async () => {
+            const root = emptyRepository(join(sandbox.path, 'workspace'))
+            const other = emptyRepository(join(sandbox.path, 'other'))
+            const directory = 'a long directory name '.repeat(4).trim()
+            mkdirSync(join(root, directory))
+            writeFileSync(join(root, directory, 'sample.ts'), 'const sample = true')
+            const base = new URL(await serveRepositories([root, other])).origin
+            await runBrowser(
+                base,
+                `
+                const frame = document.querySelector('iframe')
+                frame.width = 320
+                frame.height = 640
+                const find = selector => frame.contentDocument.querySelector(selector)
+                const wait = async ready => {
+                    while (!ready()) await new Promise(resolve => setTimeout(resolve, 25))
+                }
+                const run = async () => {
+                    await wait(() => find('#files [data-file]') && find('#sidebar').inert)
+                    find('#toggle').click()
+                    if (!find('#sidebar-branch').offsetWidth || find('#sidebar-branch').textContent !== 'main')
+                        throw Error('Missing sidebar branch')
+                    find('#changes-mode').click()
+                    find('#files [data-file]').click()
+                    const trail = find('#breadcrumb')
+                    await wait(() => find('#code .line') && trail.scrollLeft > 0)
+                    if (find('#code').style.fontSize !== '14px') throw Error('Unexpected default code size')
+                    if (!find('#sidebar').inert || trail.textContent.trim() !== '${directory}/sample.ts' ||
+                        trail.scrollWidth - trail.clientWidth - trail.scrollLeft > 1 ||
+                        !find('#mark-reviewed').offsetWidth || find('main').scrollWidth > 320)
+                        throw Error('Narrow file header')
+                    find('#more').click()
+                    if (!find('#larger').offsetWidth) throw Error('Missing overflow controls')
+                    find('#larger').click()
+                    find('#more').click()
+                    find('#gear').click()
+                    if (!find('#settings').open || find('#settings-size').textContent !== '15' ||
+                        !find('#refresh').offsetWidth) throw Error('Missing settings')
+                    find('#refresh').click()
+                    await wait(() => !find('#settings').open && find('#code .line'))
+                    frame.width = 1280
+                    await wait(() => find('#more').hidden && find('#copy').offsetWidth)
+                    if (find('#code').style.fontSize !== '15px') throw Error('Lost code size')
+                    for (let i = 0; i < 6; i++) find('#smaller').click()
+                    find('#gear').click()
+                    find('#settings-smaller').click()
+                    if (find('#code').style.fontSize !== '8px' || find('#diff').style.fontSize !== '8px' ||
+                        !find('#smaller').disabled || !find('#settings-smaller').disabled ||
+                        localStorage['januslens.fontSize'] !== '8') throw Error('Incorrect minimum code size')
+                    const picker = find('#repositories')
+                    picker.selectedIndex = 1
+                    picker.dispatchEvent(new Event('change'))
+                    await wait(() => find('#sidebar-name').textContent === 'other')
+                    if (find('#settings').open) throw Error('Settings stayed open')
+                    finish('passed')
+                }
+                run()
+            `
+            )
+        }, 15000)
+
         test('updates navigation without replacing the active document, then catches up after resuming', async () => {
             const root = emptyRepository(join(sandbox.path, 'live'))
             const source = join(root, 'app.ts')

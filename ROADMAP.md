@@ -301,6 +301,11 @@ desktop resizing and collapse, mobile dismissal, file selection in both modes, p
 position and restored preferences. The maintainer manually verified and approved the Explorer
 layout, appearance and navigation on mobile.
 
+Chromium checks of the compact workspace covered 280–1800 CSS pixels, including tablet widths. They
+verified both drawers, focus and dismissal, repository switching, long breadcrumbs, toolbar
+overflow, review actions, manual refresh and diff controls. The Settings drawer keeps browser
+preferences and repository selection separate from the planned server settings work in 5.5.
+
 ### 5.2 Source viewer and preferences
 
 - [x] **5.2.1** Show syntax-highlighted source with line numbers. Verify copying selected code and

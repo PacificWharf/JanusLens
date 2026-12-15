@@ -284,7 +284,8 @@ const setupSidebar = (onOpen: () => void) => {
         document.querySelector('header')!.inert = modal
         document.querySelector('main')!.inert = modal
         toggle.setAttribute('aria-expanded', String(open))
-        toggle.setAttribute('aria-label', open ? 'Collapse sidebar' : 'Open sidebar')
+        toggle.title = open ? 'Collapse sidebar' : 'Open sidebar'
+        toggle.setAttribute('aria-label', toggle.title)
         if (open) onOpen()
         if (modal) element('close').focus({ preventScroll: true })
     }
@@ -324,7 +325,7 @@ const setupSidebar = (onOpen: () => void) => {
     return () => {
         if (narrow.matches) {
             show(false)
-            element('file-name').focus({ preventScroll: true })
+            element('breadcrumb').focus({ preventScroll: true })
         }
     }
 }
@@ -338,6 +339,12 @@ const startViewer = async () => {
         await import('./review.js')
     const picker = element('repositories') as HTMLSelectElement
     const refresh = element('refresh') as HTMLButtonElement
+    const settings = element('settings') as HTMLDialogElement
+    element('gear').addEventListener('click', () => settings.showModal())
+    element('close-settings').addEventListener('click', () => settings.close())
+    settings.addEventListener('click', (event) => {
+        if (event.target === settings) settings.close()
+    })
     const newer = element('new-changes')
     const liveError = element('live-error')
     let entries: Repository[] = []
@@ -497,12 +504,14 @@ const startViewer = async () => {
         const status = element('review-status')
         const state = stateOf(selection)
         status.textContent = storageAvailable ? state : 'Review unavailable'
-        status.dataset.review = state
+        status.dataset.review = storageAvailable ? state : 'Unable to verify'
+        status.title = status.textContent
         if (saved) {
             const date = new Date(saved.timestamp)
             const time = document.createElement('time')
             time.dateTime = date.toISOString()
             time.title = date.toLocaleString()
+            status.title += ` · ${time.title}`
             time.textContent = date.toLocaleString(undefined, {
                 month: 'short',
                 day: 'numeric',
@@ -511,6 +520,7 @@ const startViewer = async () => {
             })
             status.append(time)
         }
+        element('review-detail').textContent = status.title
         const option = element('checkpoint-option') as HTMLOptionElement
         option.hidden = !saved && !(comparing && comparison.value === 'checkpoint')
         option.disabled = !saved
@@ -535,7 +545,18 @@ const startViewer = async () => {
         split = !split
         layoutDiff()
     })
+    const options = element('viewer-options')
+    const more = element('more')
+    options.addEventListener('beforetoggle', () => {
+        options.style.top = `${more.getBoundingClientRect().bottom + 2}px`
+    })
     new ResizeObserver(([entry]) => {
+        // Keep the same controls and handlers when they move into the overflow menu.
+        const inline = entry.contentRect.width >= 780
+        if (more.hidden !== inline) {
+            more.hidden = inline
+            options.popover = inline ? null : 'auto'
+        }
         const enoughSpace = entry.contentRect.width >= 840
         if (wide !== enoughSpace) {
             wide = enoughSpace
@@ -550,24 +571,33 @@ const startViewer = async () => {
     const narrow = matchMedia('(max-width: 47.99rem)')
     let wrapPreference = readPreference('wrap')
     let fontSize = Number(readPreference('fontSize')) || 14
+    const settingsWrap = element('settings-wrap') as HTMLInputElement
+    const settingsSmaller = element('settings-smaller') as HTMLButtonElement
+    const settingsLarger = element('settings-larger') as HTMLButtonElement
     const controls = () => {
         const enabled = wrapPreference === null ? narrow.matches : wrapPreference === 'true'
         pane.classList.toggle('wrapped', enabled)
         wrap.setAttribute('aria-pressed', String(enabled))
-        fontSize = Math.max(12, Math.min(24, Math.round(fontSize)))
-        smaller.disabled = fontSize === 12
+        settingsWrap.checked = enabled
+        fontSize = Math.max(8, Math.min(24, Math.round(fontSize)))
+        smaller.disabled = fontSize === 8
         larger.disabled = fontSize === 24
+        settingsSmaller.disabled = smaller.disabled
+        settingsLarger.disabled = larger.disabled
+        element('settings-size').textContent = String(fontSize)
         element('font-size').textContent = String(fontSize)
         code.style.fontSize = `${fontSize}px`
         diff.style.fontSize = code.style.fontSize
     }
     controls()
     narrow.addEventListener('change', controls)
-    wrap.addEventListener('click', () => {
-        wrapPreference = String(!pane.classList.contains('wrapped'))
+    const setWrap = (enabled: boolean) => {
+        wrapPreference = String(enabled)
         savePreference('wrap', wrapPreference)
         controls()
-    })
+    }
+    settingsWrap.addEventListener('change', () => setWrap(settingsWrap.checked))
+    wrap.addEventListener('click', () => setWrap(!pane.classList.contains('wrapped')))
     const adjustSize = (delta: number) => {
         fontSize += delta
         controls()
@@ -575,11 +605,14 @@ const startViewer = async () => {
     }
     smaller.addEventListener('click', () => adjustSize(-1))
     larger.addEventListener('click', () => adjustSize(1))
+    settingsSmaller.addEventListener('click', () => adjustSize(-1))
+    settingsLarger.addEventListener('click', () => adjustSize(1))
     let feedbackTimer: number
     copy.addEventListener('click', async () => {
         const request = fileRequest
         const success = await copySource(original)
         if (request !== fileRequest) return
+        if (options.matches(':popover-open')) options.hidePopover()
         const feedback = element('feedback')
         feedback.textContent = success ? 'Copied' : 'Copy failed. Select the text to copy it.'
         window.clearTimeout(feedbackTimer)
@@ -605,8 +638,8 @@ const startViewer = async () => {
         element('view-rendered').setAttribute('aria-pressed', String(preview))
         element('view-source').setAttribute('aria-pressed', String(!preview && !comparing))
         element('language').hidden = !modes.hidden || comparing
-        for (const control of [smaller, larger, element('font-size'), wrap])
-            control.hidden = preview
+        element('font-controls').hidden = preview
+        wrap.hidden = preview
     }
     const displayFile = (position?: ScrollToOptions) => {
         target = undefined
@@ -659,6 +692,27 @@ const startViewer = async () => {
         }
         target = after
     }
+    const trail = element('breadcrumb')
+    let followName = true
+    const revealName = () => {
+        if (followName) trail.scrollLeft = trail.scrollWidth
+    }
+    new ResizeObserver(revealName).observe(trail)
+    trail.addEventListener('scroll', () => {
+        followName = trail.scrollWidth - trail.clientWidth - trail.scrollLeft <= 1
+    })
+    const breadcrumb = (path: string, previous?: string) => {
+        const from = previous ? `${previous} → ` : ''
+        const parents = path.split('/')
+        element('file-name').textContent = parents.pop() || 'Select a file'
+        element('file-path').replaceChildren(
+            from,
+            ...parents.flatMap((name) => [name, label('path-divider', '/')])
+        )
+        trail.title = from + path
+        followName = true
+        requestAnimationFrame(revealName)
+    }
     const loadDiff = async (path: string, signal: AbortSignal, position?: ScrollToOptions) => {
         fileMessage('Comparing versions…')
         const query = new URLSearchParams({ path, mode: comparison.value })
@@ -670,7 +724,7 @@ const startViewer = async () => {
         if (signal.aborted) return
         if (data.path !== path || data.mode !== comparison.value)
             throw new Error('Unexpected comparison response.')
-        if (data.originalPath) element('file-path').textContent = `${data.originalPath} → ${path}`
+        if (data.originalPath) breadcrumb(path, data.originalPath)
         const status = element('file-status')
         if (!status.hasChildNodes()) {
             if (data.state === 'ignored') status.textContent = 'Ignored'
@@ -706,12 +760,20 @@ const startViewer = async () => {
         status.replaceChildren(
             ...changes.map(({ state, change }) => {
                 const special = state === 'untracked' || state === 'conflicted'
-                return label(
+                const badge = label(
                     `state ${state}`,
                     special
                         ? capitalize(state)
                         : `${capitalize(state)} · ${capitalize(change.replace('-', ' '))}`
                 )
+                badge.title = badge.textContent!
+                badge.dataset.summary = special
+                    ? capitalize(state)
+                    : `${capitalize(state)} ${codes[change]}`
+                badge.dataset.short = special
+                    ? codes[change]
+                    : `${state === 'staged' ? 'S' : 'W'}·${codes[change]}`
+                return badge
             })
         )
         return changes
@@ -738,7 +800,7 @@ const startViewer = async () => {
         diff.replaceChildren()
         diffCounts.replaceChildren()
         splitButton.hidden = true
-        element('file-path').textContent = path
+        breadcrumb(path)
         showControls()
         const status = element('file-status')
         const changes = showFileStatus(path)
@@ -830,6 +892,7 @@ const startViewer = async () => {
     comparison.addEventListener('change', () => loadFile(selection))
 
     const changeReview = (remove: boolean) => {
+        if (options.matches(':popover-open')) options.hidePopover()
         const path = selection
         const repository = repoId
         const snapshot = target
@@ -891,16 +954,12 @@ const startViewer = async () => {
         element('file-message').hidden = true
         pane.hidden = true
         selection = path
-        element('file-name').textContent = path
-            ? path.slice(path.lastIndexOf('/') + 1)
-            : 'Select a file'
-        element('file-path').textContent = path || 'Choose a file in Explorer or Changes.'
         const icon = element('file-icon')
         icon.replaceChildren()
         if (path) {
             icon.append(fileIcon(path))
             loadFile(path, position, opening)
-        }
+        } else breadcrumb('')
         for (const button of sidebar.querySelectorAll<HTMLElement>('[data-file]')) {
             button.setAttribute('aria-current', String(button.dataset.file === path))
         }
@@ -1054,6 +1113,8 @@ const startViewer = async () => {
         const { head, branch, files } = status
         statusFiles = files
         element('branch').textContent = branch ?? 'Detached HEAD'
+        element('sidebar-branch').textContent = branch ?? 'Detached HEAD'
+        element('sidebar-branch').title = branch ?? 'Detached HEAD'
         element('head').textContent = head ? head.slice(0, 9) : 'No commits yet'
         element('head').title = head ?? ''
         element('revision').hidden = false
@@ -1141,6 +1202,8 @@ const startViewer = async () => {
         element('selection').hidden = true
         element('overview').hidden = true
         element('revision').hidden = true
+        element('context').hidden = true
+        element('sidebar-branch').textContent = ''
         element('updated').textContent = ''
         message(reloadList ? 'Loading repositories…' : 'Reading Git status…')
         try {
@@ -1152,6 +1215,7 @@ const startViewer = async () => {
             }
             const selected = entries.find(({ id }) => id === picker.value)
             element('repository').hidden = !selected
+            element('no-repository').hidden = !!selected
             if (!selected) {
                 message(
                     'No tracked repositories',
@@ -1161,6 +1225,9 @@ const startViewer = async () => {
             }
             const { name, path, id, available } = selected
             element('name').textContent = name
+            element('sidebar-name').textContent = name
+            element('sidebar-name').title = path
+            element('context').hidden = false
             element('path').textContent = path
             preferred = id
             savePreference('repository', id)
@@ -1343,9 +1410,15 @@ const startViewer = async () => {
             void flushUpdates()
         }
     }
-    picker.addEventListener('change', () => load(false))
+    picker.addEventListener('change', () => {
+        settings.close()
+        load(false)
+    })
     newer.addEventListener('click', () => load(true))
-    refresh.addEventListener('click', () => load(true))
+    refresh.addEventListener('click', () => {
+        settings.close()
+        load(true)
+    })
     load(true)
 }
 

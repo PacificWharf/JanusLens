@@ -631,19 +631,29 @@ load, repository selection, live updates and manual refresh. **Refresh** fetches
 before checking the selected root. Cancel superseded requests and discard late responses. Clear the
 previous status during a switch or error.
 
-- Use the native selector and include paths to distinguish same-named roots. Remember the selected
-  ID in `januslens.repository` in localStorage. Fall back to memory when storage is blocked.
+- Use the native selector in **Settings** and include paths to distinguish same-named roots.
+  Remember the selected ID in `januslens.repository` in localStorage. Fall back to memory when
+  storage is blocked.
 - On load, open the remembered repository if available, then prefer the first available root. Keep
   unavailable roots selectable. Preserve the current selection on refresh while it remains tracked,
   including if it becomes unavailable.
-- Show the path, branch, abbreviated HEAD and one row per file. Label detached HEAD and branches
-  with no commits. Show the original path on renames and the specific change for each state. A file
-  can contribute to both staged and unstaged counts while counting once toward the total.
+- Show the path, branch, abbreviated HEAD, last update and counts in Settings. Show one row per file
+  in Changes. Label detached HEAD and branches with no commits. Show the original path on renames
+  and the specific change for each state. A file can contribute to both staged and unstaged counts
+  while counting once toward the total.
 - Distinguish loading, an empty list, an unavailable repository, a clean tree and a failed request.
   Use text nodes for repository values and error messages. Keep labels readable without color. Wrap
   long names and paths, stacking the change and state labels on small screens.
 
 ### Sidebar navigation (implemented)
+
+Keep the sidebar toggle, logo, name, connection state and Settings gear in the header. On narrow
+screens keep the connection dot beside the name and the status text available to assistive
+technology. Show the active repository name and branch above the sidebar tabs.
+
+Open Settings as a right-side modal drawer. Keep focus inside and support Escape, outside dismissal
+and a close button. Repository selection and manual refresh close the drawer. The font size and
+wrapping controls share the toolbar's browser preferences. Server configuration editing is planned.
 
 Use **Explorer** for the on-demand directory tree and **Changes** for the existing status list. In
 Explorer, keep unchanged names neutral. Use yellow `M`, green `A` or `U`, red struck-through `D`,
@@ -659,10 +669,14 @@ with a close button, outside dismissal, Escape and automatic dismissal on select
 
 ### Source viewer (implemented)
 
-With a file selected, show a compact repository selector, branch, filename, relative path and Git
-status. Keep staged and unstaged labels independent. On manual refresh, reload the selected file and
-status. Restore the reading position and the sidebar scroll after expanded folders load. Cancel
-earlier file requests on selection, refresh or repository change and ignore their late responses.
+With a file selected, display its relative path once in a single-line breadcrumb. Reveal the
+filename on selection and allow horizontal scrolling back to the parents. Keep Git status outside
+the scroller with independent staged and unstaged indicators. Combine view modes, review status and
+actions in one toolbar. Adapt to the available pane width, keeping **Mark reviewed** directly
+accessible. Move secondary controls into **More file controls** on narrow panes. Provide accessible
+names and tooltips for icon buttons. On manual refresh, reload the selected file and status. Restore
+the reading position and the sidebar scroll after expanded folders load. Cancel earlier file
+requests on selection, refresh or repository change and ignore their late responses.
 
 - [Render source](src/source.ts) with the local Highlight.js grammar chosen by filename or
   extension. Use plain text for unknown languages, highlighting failures or text above 200,000
@@ -672,7 +686,7 @@ earlier file requests on selection, refresh or repository change and ignore thei
   treats Markdown and HTML as text. Use one gutter number per logical line. Keep indentation and
   blank lines selectable and normalize line endings only for display.
 - Wrap below 48 rem by default. Otherwise allow horizontal scrolling inside the code pane. Remember
-  explicit wrapping and code size (12–24 px, initially 14 px) in `januslens.wrap` and
+  explicit wrapping and code size (8–24 px, initially 14 px) in `januslens.wrap` and
   `januslens.fontSize` in localStorage. Never store source text as a preference.
 - Copy from the original response. Try the Clipboard API and fall back to a plain-text copy event
   for HTTP LAN pages. Report failure if the browser blocks copying.
@@ -800,9 +814,9 @@ npm lockfile for reproducible installs.
 - Git comparison tests stage synthetic files, commit a baseline and create conflict entries only
   inside disposable repositories with isolated Git settings.
 - Set `JANUSLENS_CHROMIUM` to a local Chromium executable before `npm test` to include the browser
-  integration tests for Markdown, Diff, IndexedDB review and live recovery. Each runs headlessly
-  with a disposable profile, an isolated repository and a loopback listener. The default suite needs
-  no browser installation.
+  integration tests for responsive navigation, Markdown, Diff, IndexedDB review and live recovery.
+  Each runs headlessly with a disposable profile, an isolated repository and a loopback listener.
+  The default suite needs no browser installation.
 
 | Check                  | Purpose                                                                              |
 | ---------------------- | ------------------------------------------------------------------------------------ |

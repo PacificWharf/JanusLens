@@ -71,8 +71,8 @@ workflow applies to edits made by a person, an editor or any coding agent.
    staged version. Any further edits on disk stay in the review queue.
 2. Watch **Changes** for edits and commits. Open a changed file to see **Review checkpoint**
    compared with the working file. You can switch to any Git comparison in **Diff**.
-3. Choose **Mark reviewed** again to replace the checkpoint with the displayed target. **Clear**
-   removes it and resets Diff to **Working tree vs. HEAD**.
+3. Choose **Mark reviewed** again to replace the checkpoint with the displayed target. **Clear
+   checkpoint** removes it and resets Diff to **Working tree vs. HEAD**.
 
 In Explorer and Changes, **○** means unreviewed, **✓** means the working file matches your
 checkpoint and **↻** means it changed since review. **?** means JanusLens couldn't verify the file.
@@ -137,12 +137,13 @@ never picks another port automatically.
 ### Explore a repository
 
 Open [JanusLens](http://127.0.0.1:9448/) on the server machine or use its LAN address from a phone
-on your trusted network. Choose a repository by name. The viewer remembers your selection in this
-browser and opens the first available repository if the saved one is unavailable.
+on your trusted network. Open **Settings** with the gear in the upper right to choose a repository.
+The viewer remembers your selection in this browser and opens the first available repository if the
+saved one is unavailable.
 
-Open the sidebar with the button beside the logo. On desktop, drag its right edge to resize it or
-focus the divider and use the arrow keys. On a phone, select a file, tap outside the drawer or use
-the close button to dismiss it.
+Open the sidebar with the button beside the logo. The repository name and branch appear above
+Explorer and Changes. On desktop, drag its right edge to resize it or focus the divider and use the
+arrow keys. On a phone, select a file, tap outside the drawer or use the close button to dismiss it.
 
 - **Explorer** lists folders first. Expand one to load its direct children. Hidden and ignored files
   are visible by default. A dot marks folders with changes. Git metadata stays hidden.
@@ -153,10 +154,10 @@ Explorer marks modified (`M`), added (`A`), untracked (`U`), deleted (`D`), rena
 conflicted (`!`) and ignored (`I`) entries. Deleted paths remain visible with a strikethrough. A
 **Staged** label marks index changes. A separate **Unstaged** marker shows any subsequent edit.
 
-The overview shows the absolute path, branch and abbreviated HEAD commit. Each changed file appears
-once. If you stage a change and then edit the file again, the row shows both changes and counts
-toward both **Staged** and **Unstaged**. Renames include the previous path. Untracked files and
-merge conflicts have their own labels and counts.
+**Settings** shows the absolute path, branch, abbreviated HEAD commit and change counts. Each
+changed file appears once. If you stage a change and then edit the file again, the row shows both
+changes and counts toward both **Staged** and **Unstaged**. Renames include the previous path.
+Untracked files and merge conflicts have their own labels and counts.
 
 ### Live updates
 
@@ -165,9 +166,10 @@ index, commits and branches update the sidebar, open folders and review indicato
 the source, Markdown or comparison you're reading changes, **New changes available** lets you choose
 when to refresh. Until then, **Mark reviewed** still saves the version on screen.
 
-The header shows **Connected**, **Reconnecting** or **Disconnected**. After an interruption or a
-return from the background, JanusLens reconnects and checks for missed changes. **Refresh** works
-whenever HTTP is reachable, even if the WebSocket is down. It reloads the repository list, Git
+The dot beside JanusLens shows the connection state. Green means connected, amber means reconnecting
+and red means disconnected. Wider screens also show the label. After an interruption or a return
+from the background, JanusLens reconnects and checks for missed changes. **Settings → Refresh**
+works whenever HTTP is reachable, even if the WebSocket is down. It reloads the repository list, Git
 status, open folders and active document.
 
 JanusLens watches ignored files such as `AGENTS.md`. It skips `node_modules`, `dist`, `coverage`,
@@ -176,11 +178,19 @@ JanusLens watches ignored files such as `AGENTS.md`. It skips `node_modules`, `d
 
 ### Read a file
 
-The file header shows its name, relative path and Git status. Use **−** and **+** to adjust the code
-size. **Wrap lines** starts on for phones and off for wider screens. With wrapping off, scroll
-sideways inside the code pane. Each source line has one number even when it wraps. Select text to
-copy a passage or use **Copy entire file** to copy the original text without line numbers. Browser
-clipboard permissions may limit copying.
+The breadcrumb opens at the filename. Scroll it sideways to inspect parent folders. Git status stays
+visible. On the narrowest screens, `S·M` means a staged modification and `W·M` means an unstaged
+modification.
+
+Switch views and **Mark reviewed** (checkmark) directly in the toolbar. When space is tight, open
+**More file controls** (•••) for the checkpoint time, **Clear checkpoint** and the tools available
+in the current view. You can also manage code size and wrapping in **Settings**.
+
+Use **−** and **+** to adjust the code size from 8 to 24 px. The default is 14 px. **Wrap lines**
+starts on for phones and off for wider screens. With wrapping off, scroll sideways inside the code
+pane. Each source line has one number even when it wraps. Select text to copy a passage or use
+**Copy entire file** to copy the original text without line numbers. Browser clipboard permissions
+may limit copying.
 
 JanusLens reads regular UTF-8 text files up to 1 MiB. It skips symbolic links, Git metadata and
 binary files. Deleted files remain listed until Git stops reporting the deletion. Highlight.js runs
@@ -216,7 +226,8 @@ and working files, so line endings or Git filters can produce differences from c
 
 Markdown files open in **Rendered** by default. Switch to **Source** for the original text and line
 numbers. JanusLens remembers the view in this browser. Switching uses the same loaded file, and
-**Copy entire file** always copies the Markdown source. Use **Refresh** to load edits from disk.
+**Copy entire file** always copies the Markdown source. Use **Settings → Refresh** to load edits
+from disk.
 
 The dark preview supports GitHub Flavored Markdown, including tables, strikethrough, read-only task
 lists and syntax highlighting for labeled code fences. Scroll wide tables and code blocks sideways.
