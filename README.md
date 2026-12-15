@@ -10,8 +10,9 @@ A [Pacific Wharf project](https://github.com/PacificWharf/JanusLens) · [MIT lic
 [Technical specification](DEVELOPMENT.md) · [Roadmap](ROADMAP.md)
 
 > **Development status** — The CLI displays the saved configuration, prints its path, updates the
-> host and port, displays help and reports its version. The server, repository monitoring,
-> diagnostics and browser workspace are planned.
+> host and port, displays help and reports its version. A foreground development server serves a
+> status page. Background server commands, repository monitoring, diagnostics and the review
+> workspace are planned.
 
 ## Try the CLI today
 
@@ -68,17 +69,33 @@ workflow applies to edits made by a person, an editor or any coding agent.
 - Switch between a Markdown diff, raw source and a sanitized preview. External resources stay
   blocked by default. The entire interface uses dark mode.
 
-## Before starting a server
+## Run the development server
 
-> **Trusted networks only.** The planned default `0.0.0.0:9448` listens on every IPv4 interface.
-> There is no login, account system or role separation. **Anyone who can reach the server can read
-> exposed repositories and change the configuration**, including adding other Git repositories
-> accessible to the server process.
+> **Trusted networks only.** The default `0.0.0.0:9448` listens on every IPv4 interface without
+> authentication. The development server exposes only a status page and the JanusLens logo. For
+> access from this machine only, run `node src/cli.ts config --host 127.0.0.1` before starting.
 
-Choose a listening address and network access rules appropriate for the machine. For use on the same
-machine only, set `host` to `127.0.0.1` before starting. For mobile review, use the server's
-reachable LAN address and port on a network you trust. JanusLens will never set up port forwarding,
-UPnP or public tunnels. You are responsible for securing any external access.
+From the checkout with development dependencies installed, run the server in the foreground.
+
+```sh
+npm run dev
+```
+
+Wait for `JanusLens listening on` and open [http://127.0.0.1:9448/](http://127.0.0.1:9448/) on the
+same machine with the default settings. If you configured another address or port, use those
+settings. The dark page shows the version and confirms that the server answered the request. Press
+Ctrl+C to stop. Restart the command after changing the configuration. If the port is in use, startup
+fails without switching ports.
+
+### Network access for the planned review workspace
+
+The initial release will have no login, account system or role separation. **Anyone who can reach
+the server will be able to read exposed repositories and change the configuration**, including
+adding other Git repositories accessible to the server process.
+
+Choose a listening address and network access rules appropriate for the machine. For mobile review,
+use the server's reachable LAN address and port on a network you trust. JanusLens will never set up
+port forwarding, UPnP or public tunnels. You are responsible for securing any external access.
 
 The initial release will only observe repositories. Tracking changes the application's
 configuration. Untracking leaves the repository and its files untouched.

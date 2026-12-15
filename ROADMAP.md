@@ -153,9 +153,17 @@ through `writeConfig`.
 
 ### 4.1 Server startup and assets
 
-- [ ] **4.1.1** Start Express from persisted settings outside a repository. Verify the default
-      `0.0.0.0:9448` listener and failure on an occupied port without selecting another port.
+- [x] **4.1.1** Start the
+      [foreground Express server](DEVELOPMENT.md#foreground-development-server-implemented) from
+      persisted settings outside a repository. Verify the default bind parameters, local status page
+      and logo, invalid configuration, occupied port failure without fallback and programmatic
+      shutdown.
 - [ ] **4.1.2** Serve compiled browser assets independently of the working directory.
+
+**Verification of 4.1.1 passed on Linux.** Tests intercepted the default `0.0.0.0:9448` bind and
+used real loopback listeners for HTTP requests, port conflicts and shutdown. The compiled server ran
+outside the checkout. Chromium displayed the status page at mobile and desktop widths. The compiled
+review interface and public lifecycle commands remain pending.
 
 ### 4.2 HTTP access and request validation
 

@@ -62,9 +62,9 @@ Docker, a database server or an authentication framework.
 
 The CLI supports command discovery, argument validation, version reporting, configuration display
 and host and port updates. The configuration service initializes, reads, validates and atomically
-replaces settings. Express and `ws` are dependencies. Browser editing, server operations, tracking,
-log storage and monitoring remain planned. Add the remaining libraries only in the work items that
-use them.
+replaces settings. Express serves a development status page. Background lifecycle commands, browser
+editing, tracking, log storage and monitoring remain planned. Add the remaining libraries only in
+the work items that use them.
 
 ## Installation and command line
 
@@ -137,6 +137,23 @@ Store a root only once across equivalent path spellings. Handle platform path co
 spaces. Report invalid paths and paths outside a working tree with useful diagnostics. A failed
 operation must leave existing settings intact. Tracking and untracking must work with the server
 stopped. Untracking never modifies or deletes repository files.
+
+## Foreground development server (implemented)
+
+Run `npm run dev` from the checkout or `node dist/server.js` after building. Direct execution of
+[the server module](src/server.ts) runs in the foreground until interrupted with Ctrl+C. Importing
+it does not open a listener. The public `januslens start` command remains planned.
+
+`startServer(file?)` initializes missing settings and reads the validated configuration before
+binding Express to the configured host and port. The defaults are `0.0.0.0:9448`. The promise
+resolves with the Node HTTP server after the `listening` event. Call `server.close()` to stop it.
+The foreground entry point prints the bound address on readiness. Configuration, asset and binding
+failures go to stderr with exit code 1. An occupied port fails without a retry.
+
+`GET /` returns a dark status page with the package version. `GET /januslens.svg` serves the
+existing logo. Both assets resolve relative to the module and are included in the npm package. These
+two routes expose no configuration or repository data. The page indicates a successful request and
+does not poll for changes. Restart the development server to pick up new settings.
 
 ## Background server lifecycle (planned)
 

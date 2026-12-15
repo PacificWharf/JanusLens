@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="color-scheme" content="dark" />
+        <title>JanusLens</title>
+        <link rel="icon" href="/januslens.svg" />
+        <style>
+            body {
+                margin: 0;
+                min-height: 100vh;
+                min-height: 100svh;
+                display: grid;
+                place-items: center;
+                background: radial-gradient(ellipse at 50% 40%, #192335 0, #101216 65%);
+                color: #f1f5ff;
+                font-family: system-ui, sans-serif;
+                text-align: center;
+            }
+            .mark {
+                display: flex;
+                align-items: center;
+                gap: 1rem;
+            }
+            .mark::before,
+            .mark::after {
+                content: "";
+                flex: 1;
+                height: 1px;
+                background: linear-gradient(to right, transparent, #626b80);
+            }
+            .mark::after {
+                transform: scaleX(-1);
+            }
+            h1 {
+                margin: 1rem 0 0;
+                font-size: clamp(2.5rem, 11vw, 4rem);
+                letter-spacing: -0.055em;
+            }
+            p {
+                margin: 0.4rem 0 2.5rem;
+                font-size: clamp(1rem, 4vw, 1.25rem);
+                color: #a9b9d6;
+            }
+            footer {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                gap: 0.65rem;
+                font-size: 0.875rem;
+                color: #b7e5d3;
+            }
+            footer::before {
+                content: "";
+                width: 0.5rem;
+                height: 0.5rem;
+                border-radius: 50%;
+                background: #6bdeb3;
+                box-shadow: 0 0 0 4px #6bdeb315;
+            }
+            code {
+                border-left: 1px solid #445069;
+                padding-left: 0.65rem;
+                color: #a9b9d6;
+            }
+        </style>
+    </head>
+    <body>
+        <main>
+            <div class="mark">
+                <img src="/januslens.svg" width="112" height="112" alt="" />
+            </div>
+            <h1>JanusLens</h1>
+            <p>Observe. Compare. Review.</p>
+            <footer>Server running <code>v{{version}}</code></footer>
+        </main>
+    </body>
+</html>
