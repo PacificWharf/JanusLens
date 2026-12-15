@@ -131,17 +131,28 @@ that unrelated configuration settings were preserved.
 
 ### 3.1 Read-only Git execution
 
-- [ ] **3.1.1** Invoke native Git with separate arguments and machine-readable output. Preserve
+- [x] **3.1.1** Invoke native Git with separate arguments and machine-readable output. Preserve
       unusual filenames, including newlines and leading dashes.
 - [ ] **3.1.2** Verify inspection leaves files, the index and history unchanged. Test that
       repository code and repository-controlled helpers cannot run.
 
 ### 3.2 Repository identity and status
 
-- [ ] **3.2.1** Distinguish multiple disposable working trees, including same-named roots. Report
+- [x] **3.2.1** Distinguish multiple disposable working trees, including same-named roots. Report
       name, path, branch and `HEAD`, including detached and unborn cases.
-- [ ] **3.2.2** Report staged, unstaged and untracked changes. Test mixed staging, additions,
+- [x] **3.2.2** Report staged, unstaged and untracked changes. Test mixed staging, additions,
       modifications, deletions, renames and conflicts.
+
+The [status API](DEVELOPMENT.md#repository-status-api-implemented) uses native Git on demand.
+Loopback tests cover disposable unborn repositories, unusual paths, ignore rules, changing
+configuration and unavailable roots. Porcelain fixtures cover detached HEAD, mixed changes, renames
+and conflicts. A Linux check of both compiled endpoints confirmed that `HEAD`, the index, Git status
+and working files stayed unchanged. The broader helper isolation tests in 3.1.2 remain open.
+
+**Manual verification of 3.2.1 and 3.2.2 passed.** The maintainer confirmed that the listing and
+status endpoints reported the correct JanusLens repository identity, absolute path, availability and
+branch. The status response matched `git status --short --branch` in the JanusLens working tree for
+all 11 changed files, including 8 unstaged modifications and 3 untracked files.
 
 ### 3.3 File tree and content
 
@@ -179,6 +190,8 @@ review interface remains pending. See [4.6](#46-background-server-control) for l
 
 - [ ] **4.2.1** Expose repository inspection, Git queries and file reads over HTTP. Reject invalid
       input, unconfigured roots, traversal, ignored secrets and arbitrary Git metadata access.
+      `GET /api/repositories` and `GET /api/repositories/:id/status` are implemented. File reads and
+      their access checks remain pending.
 - [ ] **4.2.2** Test the agreed host and origin policy against legitimate LAN requests,
       inappropriate cross-origin requests and DNS rebinding for HTTP and WebSocket handshakes.
 

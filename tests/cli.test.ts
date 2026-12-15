@@ -6,7 +6,6 @@ import {
     mkdtempDisposableSync,
     readFileSync,
     readdirSync,
-    realpathSync,
     renameSync,
     statSync,
     symlinkSync,
@@ -20,6 +19,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import metadata from '../package.json' with { type: 'json' }
 import { dispatch } from '../src/cli/dispatch.ts'
 import { configPath } from '../src/config.ts'
+import { emptyRepository } from './repository.ts'
 
 const topics = [
     'start',
@@ -167,15 +167,7 @@ describe('CLI process outside the project', () => {
     const run = (args: string[], cwd = sandbox.path) =>
         spawnSync(process.execPath, args, { cwd, env, encoding: 'utf8' })
 
-    const createRepository = (name = 'Example Project') => {
-        const path = join(sandbox.path, name)
-        // Minimal empty working-tree fixture for real, read-only Git discovery.
-        const git = join(path, '.git')
-        mkdirSync(join(git, 'objects'), { recursive: true })
-        mkdirSync(join(git, 'refs'))
-        writeFileSync(join(git, 'HEAD'), 'ref: refs/heads/main\n')
-        return realpathSync.native(path)
-    }
+    const createRepository = (name = 'Example Project') => emptyRepository(join(sandbox.path, name))
 
     const saved = () => JSON.parse(readFileSync(file, 'utf8'))
 

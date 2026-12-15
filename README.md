@@ -10,8 +10,8 @@ A [Pacific Wharf project](https://github.com/PacificWharf/JanusLens) · [MIT lic
 [Technical specification](DEVELOPMENT.md) · [Roadmap](ROADMAP.md)
 
 > **Development status** — The CLI manages servers, listener settings and tracked repositories. The
-> server provides a status page, logo and JSON status endpoint. Repository monitoring, logs and the
-> review workspace are planned.
+> server provides a status page and read-only JSON endpoints for server and repository status.
+> Repository monitoring, logs and the review workspace are planned.
 
 ## Try the CLI today
 
@@ -89,9 +89,10 @@ januslens untrack "../Example Project"
 ```
 
 JanusLens saves each working-tree root once. `list` shows names and absolute paths in saved order
-and marks a missing or inaccessible `.git` entry as `[unavailable]`. If a repository has moved or
-been deleted, pass its saved root path to `untrack`. Without a path, `untrack` uses the current
-repository. Repeating either operation on the same working tree is harmless.
+and marks redirected roots or missing and inaccessible `.git` entries as `[unavailable]`. If a
+repository has moved or been deleted, pass its saved root path to `untrack`. Without a path,
+`untrack` uses the current repository. Repeating either operation on the same working tree is
+harmless.
 
 Tracking changes only the [configuration](#configuration). Repository files stay untouched. Live
 monitoring and the browser review workspace are still planned.
@@ -99,8 +100,9 @@ monitoring and the browser review workspace are still planned.
 ## Run the server
 
 > **Trusted networks only.** The default `0.0.0.0:9448` listens on every IPv4 interface without
-> authentication. Anyone who can reach `/api/status` can see the name, version, PID and uptime. For
-> access from this machine only, run `node src/cli.ts config --host 127.0.0.1` before starting.
+> authentication. Anyone who can reach the server can see its name, version, PID and uptime, plus
+> tracked repository names, absolute paths, branches, commit IDs and changed filenames. For access
+> from this machine only, run `node src/cli.ts config --host 127.0.0.1` before starting.
 
 With the CLI linked, run `januslens start` from any directory. From a checkout with dependencies
 installed, use `node src/cli.ts start` or, after building, `node dist/cli.js start`.
@@ -110,9 +112,24 @@ terminal. With the defaults, open [http://127.0.0.1:9448/](http://127.0.0.1:9448
 machine. Closing the terminal leaves the detached server running.
 
 You can run several servers. Change the saved port and run `januslens start` again to launch another
-one. Earlier instances keep their original settings. If the port is occupied, JanusLens checks
-`/api/status` and reports the existing JanusLens server or a port conflict. It never picks another
-port automatically.
+one. Earlier instances keep their original listening address and port. If the port is occupied,
+JanusLens checks `/api/status` and reports the existing JanusLens server or a port conflict. It
+never picks another port automatically.
+
+### Inspect changed files
+
+Open [the repository list](http://127.0.0.1:9448/api/repositories) on the server machine using the
+default port. `GET /api/repositories` lists each saved root with its `id`, `name`, absolute `path`
+and `available` flag. Missing repositories stay in the list.
+
+Use that `id` in `GET /api/repositories/:id/status` to see the branch, HEAD commit and changed files
+as JSON. Each file has separate staged and unstaged changes, untracked and conflict flags, and the
+original path for a rename. See the
+[response fields](DEVELOPMENT.md#repository-status-api-implemented).
+
+Refresh to see new changes. Both endpoints read the current configuration, so tracking or untracking
+takes effect on the next request. Only the status request runs Git. Neither endpoint returns file
+contents or diffs.
 
 ### Manage running servers
 

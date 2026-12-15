@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
 import type { Server } from 'node:http'
@@ -5,7 +6,11 @@ import type { AddressInfo } from 'node:net'
 import express from 'express'
 import metadata from '../package.json' with { type: 'json' }
 import { configPath, initializeConfig, readConfig } from './config.ts'
+import { repositoryStatus } from './git-status.ts'
+import { describeRepository } from './repository.ts'
 import { endpoint, queryStatus, type Status } from './status.ts'
+
+const repositoryId = (path: string) => createHash('sha256').update(path).digest('base64url')
 
 /**
  * Start the status page on the configured listener without changing the working directory.
@@ -33,6 +38,52 @@ export async function startServer(file = configPath()): Promise<Server> {
             pid: process.pid,
             uptime: Math.floor(process.uptime())
         } satisfies Status)
+    })
+    app.get(['/api/repositories', '/api/repositories/:id/status'], async (request, response) => {
+        response.set('Cache-Control', 'no-store')
+        let settings
+        try {
+            settings = readConfig(file)
+        } catch {
+            return response
+                .status(500)
+                .json({ error: 'Cannot read or validate the JanusLens configuration.' })
+        }
+
+        const { tracked } = settings.config
+        const { id } = request.params
+        if (!id) {
+            return response.json(
+                tracked.map((path) => ({ id: repositoryId(path), ...describeRepository(path) }))
+            )
+        }
+        const root = tracked.find((path) => repositoryId(path) === id)
+        if (!root) return response.status(404).json({ error: 'Repository is not tracked.' })
+        const repository = describeRepository(root)
+        if (!repository.available) {
+            return response.status(409).json({ error: 'Tracked repository is unavailable.' })
+        }
+        try {
+            const status = await repositoryStatus(root)
+            return response.json({ id, ...repository, ...status })
+        } catch (error) {
+            const { code, killed } = error as NodeJS.ErrnoException & { killed?: boolean }
+            if (code === 'ENOENT') {
+                return response.status(503).json({ error: 'Git was not found on the server PATH.' })
+            }
+            if (code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
+                return response
+                    .status(500)
+                    .json({ error: 'Git status output exceeded the size limit.' })
+            }
+            if (killed) return response.status(504).json({ error: 'Git status timed out.' })
+            if (code === 'ERR_ENCODING_INVALID_ENCODED_DATA') {
+                return response.status(500).json({ error: 'Git status contains a non-UTF-8 name.' })
+            }
+            return response.status(500).json({
+                error: 'Git status failed. Check the working tree and server permissions.'
+            })
+        }
     })
 
     try {

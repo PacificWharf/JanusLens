@@ -1,7 +1,7 @@
-import { existsSync, realpathSync } from 'node:fs'
-import { basename, join, relative, resolve } from 'node:path'
+import { realpathSync } from 'node:fs'
+import { relative, resolve } from 'node:path'
 import { readConfig, writeConfig } from '../config.ts'
-import { repositoryRoot } from '../repository.ts'
+import { describeRepository, repositoryRoot } from '../repository.ts'
 import type { Result } from './commands.ts'
 
 const sameRoot = (saved: string, root: string) => {
@@ -15,8 +15,8 @@ const sameRoot = (saved: string, root: string) => {
 }
 
 const describe = (root: string) => {
-    const marker = existsSync(join(root, '.git')) ? '' : ' [unavailable]'
-    return `${basename(root) || root}  ${root}${marker}`
+    const { name, available } = describeRepository(root)
+    return `${name}  ${root}${available ? '' : ' [unavailable]'}`
 }
 
 /**

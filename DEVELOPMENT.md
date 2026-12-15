@@ -62,10 +62,10 @@ Docker, a database server or an authentication framework.
 
 The CLI supports repository tracking, command discovery, argument validation, version reporting,
 configuration display and host and port updates. The configuration service initializes, reads,
-validates and atomically replaces settings. Express serves a status page in the foreground or
-through detached `start`. The CLI can inspect, stop and restart servers. Browser editing, log
-storage and monitoring remain planned. Add the remaining libraries only in the work items that use
-them.
+validates and atomically replaces settings. Express serves a status page and on-demand repository
+status in the foreground or through detached `start`. The CLI can inspect, stop and restart servers.
+Browser editing, log storage and monitoring remain planned. Add the remaining libraries only in the
+work items that use them.
 
 ## Installation and command line
 
@@ -145,9 +145,9 @@ server. Omitted paths use the current directory. Resolve relative paths from tha
 - Read the latest configuration before applying a change. Pass only the updated `tracked` array to
   `writeConfig`. An already tracked root or an already untracked working tree is a successful no-op.
   Leave repository files and Git state untouched.
-- `list` reports the directory name and absolute path of every saved entry in order. Mark entries
-  with no visible `.git` file or directory as unavailable. This inexpensive check does not verify
-  repository integrity. An empty list produces an explicit message. Listing never runs Git.
+- `list` reports the directory name and absolute path of every saved entry in order. Mark redirected
+  roots and entries with no visible `.git` file or directory as unavailable. This check does not
+  verify repository integrity. An empty list produces an explicit message. Listing never runs Git.
 
 ## Foreground development server (implemented)
 
@@ -164,6 +164,8 @@ entry points report configuration, asset and binding failures on stderr with exi
 - `GET /api/status` returns the application name, version, PID and process uptime in whole seconds.
   These fields are public on the configured listener. Keep configuration and repository data out of
   this response. Process termination is available only through the operating system.
+- The [repository status API](#repository-status-api-implemented) exposes tracked paths and changed
+  filenames to anyone who can reach this listener.
 
 ## Background server lifecycle
 
@@ -341,6 +343,41 @@ abandoned lock recovery and external editor conflict detection until actual use 
   access.
 
 ## Repository inspection
+
+### Repository status API (implemented)
+
+Both read-only endpoints reread the validated configuration on every request and send
+`Cache-Control: no-store`. No Git commands run on a timer or in response to configuration edits.
+
+- `GET /api/repositories` returns an array in saved order. Each entry has an `id`, `name`, absolute
+  `path` and `available` flag using the same check as `list`. An empty list is `[]`. The ID is the
+  base64url-encoded SHA-256 of the saved path. It survives reordering, distinguishes same-named
+  roots and changes if the path changes. It grants no authority.
+- `GET /api/repositories/:id/status` matches the ID against current entries. Only a matching saved
+  root can reach Git. The result includes the list entry plus `branch`, `head` (full commit ID),
+  `detached`, `unborn` and `files`. A detached HEAD has a null `branch`. An unborn branch keeps its
+  name and has a null `head`. A clean tree has an empty `files` array.
+- Each file has a repository-relative `path`. `staged` and `unstaged` independently report `added`,
+  `modified`, `deleted`, `renamed`, `copied`, `type-changed` or `null`. Renames and copies include
+  `originalPath`. The `untracked` and `conflicted` booleans identify entries outside the ordinary
+  two-way comparisons. Both change fields are null for these entries.
+- Errors use `{ "error": "..." }`. Unknown or removed IDs return 404, unavailable roots 409, missing
+  Git 503 and timeouts 504. Configuration and other Git failures return 500. Never return raw
+  settings, Git stderr or file contents in these responses.
+
+[Inspection](src/git-status.ts) pins the working tree and its `.git` entry to avoid parent
+discovery. It invokes native
+`git --no-optional-locks status --porcelain=v2 --branch -z --untracked-files=all` with rename
+detection enabled. Parse NUL-delimited records, consuming the extra source path for renames and
+copies even when it resembles a header. Fail on invalid UTF-8 instead of silently merging distinct
+filenames. Each Git call has a 15-second timeout and a 16 MiB output limit.
+
+Read Git configuration key names to disable external clean and process filters for the request.
+Disable hooks, filesystem monitors and Git transports. Filter-dependent files may therefore differ
+from a developer's local status. Skip upstream distance calculations and changes inside submodule
+working trees. Submodule commit changes remain visible.
+
+### Further inspection requirements
 
 Support multiple tracked working trees. A reviewer can switch repositories without mixing their
 files, live updates or personal state. Expose each repository's name, path, current branch, `HEAD`
@@ -564,9 +601,9 @@ implementation details can follow the conventions above.
 - **Git comparisons.** Define parent selection for merges, presentation of conflicts and missing
   baselines, handling of oversized or non-text files, and exact content comparison across
   line-ending conversions and Git filters.
-- **Repository and file identity.** Define stable keys across worktrees, moves, renames, path reuse
-  and branch changes. Determine how to recognize relevant commits after missed events or history
-  changes.
+- **Repository and file identity.** The current path-based HTTP ID only selects a configured root.
+  Define stable review keys across worktrees, moves, renames, path reuse and branch changes.
+  Determine how to recognize relevant commits after missed events or history changes.
 - **Review semantics.** Specify checkpoint behavior for deletions, binaries and historical views,
   bulk eligibility for partially displayed files, note lifecycle, storage limits and quota failures.
   Preserve the displayed-version guarantee in every case.

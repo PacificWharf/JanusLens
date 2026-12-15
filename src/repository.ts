@@ -1,6 +1,41 @@
 import { execFileSync } from 'node:child_process'
-import { realpathSync, statSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { lstatSync, realpathSync, statSync } from 'node:fs'
+import { basename, dirname, join, relative, resolve } from 'node:path'
+
+/**
+ * Describe a saved working tree without running Git or inspecting its contents.
+ *
+ * @param path - Absolute root from the configuration.
+ * @returns Display information and whether the physical root still has a Git entry.
+ */
+export function describeRepository(path: string) {
+    let available = false
+    try {
+        // A saved root can disappear or be replaced by a link to a different repository.
+        const marker = lstatSync(join(path, '.git'))
+        available =
+            (marker.isDirectory() || marker.isFile()) &&
+            relative(path, realpathSync.native(path)) === ''
+    } catch {
+        // Missing or inaccessible roots must remain visible in the list.
+    }
+    return { name: basename(path) || path, path, available }
+}
+
+/**
+ * Keep the caller's repository and index overrides out of Git discovery and inspection.
+ *
+ * @returns The inherited environment without working-tree overrides.
+ */
+export const gitEnvironment = () => ({
+    ...process.env,
+    GIT_DIR: undefined,
+    GIT_WORK_TREE: undefined,
+    GIT_COMMON_DIR: undefined,
+    GIT_INDEX_FILE: undefined,
+    GIT_OBJECT_DIRECTORY: undefined,
+    GIT_ALTERNATE_OBJECT_DIRECTORIES: undefined
+})
 
 /**
  * Ask Git for the working tree containing a directory or file.
@@ -25,12 +60,7 @@ export function repositoryRoot(input = '.'): string {
             {
                 encoding: 'utf8',
                 stdio: ['ignore', 'pipe', 'pipe'],
-                env: {
-                    ...process.env,
-                    GIT_DIR: undefined,
-                    GIT_WORK_TREE: undefined,
-                    GIT_COMMON_DIR: undefined
-                }
+                env: gitEnvironment()
             }
         )
     } catch (error) {

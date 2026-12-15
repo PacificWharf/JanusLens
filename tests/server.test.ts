@@ -1,6 +1,13 @@
 import { spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+    mkdirSync,
+    mkdtempDisposableSync,
+    readdirSync,
+    readFileSync,
+    symlinkSync,
+    writeFileSync
+} from 'node:fs'
 import { createServer, Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -10,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globa
 import metadata from '../package.json' with { type: 'json' }
 import { configPath } from '../src/config.ts'
 import { startServer } from '../src/server.ts'
+import { emptyRepository } from './repository.ts'
 
 describe('Express development server', () => {
     const host = '127.0.0.1'
@@ -44,6 +52,153 @@ describe('Express development server', () => {
         writeFileSync(file, JSON.stringify({ host, port }))
         return port
     }
+
+    const serveRepositories = async (tracked: string[]) => {
+        const port = await reservePort()
+        await listener?.[Symbol.asyncDispose]()
+        writeFileSync(file, JSON.stringify({ host, port, tracked }))
+        listener = await startServer(file)
+        return `http://${host}:${port}/api/repositories`
+    }
+
+    const repositories = async (url: string) => {
+        const response = await fetch(url)
+        expect(response.status).toBe(200)
+        expect(response.headers.get('cache-control')).toBe('no-store')
+        return (await response.json()) as { id: string; available: boolean }[]
+    }
+
+    test('resolves only currently configured IDs, including roots with the same name', async () => {
+        const first = emptyRepository(join(sandbox.path, 'one', 'Project'))
+        const second = emptyRepository(join(sandbox.path, 'two', 'Project'))
+        const url = await serveRepositories([])
+        expect(await repositories(url)).toEqual([])
+        writeFileSync(file, JSON.stringify({ tracked: [first, second] }))
+        const entries = await repositories(url)
+        expect(entries).toEqual(
+            [first, second].map((path) => ({
+                id: expect.any(String),
+                name: 'Project',
+                path,
+                available: true
+            }))
+        )
+        const [a, b] = entries
+        expect(a.id).not.toBe(b.id)
+        writeFileSync(file, JSON.stringify({ tracked: [second] }))
+        for (const id of [a.id, encodeURIComponent(second), '..%2FProject']) {
+            const response = await fetch(`${url}/${id}/status`)
+            expect(response.status).toBe(404)
+            expect(await response.json()).toEqual({ error: 'Repository is not tracked.' })
+        }
+        expect(await (await fetch(`${url}/${b.id}/status`)).json()).toMatchObject({
+            id: b.id,
+            name: 'Project',
+            path: second
+        })
+    })
+
+    test('reads fresh native Git status, preserves unusual paths and respects ignore rules', async () => {
+        const root = emptyRepository(join(sandbox.path, 'example project'))
+        const git = join(root, '.git')
+        const before = readdirSync(git)
+        const url = await serveRepositories([root])
+        const [entry] = await repositories(url)
+        const status = `${url}/${entry.id}/status`
+        const initial = await fetch(status)
+        expect(initial.headers.get('cache-control')).toBe('no-store')
+        expect(await initial.json()).toEqual({
+            ...entry,
+            branch: 'main',
+            head: null,
+            detached: false,
+            unborn: true,
+            files: []
+        })
+        const name = process.platform === 'win32' ? '-two  雪.txt' : '-two  雪\t\n"file".txt'
+        mkdirSync(join(root, 'dir'))
+        writeFileSync(join(root, 'dir', name), 'private file contents')
+        writeFileSync(join(root, '.gitignore'), 'ignored\n')
+        writeFileSync(join(root, 'ignored'), 'secret')
+        const result = (await (await fetch(status)).json()) as { files: unknown[] }
+        expect(result.files).toEqual(
+            ['.gitignore', `dir/${name}`].map((path) => ({
+                path,
+                staged: null,
+                unstaged: null,
+                untracked: true,
+                conflicted: false
+            }))
+        )
+        expect(readFileSync(join(root, 'dir', name), 'utf8')).toBe('private file contents')
+        expect(readFileSync(join(git, 'HEAD'), 'utf8')).toBe('ref: refs/heads/main\n')
+        expect(readdirSync(git)).toEqual(before)
+    })
+
+    test('ignores inherited Git paths and disables repository filesystem monitor commands', async () => {
+        const root = emptyRepository(join(sandbox.path, 'root'))
+        writeFileSync(
+            join(root, '.git', 'config'),
+            '[core]\n    fsmonitor = echo invoked > helper-ran\n[filter "example"]\n    clean = echo invoked > helper-ran\n    required = true\n'
+        )
+        const other = emptyRepository(join(sandbox.path, 'other'))
+        writeFileSync(join(other, 'private'), 'secret')
+        jest.replaceProperty(process, 'env', {
+            ...process.env,
+            GIT_DIR: join(other, '.git'),
+            GIT_WORK_TREE: other
+        })
+        const url = await serveRepositories([root])
+        const [entry] = await repositories(url)
+        const response = await fetch(`${url}/${entry.id}/status`)
+        expect(await response.json()).toMatchObject({ path: root, files: [] })
+        expect(readdirSync(root)).toEqual(['.git'])
+    })
+
+    test('reports missing roots, nested non-roots, redirected paths and Git failures', async () => {
+        const root = emptyRepository(join(sandbox.path, 'parent'))
+        const nested = join(root, 'nested')
+        const broken = join(root, 'broken')
+        mkdirSync(nested)
+        mkdirSync(join(broken, '.git'), { recursive: true })
+        const link = join(sandbox.path, 'link')
+        symlinkSync(root, link, 'junction')
+        const url = await serveRepositories([join(root, 'missing'), nested, link, broken])
+        const entries = await repositories(url)
+        for (const entry of entries.slice(0, 3)) {
+            expect(entry.available).toBe(false)
+            const result = await fetch(`${url}/${entry.id}/status`)
+            expect(result.status).toBe(409)
+            expect(await result.json()).toEqual({ error: 'Tracked repository is unavailable.' })
+        }
+        const failure = await fetch(`${url}/${entries[3].id}/status`)
+        expect(failure.status).toBe(500)
+        expect(await failure.json()).toMatchObject({
+            error: expect.stringContaining('Git status failed')
+        })
+    })
+
+    test('lists without Git and reports an unavailable executable on inspection', async () => {
+        jest.replaceProperty(process, 'env', { ...process.env, PATH: sandbox.path })
+        const url = await serveRepositories([emptyRepository(join(sandbox.path, 'root'))])
+        const [entry] = await repositories(url)
+        const response = await fetch(`${url}/${entry.id}/status`)
+        expect(response.status).toBe(503)
+        expect(await response.json()).toEqual({ error: 'Git was not found on the server PATH.' })
+    })
+
+    test('fails closed after a bad configuration edit and keeps private details out of errors', async () => {
+        const url = await serveRepositories([emptyRepository(join(sandbox.path, 'root'))])
+        const [entry] = await repositories(url)
+        writeFileSync(file, '{"port":"private value"}')
+        for (const endpoint of [url, `${url}/${entry.id}/status`]) {
+            const response = await fetch(endpoint)
+            expect(response.status).toBe(500)
+            expect(await response.json()).toEqual({
+                error: 'Cannot read or validate the JanusLens configuration.'
+            })
+        }
+    })
 
     test('requests the default address on first use without opening a public listener', async () => {
         const listen = jest.spyOn(Server.prototype, 'listen').mockImplementation(() => {
