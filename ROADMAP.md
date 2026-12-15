@@ -51,13 +51,18 @@ implementing affected behavior. Completing a phase does not authorize the next p
 
 ### 2.1 Configuration location and initialization
 
-- [ ] **2.1.1** Agree on the per-user filename and platform paths, including XDG on Linux. Verify
-      `januslens config` reports the same location from unrelated directories.
-- [ ] **2.1.2** Create missing settings with the
-      [documented defaults](DEVELOPMENT.md#configuration-lifecycle) on first use. Preserve existing
-      settings across installation and upgrades.
+- [x] **2.1.1** Resolve the per-user configuration path on Linux, Windows and macOS. Verify XDG
+      overrides and confirm `januslens config` reports the same location from unrelated directories.
+- [x] **2.1.2** Create missing settings with the
+      [documented defaults](DEVELOPMENT.md#configuration-lifecycle) on first use and when practical
+      during global installation. Preserve existing files on repeated runs and upgrades. Report
+      initialization failures on stderr.
 - [ ] **2.1.3** Distinguish missing, unreadable and malformed files. Report invalid settings without
       overwriting them.
+
+**Manual verification of 2.1.1 and 2.1.2 passed on Linux.** The maintainer confirmed that the
+globally linked CLI initialized the configuration, printed the expected path with `januslens config`
+and displayed help and the package version. Native Windows and macOS verification remains pending.
 
 ### 2.2 Configuration writes
 
@@ -74,7 +79,7 @@ implementing affected behavior. Completing a phase does not authorize the next p
       `help <command>` describes each command without invoking it.
 - [x] **2.3.3** Print the package version with `januslens version` from any directory.
 - [x] **2.3.4** Recognize valid planned commands, including both log selection forms. Report
-      unavailable operations on stderr with exit code 1 and no side effects.
+      unavailable operations on stderr with exit code 1 without performing those operations.
 - [x] **2.3.5** Compare source and compiled output streams and exit codes for success, unavailable
       commands and invalid input.
 

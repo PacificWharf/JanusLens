@@ -1,4 +1,5 @@
 import metadata from '../../package.json' with { type: 'json' }
+import { configPath } from '../config.ts'
 import { commandHelp, mainHelp } from './help.ts'
 
 export type Result = { code: 0 | 1 | 2; message: string }
@@ -92,7 +93,8 @@ const groups: CommandGroup[] = [
             {
                 name: 'config',
                 summary: 'Show the configuration file location.',
-                details: 'Print the path to the per-user JSON configuration file.'
+                details: 'Print only the absolute path to the per-user JSON configuration file.',
+                run: () => ({ code: 0, message: configPath() })
             },
             {
                 name: 'version',

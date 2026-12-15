@@ -1,9 +1,19 @@
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
+import {
+    copyFileSync,
+    existsSync,
+    mkdirSync,
+    mkdtempDisposableSync,
+    readFileSync,
+    writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, test } from '@jest/globals'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from '@jest/globals'
 import metadata from '../package.json' with { type: 'json' }
 import { dispatch } from '../src/cli/dispatch.ts'
+import { configPath } from '../src/config.ts'
 
 const topics = [
     'start',
@@ -56,7 +66,9 @@ describe('command discovery', () => {
         const { code, message } = dispatch(['help', name])
         expect(code).toBe(0)
         expect(message).toContain(`Usage: januslens ${name}`)
-        expect(message.includes('not yet implemented')).toBe(!['help', 'version'].includes(name))
+        expect(message.includes('not yet implemented')).toBe(
+            !['help', 'version', 'config'].includes(name)
+        )
     })
 
     test('explains the default log count, all form and monitor interruption', () => {
@@ -82,7 +94,6 @@ describe('argument validation', () => {
         ['untrack'],
         ['untrack', './-name'],
         ['list'],
-        ['config'],
         ['monitor'],
         ['logs'],
         ['logs', '1'],
@@ -132,18 +143,124 @@ describe('argument validation', () => {
 
 describe('CLI process outside the project', () => {
     const entry = fileURLToPath(new URL('../src/cli.ts', import.meta.url))
+    let sandbox: ReturnType<typeof mkdtempDisposableSync>
+    let env: NodeJS.ProcessEnv
+    let file: string
+
+    beforeEach(() => {
+        sandbox = mkdtempDisposableSync(join(tmpdir(), 'januslens cli-'))
+        env = {
+            HOME: sandbox.path,
+            USERPROFILE: sandbox.path,
+            XDG_CONFIG_HOME: join(sandbox.path, 'xdg'),
+            APPDATA: join(sandbox.path, 'Roaming')
+        }
+        file = configPath(process.platform, env, sandbox.path)
+    })
+    afterEach(() => sandbox.remove())
+
+    const run = (args: string[], cwd = sandbox.path) =>
+        spawnSync(process.execPath, args, { cwd, env, encoding: 'utf8' })
+
     test.each([[], ['help', 'logs'], ['version'], ['start'], ['--version'], ['logs', 'bad']])(
         'routes output and sets the exit code for case %#',
         (...args) => {
-            const result = spawnSync(process.execPath, [entry, ...args], {
-                cwd: tmpdir(),
-                encoding: 'utf8'
-            })
+            const result = run([entry, ...args])
             const { code, message } = dispatch(args)
             expect(result.error).toBeUndefined()
             expect(result.status).toBe(code)
             expect(result.stdout).toBe(code === 0 ? `${message}\n` : '')
             expect(result.stderr).toBe(code === 0 ? '' : `${message}\n`)
+            expect(existsSync(file)).toBe(true)
         }
     )
+
+    test('config prints only the absolute path from different working directories', () => {
+        const other = join(sandbox.path, 'another directory')
+        mkdirSync(other)
+        for (const cwd of [sandbox.path, other]) {
+            expect(run([entry, 'config'], cwd)).toMatchObject({
+                status: 0,
+                stdout: `${file}\n`,
+                stderr: ''
+            })
+        }
+    })
+
+    test('a blocked configuration directory reports the failure only on stderr', () => {
+        mkdirSync(dirname(dirname(file)), { recursive: true })
+        writeFileSync(dirname(file), 'obstruction')
+        const result = run([entry, 'config'])
+        expect(result.status).toBe(1)
+        expect(result.stdout).toBe('')
+        expect(result.stderr).toContain('Could not initialize JanusLens configuration')
+        expect(result.stderr).toContain(dirname(file))
+        expect(readFileSync(dirname(file), 'utf8')).toBe('obstruction')
+    })
+
+    describe('compiled package', () => {
+        let pkg: ReturnType<typeof mkdtempDisposableSync>
+        let hook: string
+
+        beforeAll(() => {
+            pkg = mkdtempDisposableSync(join(tmpdir(), 'januslens-package-'))
+            const compiler = fileURLToPath(
+                new URL('../node_modules/typescript/bin/tsc', import.meta.url)
+            )
+            const project = fileURLToPath(new URL('../tsconfig.json', import.meta.url))
+            execFileSync(
+                process.execPath,
+                [compiler, '--project', project, '--outDir', join(pkg.path, 'dist')],
+                { cwd: pkg.path, stdio: 'inherit' }
+            )
+            copyFileSync(
+                new URL('../package.json', import.meta.url),
+                join(pkg.path, 'package.json')
+            )
+            hook = join(pkg.path, 'scripts', 'postinstall.js')
+            mkdirSync(dirname(hook))
+            copyFileSync(new URL('../scripts/postinstall.js', import.meta.url), hook)
+        }, 30000)
+        afterAll(() => pkg.remove())
+
+        test('config initializes without install scripts and preserves existing bytes', () => {
+            const args = [join(pkg.path, metadata.bin.januslens), 'config']
+            const success = { status: 0, stdout: `${file}\n`, stderr: '' }
+            expect(run(args)).toMatchObject(success)
+            expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+                host: '0.0.0.0',
+                port: 9448,
+                tracked: []
+            })
+            writeFileSync(file, 'existing settings')
+            expect(run(args, pkg.path)).toMatchObject(success)
+            expect(readFileSync(file, 'utf8')).toBe('existing settings')
+        })
+
+        test('the install hook skips local installs, initializes globally and preserves upgrades', () => {
+            const silent = { status: 0, stdout: '', stderr: '' }
+            expect(run([hook])).toMatchObject(silent)
+            expect(existsSync(file)).toBe(false)
+            env.npm_config_global = 'true'
+            expect(run([hook])).toMatchObject(silent)
+            expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+                host: '0.0.0.0',
+                port: 9448,
+                tracked: []
+            })
+            writeFileSync(file, 'user settings')
+            expect(run([hook])).toMatchObject(silent)
+            expect(readFileSync(file, 'utf8')).toBe('user settings')
+        })
+
+        test('a blocked global install warns and leaves initialization to the CLI', () => {
+            mkdirSync(file, { recursive: true })
+            env.npm_config_location = 'global'
+            expect(run([hook])).toMatchObject({
+                status: 0,
+                stdout: '',
+                stderr: expect.stringContaining('retry on first use')
+            })
+        })
+    })
 })

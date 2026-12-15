@@ -9,18 +9,20 @@ A live, local-first code review workspace for iterative development.
 A [Pacific Wharf project](https://github.com/PacificWharf/JanusLens) · [MIT license](LICENSE) ·
 [Technical specification](DEVELOPMENT.md) · [Roadmap](ROADMAP.md)
 
-> **Development status** — The CLI displays help, reports its package version and validates
-> arguments. Other commands report that they are not yet implemented. The server, repository
-> monitoring, configuration, diagnostics and browser workspace are planned.
+> **Development status** — The CLI creates the per-user configuration, prints its location, displays
+> help, reports its version and validates arguments. Configuration editing, the server, repository
+> monitoring, diagnostics and browser workspace are planned.
 
 ## Try the CLI today
 
-From a checkout with Node.js 26 LTS, run the TypeScript entry point directly.
+From a checkout with Node.js 26 LTS, run the TypeScript entry point directly. Even the help menu
+creates the [default configuration](#configuration) if it is missing.
 
 ```sh
 node src/cli.ts
 node src/cli.ts help track
 node src/cli.ts help logs
+node src/cli.ts config
 node src/cli.ts version
 ```
 
@@ -31,11 +33,12 @@ With development dependencies installed, `npm run build` produces `dist/cli.js`.
 | ------------------------------- | -------------------------------------------- |
 | `januslens` or `januslens help` | Show the main menu.                          |
 | `januslens help <command>`      | Explain any command, including planned ones. |
+| `januslens config`              | Print only the absolute configuration path.  |
 | `januslens version`             | Print the package version.                   |
 
-Use `help` and `version` as commands. The flags `--help` and `--version` are unsupported. Help and
-version use standard output and exit with code 0. A valid but unavailable command exits with code 1.
-Invalid usage exits with code 2. Diagnostics go to standard error.
+Use `help` and `version` as commands. The flags `--help` and `--version` are unsupported. Successful
+commands write to standard output and exit with code 0. Initialization failures and unavailable
+commands exit with code 1. Invalid usage exits with code 2. Diagnostics go to standard error.
 
 ## What changed since I last looked?
 
@@ -101,7 +104,6 @@ server. The following operations are planned.
 | `januslens track [path]`   | Track the repository containing the current directory or given path.        |
 | `januslens untrack [path]` | Remove that repository from the tracked list without touching its files.    |
 | `januslens list`           | List tracked repositories.                                                  |
-| `januslens config`         | Show the configuration file location.                                       |
 | `januslens logs [count]`   | Show the most recent 20 entries by default, or up to the requested count.   |
 | `januslens logs all`       | Show all retained entries.                                                  |
 | `januslens monitor`        | Follow new log messages over WebSockets.                                    |
@@ -135,11 +137,20 @@ januslens monitor >> debug.log
 januslens monitor | tee -a debug.log
 ```
 
-## Planned configuration and storage
+## Configuration
 
-JanusLens will create one JSON file per operating-system user in the platform's application
-configuration directory, respecting XDG on Linux. Initialization happens at installation where
-practical and otherwise on first execution. Installation and upgrades preserve existing settings.
+Run `januslens config` from any directory to get the absolute path to your settings file. The
+command prints one line so you can use it in shell commands.
+
+| Platform | Configuration file                                                                                                        |
+| -------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Linux    | `$XDG_CONFIG_HOME/januslens/config.json` or `~/.config/januslens/config.json` if the variable is unset, empty or relative |
+| Windows  | `%APPDATA%\januslens\config.json`                                                                                         |
+| macOS    | `~/Library/Application Support/januslens/config.json`                                                                     |
+
+Global npm installation attempts to create the file. If installation scripts are skipped or the file
+is missing, the CLI creates the directory and file on first use. Installation, upgrades and repeated
+runs leave existing files untouched. New files contain these defaults.
 
 ```json
 {
@@ -149,9 +160,12 @@ practical and otherwise on first execution. Installation and upgrades preserve e
 }
 ```
 
-`tracked` holds absolute Git working-tree roots. Display names normally come from directory names.
-Manage the list with the CLI, edit settings in the browser, or edit the file located by
-`januslens config`. Tracking changes take effect live. Host or port changes may require a restart.
+### Planned settings and browser storage
+
+The CLI does not yet read or validate settings. `tracked` will hold absolute Git working-tree roots.
+Display names will normally come from directory names. You'll be able to manage the list with the
+CLI and edit settings in the browser or JSON file. Tracking changes will take effect live. Host or
+port changes may require a restart.
 
 Each reviewing browser keeps checkpoints, including reviewed file content, and annotations in
 IndexedDB. Preferences live in localStorage. These stay on that device across normal restarts.

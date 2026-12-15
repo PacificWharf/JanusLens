@@ -1,8 +1,25 @@
 #!/usr/bin/env node
 
+import { initializeConfig } from './config.ts'
 import { dispatch } from './cli/dispatch.ts'
+import type { Result } from './cli/commands.ts'
 
-const { code, message } = dispatch(process.argv.slice(2))
+/**
+ * Prepare settings before handling any invocation, including bare help.
+ *
+ * @returns A configuration failure or the requested command's result.
+ */
+function run(): Result {
+    try {
+        initializeConfig()
+    } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error)
+        return { code: 1, message: `Could not initialize JanusLens configuration: ${reason}` }
+    }
+    return dispatch(process.argv.slice(2))
+}
+
+const { code, message } = run()
 
 if (code === 0) console.log(message)
 else console.error(message)

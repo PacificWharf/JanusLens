@@ -58,9 +58,10 @@ Docker, a database server or an authentication framework.
 | Presentation preferences                   | Browser localStorage, independent of server configuration.                                                               |
 | Server log history                         | Bounded circular buffer in server memory for the lifetime of one process.                                                |
 
-The current build implements command discovery, argument validation and version reporting. Express
-and `ws` are dependencies. Server operations, configuration, tracking, log storage and monitoring
-remain planned. Add the remaining libraries only in the work items that use them.
+The current build implements command discovery, argument validation, version reporting and
+configuration location and initialization. Express and `ws` are dependencies. Configuration parsing
+and editing, server operations, tracking, log storage and monitoring remain planned. Add the
+remaining libraries only in the work items that use them.
 
 ## Installation and command line
 
@@ -84,7 +85,7 @@ checkout.
 | `januslens logs [count]`   | Show recent retained messages, defaulting to 20.                           | Planned      |
 | `januslens logs all`       | Print the full retained buffer.                                            | Planned      |
 | `januslens monitor`        | Stream new messages over WebSockets.                                       | Planned      |
-| `januslens config`         | Print the configuration file location.                                     | Planned      |
+| `januslens config`         | Print only the absolute configuration file path and a newline.             | Implemented  |
 | `januslens version`        | Print the installed package version.                                       | Implemented  |
 | `januslens help [command]` | Display the main menu or describe one command, including planned commands. | Implemented  |
 
@@ -160,11 +161,25 @@ januslens monitor | tee -a debug.log
 
 ## Configuration lifecycle
 
-Once configuration management is implemented, use the operating system's per-user application
-configuration directory, including XDG configuration conventions on Linux. Initialize when practical
-at install time. Guarantee initialization on first execution if missing. Never overwrite existing
-configuration on install or upgrade. Distinguish a missing file from one that cannot be read or
-parsed.
+### Location and initialization (implemented)
+
+The [configuration service](src/config.ts) resolves a single per-user path independently of the
+working directory. Keep it reusable by the server and HTTP API without CLI output or exit handling.
+
+- Linux uses `$XDG_CONFIG_HOME/januslens/config.json` when the override is absolute. Otherwise use
+  `~/.config/januslens/config.json`.
+- Windows uses `%APPDATA%\januslens\config.json`. A missing or drive-relative base is an error.
+  Require a fully qualified drive path or UNC share.
+- macOS uses `~/Library/Application Support/januslens/config.json`.
+
+The [global npm install hook](scripts/postinstall.js) attempts initialization using the compiled
+service. Local development installs skip this step. A hook failure warns and leaves initialization
+to the CLI. Every CLI invocation initializes before dispatch, including bare help. On failure,
+report the reason on stderr with exit code 1 and leave stdout empty.
+
+Create missing directories recursively and open the file for exclusive creation. Request modes
+`0700` for new directories and `0600` for the file where supported. Preserve existing files byte for
+byte on every invocation, installation and upgrade. Write these defaults only on creation.
 
 ```json
 {
@@ -174,6 +189,10 @@ parsed.
 }
 ```
 
+### Reading and updating settings (planned)
+
+- Distinguish missing, unreadable and malformed files. Report invalid settings without replacing
+  them.
 - `host` and `port` define the listener. `tracked` contains absolute paths to Git working-tree
   roots. Use the directory name as the normal display name. Two roots with the same name remain
   distinct.
@@ -406,7 +425,7 @@ from running services, deploying and publishing. Document actual test outcomes a
 Resolve consequential choices with the maintainer before implementing the affected behavior. Routine
 implementation details can follow the conventions above.
 
-- **Settings.** Settle platform paths, filename and what to do with a tracked root that disappears.
+- **Settings.** Decide what to do with a tracked root that disappears.
 - **Process control.** Decide how the CLI discovers the running instance, confirms readiness,
   verifies its identity and requests shutdown across platforms. Define access to the control and
   diagnostics interfaces separately from browser repository access.
