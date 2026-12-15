@@ -10,9 +10,9 @@ A [Pacific Wharf project](https://github.com/PacificWharf/JanusLens) · [MIT lic
 [Technical specification](DEVELOPMENT.md) · [Roadmap](ROADMAP.md)
 
 > **Development status** — The CLI initializes settings, prints the file path, displays help,
-> reports its version and checks arguments. The configuration service can read and validate
-> settings. Editing, the server, repository monitoring, diagnostics and browser workspace are
-> planned.
+> reports its version and checks arguments. The configuration service can read, validate and
+> atomically replace settings. CLI and browser editing, the server, repository monitoring,
+> diagnostics and browser workspace are planned.
 
 ## Try the CLI today
 
@@ -174,8 +174,11 @@ invalid for any of the three settings.
   paths count once, in order of first appearance.
 
 The reader keeps extra properties separate and leaves the file unchanged, even on errors. It checks
-syntax without looking up the host, opening a port or accessing the listed paths. Commands that use
-these settings are still planned.
+syntax without looking up the host, opening a port or accessing the listed paths.
+
+The configuration service validates changes and skips saves when the effective settings are
+unchanged. A save preserves extra properties and replaces the file in one step. Simultaneous edits
+can still overwrite one another. No current CLI command edits existing settings.
 
 ### Planned settings and browser storage
 

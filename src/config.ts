@@ -1,8 +1,22 @@
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import {
+    closeSync,
+    fchmodSync,
+    fsyncSync,
+    mkdirSync,
+    openSync,
+    readFileSync,
+    realpathSync,
+    renameSync,
+    rmSync,
+    statSync,
+    writeFileSync
+} from 'node:fs'
 import { isIP } from 'node:net'
 import { homedir } from 'node:os'
-import { dirname, posix, win32 } from 'node:path'
+import { dirname, join, posix, win32 } from 'node:path'
 import { domainToASCII } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 
 export interface Config {
     host: string
@@ -66,6 +80,16 @@ export function configPath(
 }
 
 /**
+ * Format a configuration document for initialization or explicit replacement.
+ *
+ * @param document - Settings to persist.
+ * @returns Four-space JSON with a final newline.
+ */
+function serializeConfig(document: object): string {
+    return `${JSON.stringify(document, null, 4)}\n`
+}
+
+/**
  * Create the per-user defaults only if the file is missing.
  *
  * @param file - Absolute configuration path.
@@ -74,7 +98,7 @@ export function configPath(
 export function initializeConfig(file = configPath()): void {
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
     try {
-        writeFileSync(file, `${JSON.stringify(defaults, null, 4)}\n`, { flag: 'wx', mode: 0o600 })
+        writeFileSync(file, serializeConfig(defaults), { flag: 'wx', mode: 0o600 })
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
         if (!statSync(file).isFile()) {
@@ -187,16 +211,15 @@ export function parseConfig(text: string, file: string): ParsedConfig {
 }
 
 /**
- * Read an existing configuration without creating, repairing or updating it.
+ * Load configuration text with distinct errors for missing and unreadable files.
  *
  * @param file - Configuration file to read.
- * @returns Validated settings and preserved unknown properties.
- * @throws If the file is missing, unreadable, malformed or contains invalid settings.
+ * @returns The UTF-8 file contents.
  */
-export function readConfig(file = configPath()): ParsedConfig {
-    let text: string
+function readConfigText(file: string): string {
     try {
-        text = readFileSync(file, 'utf8')
+        // Do not let replacement characters silently repair invalid bytes on a later write.
+        return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(file))
     } catch (cause) {
         const error = cause as NodeJS.ErrnoException
         if (error.code === 'ENOENT') {
@@ -204,5 +227,109 @@ export function readConfig(file = configPath()): ParsedConfig {
         }
         throw new Error(`Cannot read configuration at ${file}: ${error.message}`, { cause })
     }
-    return parseConfig(text, file)
+}
+
+/**
+ * Read an existing configuration without creating, repairing or updating it.
+ *
+ * @param file - Configuration file to read.
+ * @returns Validated settings and preserved unknown properties.
+ * @throws If the file is missing, unreadable, malformed or contains invalid settings.
+ */
+export function readConfig(file = configPath()): ParsedConfig {
+    return parseConfig(readConfigText(file), file)
+}
+
+/**
+ * Apply only changed keys to the stored document, preserving omitted defaults and unknown data.
+ *
+ * @param source - Original, validated JSON text.
+ * @param updates - Changed settings only.
+ * @param file - Configuration path for diagnostics.
+ * @returns The full replacement document serialized for disk.
+ */
+function serializeChanges(source: string, updates: object, file: string): string {
+    // Node 26 supports lossless JSON numbers. The ES2025 TypeScript library lacks these types.
+    const { rawJSON } = JSON as JSON & { rawJSON: (text: string) => unknown }
+    try {
+        const original = JSON.parse(source, (_key, value: unknown, context?: { source: string }) =>
+            typeof value === 'number' && context ? rawJSON(context.source) : value
+        )
+        return serializeConfig({ ...original, ...updates })
+    } catch (cause) {
+        throw new Error(`Cannot serialize configuration at ${file}: ${(cause as Error).message}`, {
+            cause
+        })
+    }
+}
+
+/**
+ * Publish a complete document with one same-directory rename.
+ *
+ * @param file - Existing configuration file.
+ * @param text - Complete serialized replacement.
+ * @throws If preparation, replacement or cleanup fails.
+ */
+function replaceConfig(file: string, text: string): void {
+    // Replace the destination of a configuration symlink without removing the link.
+    const target = realpathSync(file)
+    const temporary = join(dirname(target), `.januslens-${randomUUID()}.tmp`)
+    let created = false
+    let operation = 'create temporary file for'
+    try {
+        const fd = openSync(temporary, 'wx', 0o600)
+        created = true
+        operation = 'write temporary file for'
+        try {
+            writeFileSync(fd, text)
+            if (process.platform !== 'win32') {
+                // Preserve ordinary permission bits only, excluding special mode bits.
+                fchmodSync(fd, statSync(target).mode % 0o1000)
+            }
+            fsyncSync(fd)
+        } finally {
+            closeSync(fd)
+        }
+        operation = 'replace'
+        renameSync(temporary, target)
+    } catch (cause) {
+        const message = `Cannot ${operation} configuration at ${file}: ${(cause as Error).message}`
+        // An exclusive open failure may mean the name already belongs to another file.
+        if (created) {
+            try {
+                rmSync(temporary, { force: true })
+            } catch (cleanup) {
+                throw new AggregateError(
+                    [cause, cleanup],
+                    `${message}. Cannot remove ${temporary}: ${(cleanup as Error).message}`,
+                    { cause: cleanup }
+                )
+            }
+        }
+        throw new Error(message, { cause })
+    }
+}
+
+/**
+ * Apply explicit changes to known settings in an existing, valid configuration.
+ * Atomic replacement protects readers from partial files, but cannot prevent lost updates.
+ *
+ * @param changes - Proposed values for the settings to update.
+ * @param file - Configuration file to replace.
+ * @returns True if the file was replaced, false if the effective settings were unchanged.
+ * @throws If validation, reading or atomic replacement fails.
+ */
+export function writeConfig(changes: Partial<Config>, file = configPath()): boolean {
+    const proposed = validateConfig(changes, file).config
+    const source = readConfigText(file)
+    const current = parseConfig(source, file).config
+    const updates: Record<string, unknown> = {}
+    for (const key of ['host', 'port', 'tracked'] as const) {
+        if (Object.hasOwn(changes, key) && !isDeepStrictEqual(current[key], proposed[key])) {
+            updates[key] = proposed[key]
+        }
+    }
+    if (!Object.keys(updates).length) return false
+    replaceConfig(file, serializeChanges(source, updates, file))
+    return true
 }
