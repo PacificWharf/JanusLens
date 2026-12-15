@@ -17,10 +17,10 @@ import {
 } from './directory.ts'
 import { compareFile } from './git-diff.ts'
 import { committedFile, repositoryStatus } from './git-status.ts'
+import { allowedRequest, monitor, repositoryId } from './monitor.ts'
 import { describeRepository } from './repository.ts'
 import { endpoint, queryStatus, type Status } from './status.ts'
 
-const repositoryId = (path: string) => createHash('sha256').update(path).digest('base64url')
 // Web Crypto is unavailable on many phones over plain HTTP on a LAN.
 const contentId = (value: string | Buffer | null) =>
     value === null ? null : createHash('sha256').update(value).digest('hex')
@@ -62,6 +62,10 @@ export async function startServer(file = configPath()): Promise<Server> {
     const source = import.meta.filename.endsWith('.ts')
     const app = express()
     app.disable('x-powered-by')
+    app.use((request, response, next) => {
+        if (allowedRequest(request, host)) next()
+        else response.sendStatus(403)
+    })
     app.get('/', (_request, response) =>
         response.set('X-DNS-Prefetch-Control', 'off').type('html').send(page)
     )
@@ -77,7 +81,7 @@ export async function startServer(file = configPath()): Promise<Server> {
         const script = readFileSync(url)
         app.get(`/${name}.js`, (_request, response) => response.type('js').send(script))
     }
-    for (const name of ['viewer', 'source', 'markdown', 'diff', 'review']) {
+    for (const name of ['viewer', 'source', 'markdown', 'diff', 'review', 'live']) {
         const script = readFileSync(
             new URL(`./${name}.${source ? 'ts' : 'js'}`, import.meta.url),
             'utf8'
@@ -225,6 +229,7 @@ export async function startServer(file = configPath()): Promise<Server> {
     try {
         const server = app.listen(port, host)
         await once(server, 'listening')
+        monitor(server, file, host)
         return server
     } catch (cause) {
         const error = cause as NodeJS.ErrnoException

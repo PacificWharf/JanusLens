@@ -33,7 +33,10 @@
                     </svg>
                 </button>
                 <img src="/januslens.svg" width="36" height="36" alt="" />
-                <h1>JanusLens</h1>
+                <div class="brand">
+                    <h1>JanusLens</h1>
+                    <span id="connection" role="status">Disconnected</span>
+                </div>
                 <span class="version">v{{version}}</span>
                 <span id="updated"></span>
                 <button type="button" id="refresh">
@@ -128,6 +131,7 @@
                     <h2 id="heading" aria-live="polite">Changed files <span id="count"></span></h2>
                     <div id="counts"></div>
                 </div>
+                <p id="live-error" role="status" hidden></p>
                 <p id="storage-error" role="alert" hidden></p>
                 <section id="selection" hidden aria-live="polite">
                     <div id="file-icon"></div>
@@ -215,6 +219,9 @@
                     <article id="markdown" hidden></article>
                     <div id="diff" hidden></div>
                 </div>
+                <button id="new-changes" hidden>
+                    New changes available <strong>Refresh</strong>
+                </button>
                 <div id="message" role="status" aria-live="polite">
                     <strong id="notice">Loading repositories…</strong>
                     <p id="hint"></p>

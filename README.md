@@ -11,7 +11,8 @@ A [Pacific Wharf project](https://github.com/PacificWharf/JanusLens) · [MIT lic
 
 > **Development status** — The CLI manages servers, listener settings and tracked repositories. The
 > browser lets you explore folders, read source, preview Markdown and compare changes against Git or
-> a personal review checkpoint. Live monitoring, annotations and logs are planned.
+> a personal review checkpoint. The sidebar updates live while the document stays in place.
+> Annotations and logs are planned.
 
 ## Try the CLI today
 
@@ -68,7 +69,7 @@ workflow applies to edits made by a person, an editor or any coding agent.
 1. Open a file in Source, Rendered or Diff and choose **Mark reviewed**. The checkpoint holds the
    exact source you saw, including the Markdown behind a preview. In a staged diff, you accept the
    staged version. Any further edits on disk stay in the review queue.
-2. Use **Refresh** to check for edits and commits. Open a changed file to see **Review checkpoint**
+2. Watch **Changes** for edits and commits. Open a changed file to see **Review checkpoint**
    compared with the working file. You can switch to any Git comparison in **Diff**.
 3. Choose **Mark reviewed** again to replace the checkpoint with the displayed target. **Clear**
    removes it and resets Diff to **Working tree vs. HEAD**.
@@ -81,12 +82,12 @@ checkpoint workflow works for untracked and ignored files.
 
 When a new commit records the exact reviewed version, JanusLens clears the redundant checkpoint.
 Later edits remain visible against `HEAD`. Unrelated commits and different committed contents keep
-the checkpoint. Automatic checks examine the current tip on load and refresh. They don't search
-intervening history. Renaming a file leaves its checkpoint at the old path.
+the checkpoint. Automatic checks examine the current tip on load, live updates and refresh. They
+don't search intervening history. Renaming a file leaves its checkpoint at the old path.
 
 ### Planned review tools
 
-- Receive live updates, browse history, compare selected commits or inspect the latest commit.
+- Browse history, compare selected commits or inspect the latest commit.
 - Move directly to the previous or next changed file without losing your place.
 - Leave personal notes and mark multiple displayed versions reviewed together.
 
@@ -109,8 +110,8 @@ repository has moved or been deleted, pass its saved root path to `untrack`. Wit
 `untrack` uses the current repository. Repeating either operation on the same working tree is
 harmless.
 
-Tracking changes only the [configuration](#configuration). Repository files stay untouched. Use
-**Refresh** in the browser to pick up tracking changes.
+Tracking changes only the [configuration](#configuration). Repository files stay untouched.
+Connected browsers pick up changes to the repository list automatically.
 
 ## Run the server
 
@@ -157,9 +158,21 @@ once. If you stage a change and then edit the file again, the row shows both cha
 toward both **Staged** and **Unstaged**. Renames include the previous path. Untracked files and
 merge conflicts have their own labels and counts.
 
-Use **Refresh** to reload the repository list, Git status, open folders and active file or diff.
-There is no automatic polling. If no repositories are tracked, run `januslens track` in a Git
-working tree, then refresh.
+### Live updates
+
+Run `januslens track` in a Git working tree to add it to the selector. Changes to files, the Git
+index, commits and branches update the sidebar, open folders and review indicators automatically. If
+the source, Markdown or comparison you're reading changes, **New changes available** lets you choose
+when to refresh. Until then, **Mark reviewed** still saves the version on screen.
+
+The header shows **Connected**, **Reconnecting** or **Disconnected**. After an interruption or a
+return from the background, JanusLens reconnects and checks for missed changes. **Refresh** works
+whenever HTTP is reachable, even if the WebSocket is down. It reloads the repository list, Git
+status, open folders and active document.
+
+JanusLens watches ignored files such as `AGENTS.md`. It skips `node_modules`, `dist`, `coverage`,
+`.next` and `.cache` to reduce filesystem activity. You can still browse those directories. Use
+**Refresh** for skipped paths or when a filesystem misses an event.
 
 ### Read a file
 
@@ -278,6 +291,10 @@ Choose a listening address and network access rules appropriate for the machine.
 use the server's reachable LAN address and port on a network you trust. JanusLens will never set up
 port forwarding, UPnP or public tunnels. You are responsible for securing any external access.
 
+Connect directly on the listening port using an IP address, `localhost`, the machine's hostname, its
+`.local` name or the configured listener hostname. Browser WebSockets require a matching origin.
+Other LAN aliases and reverse proxies are outside this direct-access setup.
+
 ## Planned installation and use
 
 The targets are Linux, Windows and macOS with Node.js 26 LTS, npm and Git. The package and
@@ -378,9 +395,8 @@ can still overwrite one another.
 
 ### Browser storage and planned settings
 
-The browser will offer the same settings as the CLI and JSON file. Once live configuration updates
-are implemented, tracking changes will take effect immediately. Host or port changes may require a
-restart.
+Changes to tracked repositories take effect while the server runs. Restart the server to use a new
+host or port. Editing settings in the browser is planned.
 
 The viewer uses localStorage for this site's selected repository, sidebar mode, desktop width and
 visibility, ignored and reviewed filters, Markdown view, code size and wrapping. Expanded folders

@@ -106,6 +106,29 @@ const gitOptions = () => ({
 })
 
 /**
+ * Locate the per-worktree index and shared branch refs when .git is a pointer file.
+ *
+ * @param root - Configured working tree.
+ * @returns Absolute Git metadata directories.
+ */
+export async function gitDirectories(root: string) {
+    const { stdout } = await execute(
+        'git',
+        [
+            ...gitArgs(root),
+            'rev-parse',
+            '--path-format=absolute',
+            '--absolute-git-dir',
+            '--git-common-dir'
+        ],
+        gitOptions()
+    )
+    const paths = stdout.trimEnd().split('\n')
+    if (paths.length !== 2) throw new Error('Unexpected Git directories.')
+    return paths
+}
+
+/**
  * Check only the listed paths, including dotfiles and names containing newlines.
  *
  * @param root - Configured working tree.

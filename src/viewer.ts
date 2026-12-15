@@ -3,6 +3,7 @@ import type { parseStatus } from './git-status.ts'
 import type { DirectoryEntry } from './directory.ts'
 import type { describeRepository } from './repository.ts'
 import type { Checkpoint, Target, Versions } from './review.ts'
+import type { Notice } from './live.ts'
 
 type Repository = ReturnType<typeof describeRepository> & { id: string }
 type Status = ReturnType<typeof parseStatus> & Repository
@@ -91,9 +92,14 @@ const renderFile = (file: FileChange | string) => {
     return row
 }
 
-const getJSON = async (url: string, signal?: AbortSignal) => {
+const getJSON = async (
+    url: string,
+    signal?: AbortSignal,
+    received?: (response: Response) => void
+) => {
     const response = await fetch(url, { signal })
     const data = await response.json().catch(() => null)
+    if (!signal?.aborted) received?.(response)
     if (!data) throw new Error(`Invalid server response (HTTP ${response.status}).`)
     if (!response.ok)
         throw Object.assign(new Error(data.error || `Request failed (${response.status}).`), {
@@ -327,10 +333,13 @@ const startViewer = async () => {
     const { renderSource, copySource, highlightFence, sourceLines } = await import('./source.js')
     const { isMarkdown, renderMarkdown } = await import('./markdown.js')
     const { prepareDiff } = await import('./diff.js')
+    const { connect } = await import('./live.js')
     const { checkpoints, saveCheckpoint, clearCheckpoint, incorporated, reviewState } =
         await import('./review.js')
     const picker = element('repositories') as HTMLSelectElement
     const refresh = element('refresh') as HTMLButtonElement
+    const newer = element('new-changes')
+    const liveError = element('live-error')
     let entries: Repository[] = []
     let preferred = readPreference('repository')
     let active: AbortController | undefined
@@ -363,8 +372,19 @@ const startViewer = async () => {
     const clear = element('clear-checkpoint') as HTMLButtonElement
     let currentHead: string | null | undefined
     let target: Target | undefined
+    let displayed:
+        { url: string; tag: string | null; status: number; baseline?: string | null } | undefined
+    const remember = (response: Response) => {
+        displayed = {
+            url: response.url,
+            tag: response.headers.get('etag'),
+            status: response.status,
+            baseline: reviews.get(selection)?.contentId
+        }
+    }
     let storageAvailable = false
     let saving: Promise<void> | undefined
+    let loadingFile = false
     const stateOf = (path: string) => reviewState(reviews.get(path), working.get(path))
     const storageError = (text: string) => {
         element('storage-error').textContent = text
@@ -382,23 +402,34 @@ const startViewer = async () => {
         )
         return data?.path === path ? data : {}
     }
-    const verifyReviews = async (signal: AbortSignal) => {
+    const verifyReviews = async (signal: AbortSignal, changed?: Set<string>) => {
         const head = currentHead
         await saving
         if (signal.aborted) return
-        const saved = await checkpoints(repoId)
+        const saved = changed
+            ? [...reviews.values()].filter((item) => changed.has(item.path))
+            : await checkpoints(repoId)
         if (signal.aborted) return
-        storageAvailable = true
+        if (!changed) storageAvailable = true
         // Bound simultaneous requests even when many files have been reviewed.
         for (let index = 0; index < saved.length && !signal.aborted; index += 6) {
             await Promise.all(
                 saved.slice(index, index + 6).map(async (checkpoint) => {
                     const { path } = checkpoint
-                    const current = await versions(path, !!head && head !== checkpoint.head, signal)
-                    if (signal.aborted) return
+                    const previous = reviews.get(path)
+                    const current = await versions(
+                        path,
+                        !changed && !!head && head !== checkpoint.head,
+                        signal
+                    )
+                    if (signal.aborted || reviews.get(path) !== previous) return
                     if (current.head === head && incorporated(checkpoint, current)) {
                         try {
                             await clearCheckpoint(checkpoint)
+                            if (!signal.aborted && reviews.get(path) === previous) {
+                                reviews.delete(path)
+                                working.delete(path)
+                            }
                             return
                         } catch {
                             if (signal.aborted) return
@@ -481,7 +512,7 @@ const startViewer = async () => {
             status.append(time)
         }
         const option = element('checkpoint-option') as HTMLOptionElement
-        option.hidden = !saved
+        option.hidden = !saved && !(comparing && comparison.value === 'checkpoint')
         option.disabled = !saved
         clear.hidden = !saved
         clear.disabled = !!saving
@@ -633,7 +664,8 @@ const startViewer = async () => {
         const query = new URLSearchParams({ path, mode: comparison.value })
         const data = await getJSON(
             `/api/repositories/${encodeURIComponent(repoId)}/diff?${query}`,
-            signal
+            signal,
+            remember
         )
         if (signal.aborted) return
         if (data.path !== path || data.mode !== comparison.value)
@@ -668,12 +700,31 @@ const startViewer = async () => {
         displayDiff(path, data.before, { content: data.after, contentId: data.contentId }, position)
     }
 
+    const showFileStatus = (path: string) => {
+        const status = element('file-status')
+        const changes = statusFiles.filter((file) => file.path === path).flatMap(fileChanges)
+        status.replaceChildren(
+            ...changes.map(({ state, change }) => {
+                const special = state === 'untracked' || state === 'conflicted'
+                return label(
+                    `state ${state}`,
+                    special
+                        ? capitalize(state)
+                        : `${capitalize(state)} · ${capitalize(change.replace('-', ' '))}`
+                )
+            })
+        )
+        return changes
+    }
     const loadFile = async (path: string, position?: ScrollToOptions, opening = false) => {
+        loadingFile = true
         fileRequest?.abort()
         fileRequest = new AbortController()
         const { signal } = fileRequest
         const saved = reviews.get(path)
         if (comparison.value === 'checkpoint' && !saved) comparison.value = 'working'
+        newer.hidden = true
+        displayed = undefined
         target = undefined
         updateReview()
         original = ''
@@ -690,18 +741,7 @@ const startViewer = async () => {
         element('file-path').textContent = path
         showControls()
         const status = element('file-status')
-        const changes = statusFiles.filter((file) => file.path === path).flatMap(fileChanges)
-        status.replaceChildren(
-            ...changes.map(({ state, change }) => {
-                const special = state === 'untracked' || state === 'conflicted'
-                return label(
-                    `state ${state}`,
-                    special
-                        ? capitalize(state)
-                        : `${capitalize(state)} · ${capitalize(change.replace('-', ' '))}`
-                )
-            })
-        )
+        const changes = showFileStatus(path)
         fileMessage('Loading file…')
         try {
             const prefer = opening && !!saved
@@ -711,7 +751,8 @@ const startViewer = async () => {
             }
             const data = await getJSON(
                 `/api/repositories/${encodeURIComponent(repoId)}/file?path=${encodeURIComponent(path)}`,
-                signal
+                signal,
+                remember
             ).catch((error) => {
                 if (saved && !signal.aborted) working.set(path, error.missing ? null : undefined)
                 if (saved && error.missing && (prefer || comparing))
@@ -758,8 +799,10 @@ const startViewer = async () => {
                 fileMessage(error instanceof Error ? error.message : 'Unable to load this file.')
         } finally {
             if (!signal.aborted) {
+                loadingFile = false
                 updateReview()
                 if (reviews.has(path)) updateSidebar()
+                void flushUpdates()
             }
         }
     }
@@ -836,6 +879,7 @@ const startViewer = async () => {
             .finally(() => {
                 saving = undefined
                 updateReview()
+                void flushUpdates()
             })
         updateReview()
     }
@@ -864,7 +908,8 @@ const startViewer = async () => {
 
     const folderToggle = (
         button: HTMLButtonElement,
-        entry: ReturnType<typeof treeEntries>[number]
+        entry: ReturnType<typeof treeEntries>[number],
+        retained = false
     ) => {
         const reveal = (open: boolean) => {
             button.setAttribute('aria-expanded', String(open))
@@ -882,7 +927,7 @@ const startViewer = async () => {
             savePreference(`expanded.${repoId}`, JSON.stringify([...expanded]))
             reveal(open)
         })
-        reveal(expanded.has(entry.path) && !button.parentElement!.hidden)
+        if (!retained) reveal(expanded.has(entry.path) && !button.parentElement!.hidden)
     }
     /**
      * Load one open folder. Detached loading markers identify collapsed or replaced branches.
@@ -890,35 +935,57 @@ const startViewer = async () => {
      * @param list - Visible list for this directory.
      * @param folder - Relative directory path.
      * @param missing - Whether only deleted paths remain at this level.
+     * @param live - Retain open subtrees during background updates.
      */
-    async function populate(list: HTMLElement, folder: string, missing = false) {
+    async function populate(list: HTMLElement, folder: string, missing = false, live = false) {
         const { signal } = active!
         const loading = label('note loading', 'Loading…')
-        list.replaceChildren(loading)
+        list.dataset.folder = folder
+        if (!live) list.replaceChildren(loading)
         try {
             const data: { entries: DirectoryEntry[]; ignoreAvailable: boolean } = missing
-                ? { entries: [], ignoreAvailable: true }
+                ? await Promise.resolve({ entries: [], ignoreAvailable: true })
                 : await getJSON(
                       `/api/repositories/${encodeURIComponent(repoId)}/tree?path=${encodeURIComponent(folder)}`,
                       signal
                   )
-            if (signal.aborted || !loading.isConnected) return
+            if (signal.aborted || !list.isConnected || (!live && !loading.isConnected)) return
             const children = treeEntries(folder, data.entries, statusFiles)
-            list.replaceChildren()
-            if (!data.ignoreAvailable) list.append(label('note', 'Git ignore status unavailable.'))
+            const scroll = tree.scrollTop
+            const folders = new Map<string, HTMLElement>()
+            if (live) {
+                for (const item of list.querySelectorAll<HTMLElement>(
+                    ':scope > li[data-directory]'
+                ))
+                    folders.set(item.dataset.directory!, item)
+            }
+            const rows = document.createDocumentFragment()
+            if (!data.ignoreAvailable) rows.append(label('note', 'Git ignore status unavailable.'))
             for (const entry of children) {
-                const item = document.createElement('li')
+                const old = entry.directory ? folders.get(entry.path) : undefined
+                const item = old ?? document.createElement('li')
                 const button = treeButton(entry)
                 item.hidden = !ignored.checked && entry.ignored && !entry.changed
-                item.append(button)
-                list.append(item)
-                if (entry.directory) folderToggle(button, entry)
-                else {
+                rows.append(item)
+                if (entry.directory && old && old.dataset.missing === String(entry.missing)) {
+                    const expandedState = old.firstElementChild!.getAttribute('aria-expanded')!
+                    old.firstElementChild!.replaceWith(button)
+                    button.setAttribute('aria-expanded', expandedState)
+                    folderToggle(button, entry, true)
+                } else if (entry.directory) {
+                    item.dataset.directory = entry.path
+                    item.dataset.missing = String(entry.missing)
+                    item.replaceChildren(button)
+                    folderToggle(button, entry)
+                } else {
+                    item.replaceChildren(button)
                     button.setAttribute('aria-current', String(entry.path === selection))
                     decorate(button)
                 }
             }
-            if (!list.childElementCount) list.append(label('note', 'Empty directory'))
+            if (!rows.childElementCount) rows.append(label('note', 'Empty directory'))
+            list.replaceChildren(rows)
+            if (live) tree.scrollTop = scroll
         } catch {
             if (!signal.aborted && loading.isConnected)
                 list.replaceChildren(label('note', 'Cannot list this directory. Try refreshing.'))
@@ -983,13 +1050,15 @@ const startViewer = async () => {
         element('message').hidden = !text
     }
 
-    const showStatus = (status: Status) => {
+    const showStatus = (status: Status, replaceFiles = true) => {
         const { head, branch, files } = status
         statusFiles = files
         element('branch').textContent = branch ?? 'Detached HEAD'
         element('head').textContent = head ? head.slice(0, 9) : 'No commits yet'
         element('head').title = head ?? ''
         element('revision').hidden = false
+        element('updated').textContent = `Updated ${new Date().toLocaleTimeString()}`
+        if (!replaceFiles) return
         element('total').textContent = String(files.length)
         element('count').textContent = String(files.length)
         const counts = countChanges(files)
@@ -999,15 +1068,42 @@ const startViewer = async () => {
                 .map((state) => label(`state ${state}`, `${counts[state]} ${capitalize(state)}`))
         )
         const rows = document.createDocumentFragment()
-        for (const file of files) rows.append(renderFile(file))
+        for (const file of files) {
+            const row = renderFile(file)
+            row.querySelector('button')!.setAttribute(
+                'aria-current',
+                String(file.path === selection)
+            )
+            rows.append(row)
+        }
         if (!files.length) element('counts').append(label('state staged', 'Working tree clean'))
+        const scroll = element('files').scrollTop
         element('files').replaceChildren(rows)
         updateSidebar()
+        element('files').scrollTop = scroll
         element('overview').hidden = false
-        element('updated').textContent = `Updated ${new Date().toLocaleTimeString()}`
         message('')
     }
 
+    let pending: Notice | undefined
+    let updating = false
+    const subscribe = connect(element('connection'), (notice) => {
+        // One follow-up refresh covers all events received during an in-flight request.
+        pending = pending ? { type: 'reconnect' } : notice
+        void flushUpdates()
+    })
+    const showRepositories = (list: Repository[]) => {
+        // A refresh should keep the active root visible even if it just went offline.
+        const current = list.find(({ id }) => id === picker.value)
+        entries = list
+        picker.replaceChildren(
+            ...entries.map(
+                ({ name, id, path, available }) =>
+                    new Option(`${name}${available ? '' : ' (unavailable)'} — ${path}`, id)
+            )
+        )
+        picker.value = current?.id ?? chooseRepository(entries, preferred)?.id ?? ''
+    }
     const load = async (reloadList: boolean) => {
         const previous = repoId
         const reviewedTarget = target && reviews.get(selection)?.contentId === target.contentId
@@ -1015,6 +1111,13 @@ const startViewer = async () => {
         const position = { top: pane.scrollTop, left: pane.scrollLeft }
         active?.abort()
         fileRequest?.abort()
+        loadingFile = false
+        target = undefined
+        mark.disabled = true
+        clear.disabled = true
+        newer.hidden = true
+        liveError.hidden = true
+        displayed = undefined
         original = ''
         code.replaceChildren()
         article.replaceChildren()
@@ -1045,16 +1148,7 @@ const startViewer = async () => {
                 const list: Repository[] = await getJSON('/api/repositories', signal)
                 if (signal.aborted) return
                 if (!Array.isArray(list)) throw new Error('Unexpected repository list.')
-                // A refresh should keep the active root visible even if it just went offline.
-                const current = list.find(({ id }) => id === picker.value)
-                entries = list
-                picker.replaceChildren(
-                    ...entries.map(
-                        ({ name, id, path, available }) =>
-                            new Option(`${name}${available ? '' : ' (unavailable)'} — ${path}`, id)
-                    )
-                )
-                picker.value = current?.id ?? chooseRepository(entries, preferred)?.id ?? ''
+                showRepositories(list)
             }
             const selected = entries.find(({ id }) => id === picker.value)
             element('repository').hidden = !selected
@@ -1078,6 +1172,7 @@ const startViewer = async () => {
                 return
             }
             repoId = id
+            subscribe(repoId)
             if (id !== previous) expanded = expandedFolders(id)
             message('Reading Git status…')
             let status: Status
@@ -1105,6 +1200,7 @@ const startViewer = async () => {
         } finally {
             if (!signal.aborted) {
                 refresh.disabled = false
+                if (!repoId) subscribe(null)
                 if (repoId) {
                     const same = previous === repoId
                     restoreTree = same ? scroll.tree : 0
@@ -1119,11 +1215,136 @@ const startViewer = async () => {
                     if (!repoId) tree.append(label('note', notice))
                     element('files').append(label('note', notice))
                 }
+                void flushUpdates()
             }
         }
     }
 
+    // Recheck the displayed response without replacing any of its text or DOM.
+    const checkDocument = async (signal: AbortSignal) => {
+        const view = displayed
+        if (!view) return
+        const gitDiff = comparing && comparison.value !== 'checkpoint'
+        let changed: boolean | undefined
+        if (!gitDiff && target) {
+            const shown = target.contentId
+            const current = reviews.has(selection)
+                ? working.get(selection)
+                : (await versions(selection, false, signal)).working
+            if (current !== undefined)
+                changed =
+                    current !== shown ||
+                    (comparing && view.baseline !== reviews.get(selection)?.contentId)
+        }
+        // Also check error transitions, such as a file growing past the viewer limit.
+        if (changed === undefined) {
+            // Express supplies the same ETag for HEAD and GET, covering both diff sides.
+            const response = await fetch(view.url, { method: 'HEAD', signal })
+            if (response.status >= 500) throw new Error('Cannot check this comparison.')
+            changed = response.status !== view.status || response.headers.get('etag') !== view.tag
+        }
+        if (!signal.aborted && view === displayed) newer.hidden = !changed
+    }
+
+    const liveUpdate = async (notice: Notice, signal: AbortSignal) => {
+        if (notice.type !== 'repository') {
+            const list: Repository[] = await getJSON('/api/repositories', signal)
+            if (signal.aborted) return
+            if (!Array.isArray(list)) throw new Error('Unexpected repository list.')
+            const selected = list.find((entry) => entry.id === repoId)
+            if (!selected) {
+                await load(true)
+                return
+            }
+            if (JSON.stringify(entries) !== JSON.stringify(list)) showRepositories(list)
+            if (!selected.available) throw new Error('Repository unavailable.')
+            subscribe(repoId)
+        } else if (notice.id !== repoId) return
+
+        const status: Status = await getJSON(`/api/repositories/${repoId}/status`, signal)
+        if (signal.aborted) return
+        if (status.id !== repoId || !Array.isArray(status.files))
+            throw new Error('Unexpected repository status.')
+        const paths = notice.type === 'repository' ? notice.paths : null
+        const all = !paths || paths.some((path) => path.split('/').at(-1) === '.gitignore')
+        const touched = new Set(paths)
+        const tipChanged = status.head !== currentHead
+        currentHead = status.head
+        // Git metadata can change decorations without a working-tree event.
+        const previous = new Map(statusFiles.map((file) => [JSON.stringify(file), file]))
+        const edited = status.files
+            .filter((file) => !previous.delete(JSON.stringify(file)))
+            .concat([...previous.values()])
+        const changedPaths = new Set(
+            edited.flatMap((file) =>
+                file.originalPath ? [file.path, file.originalPath] : [file.path]
+            )
+        )
+        for (const path of changedPaths) touched.add(path)
+        const reviewPaths = all || tipChanged ? undefined : touched
+        await verifyReviews(signal, reviewPaths).catch(() => {
+            if (!signal.aborted)
+                storageError('Cannot verify checkpoints. Check browser storage and refresh.')
+        })
+        if (signal.aborted) return
+        const replaceFiles = edited.length > 0 || !!element('revision').hidden
+        showStatus(status, replaceFiles)
+        if (!replaceFiles) updateSidebar()
+        updateReview()
+        if (changedPaths.has(selection) && !showFileStatus(selection).length)
+            element('file-status').textContent = 'Unchanged'
+        const folders = new Set<string>()
+        for (const path of touched) {
+            const parts = path.split('/')
+            do {
+                parts.pop()
+                folders.add(parts.join('/'))
+            } while (parts.length && changedPaths.has(path))
+        }
+        const updates: Promise<void>[] = []
+        if (tree.hasChildNodes()) {
+            for (const list of [tree, ...tree.querySelectorAll<HTMLElement>('ul[data-folder]')]) {
+                const folder = list.dataset.folder ?? ''
+                if (all || folders.has(folder))
+                    updates.push(
+                        populate(list, folder, list.parentElement?.dataset.missing === 'true', true)
+                    )
+            }
+        }
+        if (
+            selection &&
+            (all ||
+                touched.has(selection) ||
+                tipChanged ||
+                (notice.type === 'repository' && notice.git && comparing))
+        )
+            updates.push(checkDocument(signal))
+        await Promise.all(updates)
+        if (!signal.aborted) liveError.hidden = true
+    }
+
+    /** Serialize notifications with manual loads and checkpoint writes. */
+    async function flushUpdates() {
+        if (!pending || updating || refresh.disabled || loadingFile || saving || !active) return
+        const notice = pending
+        const { signal } = active
+        pending = undefined
+        updating = true
+        try {
+            await liveUpdate(notice, signal)
+        } catch (error) {
+            if (!signal.aborted) {
+                liveError.textContent =
+                    error instanceof Error ? error.message : 'Live update failed. Try Refresh.'
+                liveError.hidden = false
+            }
+        } finally {
+            updating = false
+            void flushUpdates()
+        }
+    }
     picker.addEventListener('change', () => load(false))
+    newer.addEventListener('click', () => load(true))
     refresh.addEventListener('click', () => load(true))
     load(true)
 }

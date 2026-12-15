@@ -196,7 +196,7 @@ started outside the checkout. See [4.6](#46-background-server-control) for lifec
       unconfigured roots, traversal and Git metadata access. Ignored files are intentionally
       readable. The [comparison endpoint](DEVELOPMENT.md#git-comparisons-implemented) supports
       uncommitted changes. History remains in 3.4.2.
-- [ ] **4.2.2** Test the agreed host and origin policy against legitimate LAN requests,
+- [x] **4.2.2** Test the agreed host and origin policy against legitimate LAN requests,
       inappropriate cross-origin requests and DNS rebinding for HTTP and WebSocket handshakes.
 
 ### 4.3 Live configuration
@@ -204,22 +204,27 @@ started outside the checkout. See [4.6](#46-background-server-control) for lifec
 - [ ] **4.3.1** Read and update settings over HTTP. Test valid and invalid changes from the CLI,
       browser API and direct file edits, including editor replacements. Verify that a subsequent
       update uses the latest saved settings.
-- [ ] **4.3.2** Apply tracking changes immediately to repository access, watchers and subscriptions.
+- [x] **4.3.2** Apply tracking changes immediately to repository access, watchers and subscriptions.
       Verify removed repositories stop serving content.
 - [ ] **4.3.3** Distinguish saved settings from the active listener and report pending restarts.
 
 ### 4.4 Repository monitoring
 
-- [ ] **4.4.1** Use Chokidar to detect working-tree saves, replacements and deletions, plus staging,
+- [x] **4.4.1** Use Chokidar to detect working-tree saves, replacements and deletions, plus staging,
       commits and branch changes.
-- [ ] **4.4.2** Verify event bursts are debounced before Git queries and browser notifications.
+- [x] **4.4.2** Verify event bursts are debounced before Git queries and browser notifications.
 
 ### 4.5 WebSocket subscriptions and recovery
 
-- [ ] **4.5.1** Test independent subscriptions and reject invalid requests. Notify only clients
+- [x] **4.5.1** Test independent subscriptions and reject invalid requests. Notify only clients
       subscribed to the affected repository.
-- [ ] **4.5.2** Detect lost connections and verify clients can resubscribe and retrieve full state
+- [x] **4.5.2** Detect lost connections and verify clients can resubscribe and retrieve full state
       after missing changes.
+
+Linux tests used disposable repositories to exercise ignored and ordinary edits, file and directory
+changes, staging, commits and a branch switch without file edits. Tests also covered simultaneous
+subscribers, malformed and replaced settings, removal and recovery of a root, rejected requests and
+shutdown. See [live monitoring](DEVELOPMENT.md#live-monitoring-and-continuity).
 
 ### 4.6 Background server control
 
@@ -326,10 +331,28 @@ sidebar scroll retention and delayed responses during navigation.
 
 ### 5.4 Live reading and recovery
 
-- [ ] **5.4.1** Announce newer versions without changing the active diff or scroll position. Verify
+- [x] **5.4.1** Announce newer versions without changing the active diff or scroll position. Verify
       intentional refresh loads the new version.
-- [ ] **5.4.2** Simulate mobile background suspension. Show connection status, reconnect,
+- [x] **5.4.2** Simulate mobile background suspension. Show connection status, reconnect,
       resubscribe and refresh full repository state while preserving the reader's place.
+
+Chromium checks with two browser profiles at mobile and desktop widths verified that live updates
+preserve the displayed source, Markdown and diffs. Reviewing an older version left newer changes
+visible. Tests covered checkpoint cleanup, sidebar scrolling, intentional refresh, a server restart
+and simulated page suspension.
+
+**Physical mobile verification passed.** The maintainer confirmed the following workflows against
+the Linux server.
+
+- New files appeared automatically. Ignored file edits and directory creation and deletion updated
+  the workspace.
+- External edits left the active document in place and showed **New changes available**.
+- Edits invalidated Reviewed status and enabled incremental comparisons against the checkpoint.
+- Staging, unstaging and commits appeared automatically. Matching commits cleared checkpoints.
+- Tracking and untracking repositories updated the selector while the server was running.
+- The browser reconnected over WebSocket automatically after the server restarted.
+
+Broader browser and platform coverage remains in Phase 8.
 
 ### 5.5 Configuration interface
 
@@ -374,8 +397,9 @@ Use the [review examples](DEVELOPMENT.md#acceptance-example) to test the followi
 Linux Chromium checks of [browser checkpoints](DEVELOPMENT.md#browser-checkpoints-implemented)
 covered 320, 390 and 1366 px viewports, staged and working versions, filtering, rollback, denied
 storage, delayed responses, separate profiles and repositories, and browser and server restarts.
-Disposable Git repositories covered matching, unrelated and differing commits. Physical devices and
-other browser engines remain part of release validation. Bulk review remains open in 6.2.3.
+Disposable Git repositories covered matching, unrelated and differing commits. The
+[physical mobile checks](#54-live-reading-and-recovery) also verified checkpoint invalidation,
+incremental comparisons and cleanup after a matching commit. Bulk review remains open in 6.2.3.
 
 ## Phase 7 — Markdown rendering, annotations and review tools
 

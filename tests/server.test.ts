@@ -289,6 +289,64 @@ describe('Express development server', () => {
                 await closed
             }
         }
+        test('updates navigation without replacing the active document, then catches up after resuming', async () => {
+            const root = emptyRepository(join(sandbox.path, 'live'))
+            const source = join(root, 'app.ts')
+            writeFileSync(source, 'first')
+            const base = new URL(await serveRepositories([root])).origin
+            const app = listener!.listeners('request')[0] as Express
+            app.get('/edit-other', (_request, response) => {
+                writeFileSync(join(root, 'other.ts'), 'other')
+                response.end()
+            })
+            app.get('/edit-active', (_request, response) => {
+                writeFileSync(source, 'second')
+                response.end()
+            })
+            app.get('/edit-away', (_request, response) => {
+                writeFileSync(source, 'third')
+                response.end()
+            })
+            await runBrowser(
+                base,
+                `
+                const find = selector => frames[0].document.querySelector(selector)
+                const wait = async ready => {
+                    while (!ready()) await new Promise(resolve => setTimeout(resolve, 25))
+                }
+                const run = async () => {
+                    const {checkpoints} = await import('/review.js')
+                    await wait(()=>find('#connection')?.textContent==='Connected' && find('#tree [data-file="app.ts"]'))
+                    find('#tree [data-file="app.ts"]').click()
+                    await wait(()=>find('#code .line'))
+                    const original=find('#code .line')
+                    const notice=find('#new-changes')
+                    await fetch('/edit-other')
+                    await wait(()=>find('#tree [data-file="other.ts"]') && find('#files [data-file="other.ts"]'))
+                    if(!notice.hidden || find('#code .line')!==original) throw Error('Unrelated update')
+                    await fetch('/edit-active')
+                    await wait(()=>!notice.hidden)
+                    if(find('#code .line')!==original || find('#code').textContent!=='first') throw Error('Replaced source')
+                    find('#mark-reviewed').click()
+                    await wait(()=>find('#review-status').dataset.review==='Changed since review')
+                    const [record]=await checkpoints(find('#repositories').value)
+                    if(record.content!=='first') throw Error('Accepted unseen edit')
+                    notice.click()
+                    await wait(()=>notice.hidden && find('#diff .addition')?.textContent.includes('second'))
+                    const line=find('#diff .addition')
+                    frames[0].dispatchEvent(new Event('pagehide'))
+                    await wait(()=>find('#connection').textContent==='Disconnected')
+                    await fetch('/edit-away')
+                    frames[0].dispatchEvent(new Event('pageshow'))
+                    await wait(()=>find('#connection').textContent==='Connected' && !notice.hidden)
+                    if(find('#diff .addition')!==line) throw Error('Replaced diff')
+                    finish('passed')
+                }
+                run()
+            `
+            )
+        }, 15000)
+
         test('reviews displayed text in IndexedDB across reload, replaces and clears it, and handles rollback', async () => {
             const root = emptyRepository(join(sandbox.path, 'review'))
             const path = join(root, 'sample.ts')
@@ -821,7 +879,7 @@ describe('Express development server', () => {
         expect(page).not.toMatch(/https?:\/\//i)
         expect(page).toContain('src="/viewer.js"')
         expect(page).toContain('src="/highlight.js"')
-        for (const asset of ['marked', 'purify', 'markdown', 'diff', 'jsdiff', 'review']) {
+        for (const asset of ['marked', 'purify', 'markdown', 'diff', 'jsdiff', 'review', 'live']) {
             const resource = await fetch(`${base}/${asset}.js`)
             expect(resource.status).toBe(200)
             expect(resource.headers.get('content-type')).toContain('javascript')

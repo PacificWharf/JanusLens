@@ -65,8 +65,8 @@ The CLI supports repository tracking, command discovery, argument validation, ve
 configuration display and host and port updates. The configuration service initializes, reads,
 validates and atomically replaces settings. Express serves the repository, source, diff and Markdown
 viewer and its API in the foreground or through detached `start`. The CLI can inspect, stop and
-restart servers. Browser editing, log storage and monitoring remain planned. Add the remaining
-libraries only in the work items that use them.
+restart servers. The server watches repositories and settings and notifies subscribed browsers.
+Browser configuration editing and log diagnostics remain planned.
 
 ## Installation and command line
 
@@ -162,9 +162,9 @@ entry points report configuration, asset and binding failures on stderr with exi
 
 - `GET /` serves the [repository viewer](#repository-status-viewer-implemented) with the package
   version. Serve only the named assets `/januslens.svg`, `/viewer.css`, `/viewer.js`, `/source.js`,
-  `/diff.js`, `/review.js` and `/markdown.js`. Serve `/highlight.js`, `/jsdiff.js`, `/marked.js` and
-  `/purify.js` from the installed `@highlightjs/cdn-assets`, `diff`, `marked` and `dompurify`
-  packages. No CDN or browser bundler is required.
+  `/diff.js`, `/review.js`, `/live.js` and `/markdown.js`. Serve `/highlight.js`, `/jsdiff.js`,
+  `/marked.js` and `/purify.js` from the installed `@highlightjs/cdn-assets`, `diff`, `marked` and
+  `dompurify` packages. No CDN or browser bundler is required.
 - TypeScript compiles the viewer modules from `src/` to `dist/`. Use type-only imports for server
   types. For direct source launches, Node strips types before serving the modules. Restart after
   changing assets.
@@ -335,27 +335,26 @@ the later save can overwrite the earlier change without warning. The initial rel
 limitation because configuration changes are infrequent. Defer interprocess locking, lock timeouts,
 abandoned lock recovery and external editor conflict detection until actual use demonstrates a need.
 
-### Configuration editing and live updates (planned)
+### Configuration editing and live updates
 
 - `host` and `port` define the listener. `tracked` contains absolute paths to Git working-tree
   roots. Use the directory name as the normal display name. Two roots with the same name remain
   distinct.
-- Add a browser configuration interface alongside CLI tracking, host and port commands and direct
-  JSON edits.
+- Use CLI tracking, host and port commands or direct JSON edits. Browser editing is planned.
 - Validate input from every source. Report validation and save failures to the caller.
 - Watch the configuration while running, including replacements by an editor. Apply valid additions
   and removals immediately. Update available repositories, watchers and subscriptions, and stop
   serving removed roots. Report invalid external edits without overwriting the user's file.
-- Host and port changes may require restart. Distinguish saved settings from the active listener
-  when they differ. Changing the listening address must never automatically configure network
-  access.
+- Host and port changes require restart. The planned settings UI must distinguish saved settings
+  from the active listener when they differ. Changing the listening address must never automatically
+  configure network access.
 
 ## Repository inspection
 
 ### Repository status API (implemented)
 
 All repository endpoints reread the validated configuration on every request and send
-`Cache-Control: no-store`. No Git commands run on a timer or in response to configuration edits.
+`Cache-Control: no-store`. Git status runs on demand. No Git commands run on a timer.
 
 - `GET /api/repositories` returns an array in saved order. Each entry has an `id`, `name`, absolute
   `path` and `available` flag using the same check as `list`. An empty list is `[]`. The ID is the
@@ -516,11 +515,12 @@ checkpoint under the original name. No path migration or history search runs.
   from empty text. Omit unavailable digests. Apply the existing path and 1 MiB limits. This
   read-only query has no knowledge of a user's checkpoints.
 - At review time check the working and committed identifiers separately from the captured target. On
-  load or manual refresh verify only saved paths, in batches of six. Check committed contents again
-  when the tip differs. Remove a checkpoint only if the inspected tip agrees with status, the
-  verified committed contents differ from the original Git baseline and they match the checkpoint
-  exactly. An unborn branch starts with an absent baseline. Preserve inconclusive results. Raw line
-  endings and filter transformations count as differences.
+  load, manual refresh, reconnect or a new tip, verify saved paths in batches of six. For ordinary
+  file events limit verification to affected paths. Check committed contents again when the tip
+  differs. Remove a checkpoint only if the inspected tip agrees with status, the verified committed
+  contents differ from the original Git baseline and they match the checkpoint exactly. An unborn
+  branch starts with an absent baseline. Preserve inconclusive results. Raw line endings and filter
+  transformations count as differences.
 - Prefer **Review checkpoint** on opening a changed path. Pass the saved text and current working
   version to the existing diff renderer, including for ignored files. Preserve explicit Git
   comparisons on refresh. Keep the selected reading position after a save. Recompute the comparison
@@ -582,27 +582,54 @@ content and annotations. No long-term history or cross-device synchronization is
 
 ## Live monitoring and continuity
 
-1. Monitor relevant working-tree and Git metadata changes for each tracked repository with Chokidar.
-   Cover edits, saves by replacement, additions, removals, staging, commits and branch changes.
-   Coalesce bursts before issuing Git queries or sending notifications.
-2. Let clients subscribe to specific repositories over WebSockets. Signal changes for the subscribed
-   repositories and keep events separate when switching. Retrieve fresh status, files or diffs over
-   HTTP. Never apply a delayed response from a different repository to the active view.
-3. Show connection health, detect lost connections and reconnect. Account for mobile browsers
-   suspending a tab or its network connection. On reconnection, re-establish subscriptions and
-   refresh full repository state, including changes missed while disconnected.
-4. Keep the active diff and scroll position stable during background refreshes. Indicate when a
-   newer version is available and let the user refresh intentionally. A recovered connection must
-   never replace the version attached to a pending review action.
+The [monitor](src/monitor.ts) shares one Chokidar watcher per configured root across browsers. Use
+native notifications without following symlinks or polling. Include ignored files and skip
+`node_modules`, `dist`, `coverage`, `.next` and `.cache`. These exclusions have no effect on
+Explorer access. Watch Git's index, HEAD, local branch refs, packed refs and local exclude file. For
+linked working trees, resolve Git's private and common directories once when attaching the watcher.
+Debounce bursts for 200 ms. Filesystem events never run status queries directly.
+
+Watch the settings file through its parent so atomic replacements are visible. Reconcile roots and
+subscriptions after edits. A missing root stays configured and can resume when it returns. Invalid
+settings interrupt access until corrected. Watcher errors request a fresh check and leave HTTP
+available. Manual refresh covers missed events and platforms with limited filesystem notifications.
+On shutdown stop timers, close watchers and close upgraded connections before waiting for HTTP.
+
+The existing HTTP listener accepts WebSockets at `/ws`. Use small JSON messages with no history,
+acknowledgements or persistent event state.
+
+- Send `{"type":"subscribe","id":"…"}` with one configured repository ID or `null` to unsubscribe.
+  Replace the previous subscription. Reject invalid messages and cap incoming payloads at 1 KiB.
+- Broadcast `configuration` notices to all clients. Send `repository` notices only to subscribers
+  for that `id`. Include a `git` metadata flag and up to 64 relative `paths` as hints. A null path
+  list requests a full check. Retrieve all repository data over HTTP.
+- Send `ping` every 20 seconds and retire peers missing a `pong` at the next interval. The
+  [browser](src/live.ts) allows 10 seconds to connect and 45 seconds of silence. Retry from 500 ms
+  up to 10 seconds. Suspend hidden pages, then reconnect, resubscribe and reread state on return.
+  Keep manual refresh independent of socket health.
+
+Serialize automatic refreshes and merge pending notices. Reconcile Git decorations, affected open
+folders, the Changes queue and checkpoints. Keep the selected document and scroll position intact.
+Compare the displayed content identifier with the working version for source and previews. Check the
+saved baseline too for checkpoint comparisons. For Git diffs, compare the HTTP `HEAD` response
+status and ETag with the displayed response so both sides count. Offer **New changes available**
+only for a changed view. Refresh intentionally to replace it. A live update never changes the target
+captured by **Mark reviewed**.
+
+**Physical mobile verification passed.** The maintainer tested a physical mobile browser against the
+Linux server. External edits triggered **New changes available** while the displayed version stayed
+in place. The browser detected Git and filesystem changes, updated checkpoint comparisons and
+reconnected automatically after a server restart. The
+[roadmap](ROADMAP.md#54-live-reading-and-recovery) records the verified workflows.
 
 ## Mobile review interface
 
 ### Repository status viewer (implemented)
 
 The [viewer](src/viewer.ts) uses the [status API](#repository-status-api-implemented) on initial
-load, repository selection and manual refresh. **Refresh** fetches the list again before checking
-the selected root. There is no background refresh. Cancel superseded requests and discard late
-responses. Clear the previous status during a switch or error.
+load, repository selection, live updates and manual refresh. **Refresh** fetches the list again
+before checking the selected root. Cancel superseded requests and discard late responses. Clear the
+previous status during a switch or error.
 
 - Use the native selector and include paths to distinguish same-named roots. Remember the selected
   ID in `januslens.repository` in localStorage. Fall back to memory when storage is blocked.
@@ -730,8 +757,10 @@ securing any external access. Never configure port forwarding, UPnP, tunnels or 
 automatically. Apply the following protections even on a trusted network.
 
 - Validate HTTP requests, WebSocket handshakes, subscriptions and configuration input at runtime.
-  Protect against inappropriate cross-origin requests and DNS rebinding. Check permitted hosts and
-  origins for the relevant HTTP and WebSocket flows while allowing legitimate LAN access.
+  Accept IP literals, localhost, the system hostname, its `.local` name and the configured listener
+  hostname on the active port. Ignore proxy headers. Require matching HTTP origins when present and
+  always require a matching Origin for WebSocket upgrades. These checks limit cross-origin access
+  and DNS rebinding. Any directly connected client still has access.
 - Restrict inspection to currently configured roots. Validate tracking targets as Git working trees.
   Reject traversal, absolute path escapes and indirect escapes through links or equivalent platform
   mechanisms. Never expose Git's internal files through the browser or alternate content routes.
@@ -771,9 +800,9 @@ npm lockfile for reproducible installs.
 - Git comparison tests stage synthetic files, commit a baseline and create conflict entries only
   inside disposable repositories with isolated Git settings.
 - Set `JANUSLENS_CHROMIUM` to a local Chromium executable before `npm test` to include the browser
-  integration tests for Markdown, Diff and IndexedDB review. Each runs headlessly with a disposable
-  profile, an isolated repository and a loopback listener. The default suite needs no browser
-  installation.
+  integration tests for Markdown, Diff, IndexedDB review and live recovery. Each runs headlessly
+  with a disposable profile, an isolated repository and a loopback listener. The default suite needs
+  no browser installation.
 
 | Check                  | Purpose                                                                              |
 | ---------------------- | ------------------------------------------------------------------------------------ |
@@ -792,8 +821,6 @@ from running services, deploying and publishing. Document actual test outcomes a
 Resolve consequential choices with the maintainer before implementing the affected behavior. Routine
 implementation details can follow the conventions above.
 
-- **Monitoring.** Decide how live watchers handle a disappearing root. Keep it in the saved list
-  until explicitly untracked.
 - **Diagnostics.** Decide how to select servers for logs and monitoring when several are running.
   Define entry formatting and byte accounting, handling of a single oversized message, error
   deduplication and rate limits, and monitor behavior on unexpected disconnection.
@@ -802,9 +829,6 @@ implementation details can follow the conventions above.
 - **Review semantics.** Specify checkpoint behavior for historical views, bulk eligibility for
   partially displayed files, note lifecycle, storage limits and quota failures. Preserve the
   displayed-version guarantee in every case.
-- **Browser and protocol.** Select remaining HTTP and WebSocket contracts, debounce and reconnect
-  timing, and the host and origin policy for legitimate LAN names. Account for browser storage being
-  scoped to the origin when the URL changes.
 - **Release.** Set supported Git and browser versions, cross-platform validation targets and the
   build-before-pack workflow.
 
