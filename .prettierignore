@@ -7,7 +7,6 @@ coverage/
 
 # Local documentation, attachments and runtime data
 /AGENTS.md
-/DEVELOPMENT.md
 /DEPLOYMENT.md
 /.codex-attachments/
 .env

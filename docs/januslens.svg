@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80">
+    <title>JanusLens</title>
+    <circle cx="40" cy="40" r="34"
+        stroke="#626b80" stroke-width="1.5" fill="none"/>
+    <path d="M38 13 C21 13 17 24 17 32 L8 43 L18 46 L18 55 Q20 63 34 63 L34 72"
+        fill="none" stroke="#a9b9d6" stroke-width="2.5"
+        stroke-linejoin="round"/>
+    <path d="M42 13 C59 13 63 24 63 32 L72 43 L62 46 L62 55 Q60 63 46 63 L46 72"
+        fill="none" stroke="#a9b9d6" stroke-width="2.5"
+        stroke-linejoin="round"/>
+    <path d="M40 9 V73"
+        stroke="#626b80" stroke-width="1"
+        stroke-dasharray="3 4"/>
+    <path d="M22 33 H29 M51 33 H58"
+        stroke="#a9b9d6" stroke-width="2.5"
+        stroke-linecap="round"/>
+    <circle cx="40" cy="40" r="13"
+        fill="#101216" stroke="#829bd0" stroke-width="2"/>
+    <path d="M34 40 H46 M40 34 V46"
+        stroke="#829bd0" stroke-width="1.5"/>
+</svg>

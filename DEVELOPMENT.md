@@ -1,0 +1,366 @@
+# JanusLens technical specification
+
+This is the authoritative implementation reference for the initial release of
+[JanusLens](https://github.com/PacificWharf/JanusLens), a Pacific Wharf project licensed under the
+[MIT license](LICENSE). The [README](README.md) describes current availability and intended usage.
+The [roadmap](ROADMAP.md) defines delivery order and completion criteria.
+
+Requirements below describe the target release. The [open decisions](#open-decisions) identify
+choices still requiring resolution. Examples illustrate behavior without fixing an API or storage
+schema. Record approved changes here and update the roadmap and public guidance when affected.
+
+## Product and design principles
+
+**Observe. Compare. Review.** JanusLens is a live, local-first code review workspace for iterative
+development. A reviewer on a phone should be able to follow edits on another machine and answer
+“What changed since I reviewed this file?” even when the author has made no intermediate commits.
+
+1. Observe without interfering with the working tree, index, history or author's workflow.
+2. Stay independent of coding agents and editors. Neither side needs to identify or integrate with
+   the other.
+3. Design for mobile review first. Make larger screens useful without making them necessary.
+4. Use review checkpoints to separate successive edits within a single Git change.
+5. Keep personal review data and preferences on the reviewing device.
+6. Prefer standard capabilities and simple infrastructure.
+7. Explain network exposure and leave control of access to the operator.
+8. Preserve room for future changes without building speculative features or placeholders.
+9. Make the right thing easier to do than the wrong thing. Keep unseen changes visible and require
+   an intentional action to replace the review baseline.
+10. Use dark mode exclusively. Omit light themes, theme selectors and system theme detection.
+
+## Architecture and data ownership
+
+The server runs on the machine with the Git working trees. It serves compiled browser assets and an
+HTTP API through Express. A mobile or desktop browser renders the views and owns the review
+workflow. Both the globally installed and temporary CLI must support Linux, Windows and macOS.
+
+| Component                                  | Responsibility                                                                                                      |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| Node.js LTS, TypeScript ES modules         | Run the CLI and server. Resolve application assets independently of the caller's working directory.                 |
+| Native Git CLI via Node.js child processes | Inspect working trees, the index, commits and file content using structured arguments.                              |
+| Chokidar                                   | Detect relevant filesystem and Git metadata changes and observe configuration edits.                                |
+| Express over HTTP                          | Serve compiled assets, retrieve files, answer Git queries and read or update application configuration.             |
+| Node.js `ws` and native browser WebSockets | Carry repository subscriptions, change notifications and connection health signals.                                 |
+| Vanilla TypeScript and plain CSS           | Implement the mobile-first interface, navigation and review controls.                                               |
+| Highlight.js, Marked and DOMPurify         | Highlight source, parse Markdown and sanitize rendered HTML before display.                                         |
+| npm, Jest, ESLint and Prettier             | Manage dependencies and distribution, test behavior, enforce coding standards and format sources and documentation. |
+
+Keep ordinary queries and writes on HTTP. A live notification tells the browser that an earlier
+result may be stale. It must never cause an automatic review action. Use local assets and avoid
+CDNs, telemetry and unnecessary external requests. Do not introduce React, Vue, Angular, Socket.IO,
+Docker, a database server or an authentication framework.
+
+| Data                                       | Owner and persistence                                                                                                    |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| Source, index and commits                  | Git and the working tree remain authoritative. The initial release observes them without intentionally modifying them.   |
+| Listening address, port and tracked roots  | One JSON file per operating-system user running JanusLens, shared by that user's CLI and server.                         |
+| Reviewed versions and personal annotations | IndexedDB in the reviewing browser, isolated by repository and file. No server-side account, storage or synchronization. |
+| Presentation preferences                   | Browser localStorage, independent of server configuration.                                                               |
+
+The technology choices describe the intended stack. Phase 0 provides the Node tooling, Express and
+`ws` dependencies, an inert entry point and one import test. Add the remaining libraries only in the
+phases that use them.
+
+## Installation and command line
+
+Distribute the `januslens` npm package with the `januslens` executable. Support permanent
+installation with `npm install -g januslens` and temporary execution with `npx januslens`. Both use
+the same per-user configuration. The compiled program and assets must work outside a source
+checkout.
+
+| Invocation                 | Required result                                                                     |
+| -------------------------- | ----------------------------------------------------------------------------------- |
+| `januslens`                | Start the server from persisted settings from any directory, including outside Git. |
+| `januslens track`          | Add the working-tree root containing the current directory.                         |
+| `januslens track <path>`   | Add the root containing the specified directory or file.                            |
+| `januslens untrack`        | Remove the current working-tree root from application configuration.                |
+| `januslens untrack <path>` | Remove the root containing the specified directory or file from configuration.      |
+| `januslens list`           | List the configured repositories.                                                   |
+| `januslens config`         | Print the location of the configuration file.                                       |
+| `januslens --help`         | Display command usage.                                                              |
+| `januslens --version`      | Display the installed package version.                                              |
+
+Resolve relative paths from the caller's directory. Accept absolute paths and find the Git
+working-tree root even for nested files. Store a root only once across equivalent path spellings.
+Handle platform path conventions and spaces. Report invalid paths and paths outside a Git working
+tree with useful diagnostics. A failed operation must leave existing settings intact.
+
+Tracking and untracking must work with the server stopped. Untracking never modifies or deletes
+repository files. A busy listening port must produce a clear startup failure identifying the
+configured port. Never silently select a different port.
+
+## Configuration lifecycle
+
+Use the operating system's per-user application configuration directory, including XDG configuration
+conventions on Linux. Initialize when practical at install time. Guarantee initialization on first
+execution if missing. Never overwrite existing configuration on install or upgrade. Distinguish a
+missing file from one that cannot be read or parsed.
+
+```json
+{
+    "host": "0.0.0.0",
+    "port": 9448,
+    "tracked": []
+}
+```
+
+- `host` and `port` define the listener. `tracked` contains absolute paths to Git working-tree
+  roots. Use the directory name as the normal display name. Two roots with the same name remain
+  distinct.
+- Support CLI management, a browser configuration interface and direct JSON edits. The specified CLI
+  provides tracking operations and path discovery. Additional setting commands are unresolved.
+- Validate input from every source. Application writes must be atomic and detect concurrent
+  conflicts. Two updates based on the same configuration must either preserve both compatible edits
+  or report a conflict. Never silently lose a change or expose a partially written file.
+- Watch the configuration while running, including replacements by an editor. Apply valid additions
+  and removals immediately. Update available repositories, watchers and subscriptions, and stop
+  serving removed roots. Report invalid external edits without overwriting the user's file.
+- Host and port changes may require restart. Distinguish saved settings from the active listener
+  when they differ. Changing the listening address must never automatically configure network
+  access.
+
+## Repository inspection
+
+Support multiple tracked working trees. A reviewer can switch repositories without mixing their
+files, live updates or personal state. Expose each repository's name, path, current branch, `HEAD`
+commit, working-tree status, commit history, file tree and file contents.
+
+Report staged, unstaged and untracked changes. Identify additions, modifications, deletions, renames
+and merge conflicts. A path can have both staged and unstaged edits. Preserve both dimensions and
+keep them separate from review status. Include per-file addition and deletion counts where
+meaningful. Represent missing baselines and detached or unborn branches honestly.
+
+Use native Git with machine-readable output where available. Preserve filename boundaries, including
+whitespace, newlines, unusual characters and leading dashes. Prefer NUL-delimited path records where
+supported. Respect Git ignore behavior for untracked content. Enforce the same access rules for tree
+listings, direct reads, comparisons and local Markdown resources. See
+[Trust and safety](#trust-and-safety).
+
+### Comparison modes
+
+| Mode                     | Base                             | Target                                                                                  |
+| ------------------------ | -------------------------------- | --------------------------------------------------------------------------------------- |
+| All working-tree changes | `HEAD`                           | Current working tree, including staged edits still present and eligible untracked files |
+| Unstaged                 | Index                            | Current working tree                                                                    |
+| Staged                   | `HEAD`                           | Index                                                                                   |
+| Latest commit            | Previous committed version       | `HEAD`                                                                                  |
+| Selected commits         | Selected base commit             | Selected target commit                                                                  |
+| Since review             | Reconstructed browser checkpoint | Current file version fetched for comparison                                             |
+| Complete file            | No comparison                    | Full current contents                                                                   |
+
+Show the selected baseline and target clearly. Preserve the distinction between a missing file and
+an empty file. Present new and deleted files as one-sided changes and show both paths for renames.
+Describe binary changes without decoding arbitrary bytes as text or inventing line counts. A root
+commit or repository without `HEAD` must not crash the viewer. Parent selection for merge commits is
+open.
+
+Unified diffs are the primary mobile presentation. Offer an optional side-by-side view on larger
+displays. Both views must agree on content, line numbers and expandable unchanged sections.
+
+## Review checkpoints and annotations
+
+A checkpoint is the exact version of one file that the reviewer accepted. Git can stay at the same
+commit throughout many rounds of review. Keep the current checkpoint for each stable repository
+identity and file path in IndexedDB. A display name alone cannot identify a repository.
+
+Each checkpoint must contain the reviewed file contents or enough information to reconstruct them, a
+content identifier, relevant Git baseline information and the review timestamp. A hash or a
+reference to a mutable file alone is insufficient. Support uncommitted and untracked files. Preserve
+review data through normal reloads and browser restarts. A second device has its own review state.
+
+### What the reviewer accepts
+
+Bind the review action to the underlying file version used to render the view. Preserve that version
+while the reader expands context, switches presentations or receives updates. Store the underlying
+content, independent of highlighting, wrapping, Markdown rendering or omitted diff context. Never
+reread the latest disk contents to decide what the user just reviewed.
+
+- **Mark reviewed** saves the displayed version. Reviewing a newer displayed version replaces the
+  previous checkpoint. A failed save must not claim success.
+- **Mark all displayed versions reviewed** applies the same rule to each version actually presented.
+  A filename in a list, an undisplayed file or a newer version received in the background does not
+  qualify. Never automatically accept unseen changes.
+- **Clear checkpoint** removes the selected baseline and restores comparison with Git `HEAD`.
+- **Annotate** records a basic personal note in IndexedDB for the relevant repository and file.
+  Line-level anchoring and feedback export are outside this release.
+
+### Review state and Git events
+
+| Personal state       | Meaning                                                                            |
+| -------------------- | ---------------------------------------------------------------------------------- |
+| Unreviewed           | No applicable checkpoint exists for the file under review.                         |
+| Reviewed             | The current version matches the saved reviewed content.                            |
+| Changed since review | The current version differs. Keep the checkpoint available as the comparison base. |
+
+Offer a filter that hides reviewed files. An edit invalidates the matching status and makes the file
+eligible for review again, even if the user has kept the older diff open. A change notification
+alone cannot establish content equality. Keep Git status visible independently of these states.
+
+When a commit records the exact reviewed content of that file, automatically clear the redundant
+checkpoint. Compare the committed file with the saved version, accounting for the relevant Git
+baseline. A branch tip change alone is insufficient. A commit of another file must leave this
+checkpoint intact. A differing committed version must leave the checkpoint available even if the
+working tree is clean. A failed or inconclusive comparison must never discard review data.
+
+### Acceptance example
+
+Suppose `HEAD` contains version A of `parser.ts`. The browser displays B. A later save writes C
+while the reviewer is still reading B. The following outcomes must be independently reproducible.
+
+| Event                                                     | Required result                                                                                     |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| The reviewer marks B reviewed after C reaches disk.       | Save B. Leave the reader in place and offer a refresh. Refresh shows B → C as changed since review. |
+| The reviewer accepts the refreshed C.                     | Replace B with C. The matching version is reviewed.                                                 |
+| An unrelated file is committed while B is the checkpoint. | Retain B.                                                                                           |
+| Git commits B from the index while C remains on disk.     | Clear B as redundant. The normal `HEAD` comparison still exposes B → C.                             |
+| Git commits C while B is the checkpoint.                  | Retain B and allow B → C even if Git now reports a clean tree.                                      |
+| The reviewer clears B manually.                           | Resume comparison against the current `HEAD`.                                                       |
+
+These checkpoints are short-term personal state. Clearing site data can remove copies of reviewed
+content and annotations. No long-term history or cross-device synchronization is required.
+
+## Live monitoring and continuity
+
+1. Monitor relevant working-tree and Git metadata changes for each tracked repository with Chokidar.
+   Cover edits, saves by replacement, additions, removals, staging, commits and branch changes.
+   Coalesce bursts before issuing Git queries or sending notifications.
+2. Let clients subscribe to specific repositories over WebSockets. Signal changes for the subscribed
+   repositories and keep events separate when switching. Retrieve fresh status, files or diffs over
+   HTTP. Never apply a delayed response from a different repository to the active view.
+3. Show connection health, detect lost connections and reconnect. Account for mobile browsers
+   suspending a tab or its network connection. On reconnection, re-establish subscriptions and
+   refresh full repository state, including changes missed while disconnected.
+4. Keep the active diff and scroll position stable during background refreshes. Indicate when a
+   newer version is available and let the user refresh intentionally. A recovered connection must
+   never replace the version attached to a pending review action.
+
+## Mobile review interface
+
+Use a dark, high-contrast interface with readable typography and touch targets sized for mobile
+interaction. Preserve scroll position and avoid disruptive reordering or jumps as data arrives. Keep
+essential controls usable on a narrow screen without relying on hover.
+
+| Task                | Required interface                                                                                                                                |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Choose a repository | Selector, status overview, changed-file list with Git and review states, file browser and commit history                                          |
+| Read code           | Syntax highlighting, line numbers, adjustable code font size, toggleable line wrapping, copy code or full file contents                           |
+| Compare versions    | Comparison selection, unified diffs, expandable unchanged sections, optional desktop side-by-side view, previous and next changed-file navigation |
+| Review              | Review indicators, hide-reviewed filter, individual and bulk review actions, checkpoint comparison and clearing, basic annotations                |
+| Stay oriented       | Connection status, newer-version notice and intentional refresh                                                                                   |
+| Configure           | Application configuration editor, tracked repository management and clear indication when a restart is needed                                     |
+
+Keep presentation preferences in localStorage. Rendered text and copied source must remain faithful
+to the file. A view change must never mark content reviewed.
+
+### Markdown
+
+The initial release must support switching among diff, raw source and rendered Markdown. Parse with
+Marked and sanitize the resulting HTML with DOMPurify before display. Treat rendered output,
+highlighted code, links and embedded content as untrusted. Prevent JavaScript execution and block
+automatic external resource loads by default, including indirect requests from rendered markup.
+Sanitization alone does not establish that a resource is safe to fetch.
+
+Where local resources are supported, resolve them relative to the Markdown file within the same
+tracked repository. Enforce containment, ignore rules and metadata exclusions on the resolved
+target. A blocked or missing resource must never trigger an unrestricted filesystem or network
+fetch.
+
+## Trust and safety
+
+**The initial release assumes a trusted local network.** The default `0.0.0.0:9448` binds all IPv4
+interfaces. There is no authentication, account system or role-based authorization. Anyone who can
+reach the server can inspect exposed repositories and modify application configuration, including
+tracking additional repositories accessible to the server's operating-system user. A configured list
+limits individual reads but cannot protect another repository from a client able to add it.
+
+Make that exposure clear to operators. Users control network reachability and are responsible for
+securing any external access. Never configure port forwarding, UPnP, tunnels or public exposure
+automatically. Apply the following protections even on a trusted network.
+
+- Validate HTTP requests, WebSocket handshakes, subscriptions and configuration input at runtime.
+  Protect against inappropriate cross-origin requests and DNS rebinding. Check permitted hosts and
+  origins for the relevant HTTP and WebSocket flows while allowing legitimate LAN access.
+- Restrict inspection to currently configured roots. Validate tracking targets as Git working trees.
+  Reject traversal, absolute path escapes and indirect escapes through links or equivalent platform
+  mechanisms. Never expose arbitrary Git metadata or ignored secrets via the file browser or
+  alternate content routes. Tracked source may itself contain sensitive information.
+- Select supported Git operations in the application. Pass arguments directly to child processes
+  without shell interpolation. Distinguish options, revisions and literal paths. Never accept an
+  arbitrary command or execute repository code, hooks, external diff tools or other untrusted
+  helpers during inspection.
+- Treat filenames, commit messages, diffs, source, annotations and Markdown as data throughout the
+  rendering pipeline. Keep private code and credentials out of external requests and diagnostics.
+- Limit intentional server-side writes to application configuration. Inspection must leave
+  repository content, staging and history alone. This is an initial scope restriction. Avoid
+  building either a speculative write API or a permanent architectural barrier to separately
+  approved Git management.
+
+## Development and testing conventions
+
+Use the Phase 0 Pacific Wharf tooling inherited from Mercury. The development baseline is Node.js 26
+LTS with npm. The package declares `node >=26.13.0`. Keep dependency changes deliberate and use the
+npm lockfile for reproducible installs.
+
+- Write strict TypeScript ES modules. The current Node build uses ES2025, NodeNext, erasable syntax,
+  verbatim module syntax and relative import extension rewriting. Keep type checking separate from
+  execution. Build `src/` into `dist/` and exclude tests from production output.
+- Place tests in `tests/**/*.test.ts`. Import helpers explicitly from `@jest/globals`. Run Jest
+  directly on TypeScript with ESM support. Jest clears mock calls and restores spies before each
+  test and reports V8 coverage to the terminal. The import test only verifies the tooling.
+- Follow the flat ESLint rules and TSDoc requirements for functions, classes and methods. Warnings
+  fail lint. Use Prettier for LF endings, four-space indentation, single quotes in TypeScript, no
+  semicolons or trailing commas, and Markdown wrapping at 100 columns. Respect file-specific
+  overrides.
+- Test each behavior and its failure paths in the phase that introduces it. Use disposable
+  repositories, synthetic data, isolated configuration and controlled connections. Tests must leave
+  developer repositories, settings and credentials alone. Verify both source execution and compiled
+  artifacts. A simulated disconnect or mocked platform does not establish physical device or OS
+  compatibility.
+
+| Check                  | Purpose                                                                              |
+| ---------------------- | ------------------------------------------------------------------------------------ |
+| `npm run format:check` | Check formatting, including public Markdown.                                         |
+| `npm run lint`         | Enforce JavaScript, TypeScript, TSDoc, Jest and formatting rules with zero warnings. |
+| `npm run typecheck`    | Check source and tests without emitting files.                                       |
+| `npm test`             | Execute Jest and report coverage.                                                    |
+| `npm run build`        | Compile production code and set executable permissions on the CLI.                   |
+
+Use `npm run format` and `npm run lint:fix` for intentional automatic fixes. Keep building separate
+from running services, deploying and publishing. Document actual test outcomes and gaps. The
+[roadmap](ROADMAP.md) specifies the behavior to verify in each phase.
+
+## Open decisions
+
+Resolve consequential choices with the maintainer before implementing the affected behavior. Routine
+implementation details can follow the conventions above.
+
+- **CLI and settings.** `januslens config` displays a location. Are tracking commands sufficient for
+  CLI editing, or should the CLI also set host and port? If so, agree on syntax. Settle platform
+  paths, filename and what to do with a tracked root that disappears.
+- **Concurrent edits.** Choose cross-platform atomic replacement and conflict detection for CLI and
+  browser writers. Define recovery and notification for direct edits. An independent editor can
+  ignore locks or write partial JSON, so application locking alone cannot guarantee conflict-free
+  external writes.
+- **Git comparisons.** Define parent selection for merges, presentation of conflicts and missing
+  baselines, handling of oversized or non-text files, and exact content comparison across
+  line-ending conversions and Git filters.
+- **Repository and file identity.** Define stable keys across worktrees, moves, renames, path reuse
+  and branch changes. Determine how to recognize relevant commits after missed events or history
+  changes.
+- **Review semantics.** Specify checkpoint behavior for deletions, binaries and historical views,
+  bulk eligibility for partially displayed files, note lifecycle, storage limits and quota failures.
+  Preserve the displayed-version guarantee in every case.
+- **Browser and protocol.** Select the browser build layout, asset packaging, diff computation, HTTP
+  and WebSocket contracts, debounce and reconnect timing, and the host and origin policy for
+  legitimate LAN names. Account for browser storage being scoped to the origin when the URL changes.
+- **Release.** Set supported Git and browser versions, cross-platform validation targets and the
+  build-before-pack workflow.
+
+## Beyond the initial release
+
+Potential extensions include line-level review annotations, consolidated feedback export for coding
+agents, long-term checkpoint history, commit graph visualization, file search, repository-wide code
+search, a recent activity timeline, Progressive Web App support, advanced rendered Markdown
+comparisons and optional Git management or repository modification tools. Cross-device review
+synchronization is also outside the initial scope. These ideas carry no phase commitment. Do not
+build placeholders for them.
