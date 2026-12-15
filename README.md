@@ -9,9 +9,33 @@ A live, local-first code review workspace for iterative development.
 A [Pacific Wharf project](https://github.com/PacificWharf/JanusLens) · [MIT license](LICENSE) ·
 [Technical specification](DEVELOPMENT.md) · [Roadmap](ROADMAP.md)
 
-> **Development status** — Phase 1 defines the product. The repository contains working development
-> tools, an empty CLI entry point and a smoke test. The server, commands and review interface
-> described below are planned. The examples are for the intended release.
+> **Development status** — The CLI displays help, reports its package version and validates
+> arguments. Other commands report that they are not yet implemented. The server, repository
+> monitoring, configuration, diagnostics and browser workspace are planned.
+
+## Try the CLI today
+
+From a checkout with Node.js 26 LTS, run the TypeScript entry point directly.
+
+```sh
+node src/cli.ts
+node src/cli.ts help track
+node src/cli.ts help logs
+node src/cli.ts version
+```
+
+With development dependencies installed, `npm run build` produces `dist/cli.js`. Try
+`node dist/cli.js help` for the same menu. No server or tracked repository is needed.
+
+| Command                         | Available now                                |
+| ------------------------------- | -------------------------------------------- |
+| `januslens` or `januslens help` | Show the main menu.                          |
+| `januslens help <command>`      | Explain any command, including planned ones. |
+| `januslens version`             | Print the package version.                   |
+
+Use `help` and `version` as commands. The flags `--help` and `--version` are unsupported. Help and
+version use standard output and exit with code 0. A valid but unavailable command exits with code 1.
+Invalid usage exits with code 2. Diagnostics go to standard error.
 
 ## What changed since I last looked?
 
@@ -62,26 +86,54 @@ repository, lists tracked repositories and starts the server.
 npm install -g januslens
 januslens track
 januslens list
-januslens
+januslens start
 ```
 
-For temporary execution, use `npx januslens`. Once a repository is tracked, start the server from
-any directory. Tracking and untracking also work with the server stopped.
+For temporary execution, `npx januslens` will show help and `npx januslens start` will start the
+server. The following operations are planned.
 
-| Command                    | Intended behavior                                                               |
-| -------------------------- | ------------------------------------------------------------------------------- |
-| `januslens`                | Start with the saved configuration. Report a busy port without switching ports. |
-| `januslens track`          | Track the repository containing the current directory.                          |
-| `januslens track <path>`   | Track the repository containing a file or directory.                            |
-| `januslens untrack`        | Stop tracking the current repository.                                           |
-| `januslens untrack <path>` | Stop tracking the repository containing the given path.                         |
-| `januslens list`           | List tracked repositories.                                                      |
-| `januslens config`         | Show the configuration file location.                                           |
-| `januslens --help`         | Show usage.                                                                     |
-| `januslens --version`      | Show the installed version.                                                     |
+| Command                    | Intended behavior                                                           |
+| -------------------------- | --------------------------------------------------------------------------- |
+| `januslens start`          | Start the server in the background from any directory using saved settings. |
+| `januslens stop`           | Shut down gracefully.                                                       |
+| `januslens restart`        | Stop the server and start it again.                                         |
+| `januslens status`         | Report the server's current state.                                          |
+| `januslens track [path]`   | Track the repository containing the current directory or given path.        |
+| `januslens untrack [path]` | Remove that repository from the tracked list without touching its files.    |
+| `januslens list`           | List tracked repositories.                                                  |
+| `januslens config`         | Show the configuration file location.                                       |
+| `januslens logs [count]`   | Show the most recent 20 entries by default, or up to the requested count.   |
+| `januslens logs all`       | Show all retained entries.                                                  |
+| `januslens monitor`        | Follow new log messages over WebSockets.                                    |
 
-Paths can be relative or absolute. Each working-tree root appears once, even if you track several
-subdirectories. Invalid paths and paths outside Git working trees produce an explanatory error.
+`start` will return control to the terminal after confirming startup. Failures, including an
+occupied port, will be reported directly without switching ports. The detached server will survive
+closing the terminal or disconnecting SSH, with no external process manager required. Repeated
+starts or stops will be harmless. Stale runtime data or a reused process ID must never cause an
+unrelated process to be stopped.
+
+Tracking and untracking will work with the server stopped. Paths can be relative or absolute and
+name a file or directory. Each Git working-tree root appears once. Invalid paths and paths outside
+Git working trees produce an explanatory error.
+
+### Planned diagnostics
+
+The server will keep a circular buffer in memory, limited to 1,000 entries or 1 MiB, whichever comes
+first. It will discard the oldest entries first and lose all log history on shutdown. There will be
+no automatic log files, rotation or logging settings.
+
+Expect `INFO`, `WARN` and `ERROR` messages, with repeated errors deduplicated and rate-limited.
+Routine filesystem events, Git refreshes, HTTP requests, WebSocket messages, source code, file
+contents and review checkpoints stay out of the log.
+
+Multiple clients will be able to monitor simultaneously. Ctrl+C will disconnect just that monitor.
+To keep a copy yourself, redirect or pipe the output in a compatible shell.
+
+```sh
+januslens logs all > debug.log
+januslens monitor >> debug.log
+januslens monitor | tee -a debug.log
+```
 
 ## Planned configuration and storage
 

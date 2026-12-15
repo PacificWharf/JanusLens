@@ -34,16 +34,16 @@ The server runs on the machine with the Git working trees. It serves compiled br
 HTTP API through Express. A mobile or desktop browser renders the views and owns the review
 workflow. Both the globally installed and temporary CLI must support Linux, Windows and macOS.
 
-| Component                                  | Responsibility                                                                                                      |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| Node.js LTS, TypeScript ES modules         | Run the CLI and server. Resolve application assets independently of the caller's working directory.                 |
-| Native Git CLI via Node.js child processes | Inspect working trees, the index, commits and file content using structured arguments.                              |
-| Chokidar                                   | Detect relevant filesystem and Git metadata changes and observe configuration edits.                                |
-| Express over HTTP                          | Serve compiled assets, retrieve files, answer Git queries and read or update application configuration.             |
-| Node.js `ws` and native browser WebSockets | Carry repository subscriptions, change notifications and connection health signals.                                 |
-| Vanilla TypeScript and plain CSS           | Implement the mobile-first interface, navigation and review controls.                                               |
-| Highlight.js, Marked and DOMPurify         | Highlight source, parse Markdown and sanitize rendered HTML before display.                                         |
-| npm, Jest, ESLint and Prettier             | Manage dependencies and distribution, test behavior, enforce coding standards and format sources and documentation. |
+| Component                                  | Responsibility                                                                                                          |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| Node.js LTS, TypeScript ES modules         | Run the CLI and server. Resolve application assets independently of the caller's working directory.                     |
+| Native Git CLI via Node.js child processes | Inspect working trees, the index, commits and file content using structured arguments.                                  |
+| Chokidar                                   | Detect relevant filesystem and Git metadata changes and observe configuration edits.                                    |
+| Express over HTTP                          | Serve compiled assets, retrieve files, answer Git queries and read or update application configuration.                 |
+| Node.js `ws` and native browser WebSockets | Carry repository subscriptions, notifications and connection health signals. Support CLI log streaming over WebSockets. |
+| Vanilla TypeScript and plain CSS           | Implement the mobile-first interface, navigation and review controls.                                                   |
+| Highlight.js, Marked and DOMPurify         | Highlight source, parse Markdown and sanitize rendered HTML before display.                                             |
+| npm, Jest, ESLint and Prettier             | Manage dependencies and distribution, test behavior, enforce coding standards and format sources and documentation.     |
 
 Keep ordinary queries and writes on HTTP. A live notification tells the browser that an earlier
 result may be stale. It must never cause an automatic review action. Use local assets and avoid
@@ -56,45 +56,115 @@ Docker, a database server or an authentication framework.
 | Listening address, port and tracked roots  | One JSON file per operating-system user running JanusLens, shared by that user's CLI and server.                         |
 | Reviewed versions and personal annotations | IndexedDB in the reviewing browser, isolated by repository and file. No server-side account, storage or synchronization. |
 | Presentation preferences                   | Browser localStorage, independent of server configuration.                                                               |
+| Server log history                         | Bounded circular buffer in server memory for the lifetime of one process.                                                |
 
-The technology choices describe the intended stack. Phase 0 provides the Node tooling, Express and
-`ws` dependencies, an inert entry point and one import test. Add the remaining libraries only in the
-phases that use them.
+The current build implements command discovery, argument validation and version reporting. Express
+and `ws` are dependencies. Server operations, configuration, tracking, log storage and monitoring
+remain planned. Add the remaining libraries only in the work items that use them.
 
 ## Installation and command line
 
 Distribute the `januslens` npm package with the `januslens` executable. Support permanent
-installation with `npm install -g januslens` and temporary execution with `npx januslens`. Both use
-the same per-user configuration. The compiled program and assets must work outside a source
+installation with `npm install -g januslens` and temporary execution with `npx januslens`. Both must
+resolve the same per-user settings. The compiled program and its assets must work outside a source
 checkout.
 
-| Invocation                 | Required result                                                                     |
-| -------------------------- | ----------------------------------------------------------------------------------- |
-| `januslens`                | Start the server from persisted settings from any directory, including outside Git. |
-| `januslens track`          | Add the working-tree root containing the current directory.                         |
-| `januslens track <path>`   | Add the root containing the specified directory or file.                            |
-| `januslens untrack`        | Remove the current working-tree root from application configuration.                |
-| `januslens untrack <path>` | Remove the root containing the specified directory or file from configuration.      |
-| `januslens list`           | List the configured repositories.                                                   |
-| `januslens config`         | Print the location of the configuration file.                                       |
-| `januslens --help`         | Display command usage.                                                              |
-| `januslens --version`      | Display the installed package version.                                              |
+### Command contract
 
-Resolve relative paths from the caller's directory. Accept absolute paths and find the Git
-working-tree root even for nested files. Store a root only once across equivalent path spellings.
-Handle platform path conventions and spaces. Report invalid paths and paths outside a Git working
-tree with useful diagnostics. A failed operation must leave existing settings intact.
+| Invocation                 | Behavior                                                                   | Availability |
+| -------------------------- | -------------------------------------------------------------------------- | ------------ |
+| `januslens`                | Display the main help menu.                                                | Implemented  |
+| `januslens start`          | Start a detached server using persisted settings.                          | Planned      |
+| `januslens stop`           | Shut down the running server gracefully.                                   | Planned      |
+| `januslens restart`        | Stop and start the server.                                                 | Planned      |
+| `januslens status`         | Report server state.                                                       | Planned      |
+| `januslens track [path]`   | Add the containing Git working tree.                                       | Planned      |
+| `januslens untrack [path]` | Remove the containing working tree from configuration.                     | Planned      |
+| `januslens list`           | List configured repositories.                                              | Planned      |
+| `januslens logs [count]`   | Show recent retained messages, defaulting to 20.                           | Planned      |
+| `januslens logs all`       | Print the full retained buffer.                                            | Planned      |
+| `januslens monitor`        | Stream new messages over WebSockets.                                       | Planned      |
+| `januslens config`         | Print the configuration file location.                                     | Planned      |
+| `januslens version`        | Print the installed package version.                                       | Implemented  |
+| `januslens help [command]` | Display the main menu or describe one command, including planned commands. | Implemented  |
 
-Tracking and untracking must work with the server stopped. Untracking never modifies or deletes
-repository files. A busy listening port must produce a clear startup failure identifying the
-configured port. Never silently select a different port.
+The [entry point](src/cli.ts) passes arguments to the [dispatcher](src/cli/dispatch.ts) and writes
+the result to the appropriate stream. The [command definitions](src/cli/commands.ts) supply command
+names, arguments, descriptions and available handlers to dispatch and [help](src/cli/help.ts). Keep
+each operation independently testable. Help looks up a command without executing it. Version comes
+from the package's own `package.json`, independent of the caller's working directory.
+
+Bare invocation and `help` must produce identical output. Group commands under Server management,
+Repository management, Diagnostics and Application management. Use exact command names. Reject
+`--help` and `--version`, unknown names or topics, surplus arguments and invalid operands. Validate
+syntax even when the operation is unavailable. For `logs`, accept a positive decimal integer or the
+literal `all`. For paths, reject blank arguments and use an explicit relative path such as
+`./-project` for a name starting with a dash. Path existence and Git membership checks belong to the
+future tracking implementation.
+
+| Exit code | Meaning                                          | Output                                  |
+| --------: | ------------------------------------------------ | --------------------------------------- |
+|         0 | Success                                          | Requested information on stdout         |
+|         1 | Operation failed or recognized but unimplemented | Diagnostic on stderr                    |
+|         2 | Invalid command, help topic or arguments         | Diagnostic and usage guidance on stderr |
+
+### Repository management (planned)
+
+Without a path, `track` and `untrack` use the current directory. Resolve relative paths from the
+caller's directory. Accept absolute paths and find the Git working-tree root even for nested files.
+Store a root only once across equivalent path spellings. Handle platform path conventions and
+spaces. Report invalid paths and paths outside a working tree with useful diagnostics. A failed
+operation must leave existing settings intact. Tracking and untracking must work with the server
+stopped. Untracking never modifies or deletes repository files.
+
+## Background server lifecycle (planned)
+
+Support Linux, Windows and macOS without an external process manager.
+
+- `start` must work from any directory. Launch a detached process and wait for confirmation that the
+  server is ready before reporting success and releasing the terminal. Report startup failures
+  directly to the invoking CLI on stderr with a nonzero exit code. Identify an occupied port and
+  never silently select another. Closing the terminal or losing SSH must leave the server running.
+- Starting an already running instance must be harmless and must not create a duplicate. `status`
+  reports the current server state without changing it.
+- `stop` requests graceful shutdown. Stopping an already stopped instance is harmless. `restart`
+  completes shutdown before starting a fresh instance with saved settings.
+- Confirm the identity of the JanusLens instance before shutdown or restart. A PID alone is
+  insufficient. Stale runtime records and reused process IDs must never lead to termination of an
+  unrelated process. When identity cannot be verified, report the uncertainty and leave that process
+  alone.
+
+## In-memory diagnostics (planned)
+
+Keep one circular buffer in the running server. Retain at most **1,000 entries and 1 MiB (1,048,576
+bytes)**. Evict oldest entries as needed to satisfy both limits. Discard all history on termination,
+including restart. Use no dedicated logging dependency, automatic disk persistence, log files,
+rotation or logging settings.
+
+- Use `INFO`, `WARN` and `ERROR`. Deduplicate and rate-limit repetitive errors.
+- Exclude routine filesystem events, Git status refreshes, HTTP requests and WebSocket messages.
+  Never log source code, file contents or personal review checkpoints.
+- `logs` prints the most recent 20 entries. `logs <count>` returns at most the requested number from
+  the retained entries. `logs all` returns everything retained. Requests above the retained count
+  simply return available entries.
+- `monitor` follows new log messages over WebSockets. Allow multiple clients at once. Ctrl+C
+  disconnects that client without interrupting the server or other monitors.
+- Write log output to stdout so users can choose to save or pipe it. Keep CLI errors on stderr.
+  Startup failures must reach the caller even when no buffer or monitoring connection exists.
+
+```sh
+januslens logs all > debug.log
+januslens monitor >> debug.log
+januslens monitor | tee -a debug.log
+```
 
 ## Configuration lifecycle
 
-Use the operating system's per-user application configuration directory, including XDG configuration
-conventions on Linux. Initialize when practical at install time. Guarantee initialization on first
-execution if missing. Never overwrite existing configuration on install or upgrade. Distinguish a
-missing file from one that cannot be read or parsed.
+Once configuration management is implemented, use the operating system's per-user application
+configuration directory, including XDG configuration conventions on Linux. Initialize when practical
+at install time. Guarantee initialization on first execution if missing. Never overwrite existing
+configuration on install or upgrade. Distinguish a missing file from one that cannot be read or
+parsed.
 
 ```json
 {
@@ -108,7 +178,8 @@ missing file from one that cannot be read or parsed.
   roots. Use the directory name as the normal display name. Two roots with the same name remain
   distinct.
 - Support CLI management, a browser configuration interface and direct JSON edits. The specified CLI
-  provides tracking operations and path discovery. Additional setting commands are unresolved.
+  provides tracking operations and path discovery. Edit host and port through the browser or JSON
+  file.
 - Validate input from every source. Application writes must be atomic and detect concurrent
   conflicts. Two updates based on the same configuration must either preserve both compatible edits
   or report a conflict. Never silently lose a change or expose a partially written file.
@@ -306,7 +377,8 @@ npm lockfile for reproducible installs.
   execution. Build `src/` into `dist/` and exclude tests from production output.
 - Place tests in `tests/**/*.test.ts`. Import helpers explicitly from `@jest/globals`. Run Jest
   directly on TypeScript with ESM support. Jest clears mock calls and restores spies before each
-  test and reports V8 coverage to the terminal. The import test only verifies the tooling.
+  test and reports V8 coverage to the terminal. Compare source and compiled CLI stdout, stderr and
+  exit codes from outside the checkout for help, version, unavailable commands and invalid input.
 - Follow the flat ESLint rules and TSDoc requirements for functions, classes and methods. Warnings
   fail lint. Use Prettier for LF endings, four-space indentation, single quotes in TypeScript, no
   semicolons or trailing commas, and Markdown wrapping at 100 columns. Respect file-specific
@@ -334,9 +406,12 @@ from running services, deploying and publishing. Document actual test outcomes a
 Resolve consequential choices with the maintainer before implementing the affected behavior. Routine
 implementation details can follow the conventions above.
 
-- **CLI and settings.** `januslens config` displays a location. Are tracking commands sufficient for
-  CLI editing, or should the CLI also set host and port? If so, agree on syntax. Settle platform
-  paths, filename and what to do with a tracked root that disappears.
+- **Settings.** Settle platform paths, filename and what to do with a tracked root that disappears.
+- **Process control.** Decide how the CLI discovers the running instance, confirms readiness,
+  verifies its identity and requests shutdown across platforms. Define access to the control and
+  diagnostics interfaces separately from browser repository access.
+- **Diagnostics.** Define entry formatting and byte accounting, handling of a single oversized
+  message, error deduplication and rate limits, and monitor behavior on unexpected disconnection.
 - **Concurrent edits.** Choose cross-platform atomic replacement and conflict detection for CLI and
   browser writers. Define recovery and notification for direct edits. An independent editor can
   ignore locks or write partial JSON, so application locking alone cannot guarantee conflict-free

@@ -2,8 +2,9 @@
 
 [Technical specification](DEVELOPMENT.md) · [Project overview](README.md)
 
-Each phase has numbered work items and checkable outcomes. For example, **2** covers the CLI and
-configuration, **2.2** covers configuration writes, and **2.2.1** covers atomic replacement.
+Each numbered checklist item is an independently reviewable assignment. Work can proceed out of
+order when dependencies allow. A command's help and argument validation can ship before its
+operation. The [command contract](DEVELOPMENT.md#command-contract) records current availability.
 
 Test each behavior and its failure paths as you implement it. Use isolated fixtures and run the
 [applicable development checks](DEVELOPMENT.md#development-and-testing-conventions). Record results
@@ -15,12 +16,12 @@ implementing affected behavior. Completing a phase does not authorize the next p
 ### 0.1 Package and build
 
 - [x] **0.1.1** Initialize the `januslens` npm package, CLI entry point and lockfile.
-- [x] **0.1.2** Compile strict TypeScript ES modules and verify the empty CLI exits successfully.
+- [x] **0.1.2** Compile strict TypeScript ES modules and verify the initial CLI scaffold.
 
 ### 0.2 Development checks
 
-- [x] **0.2.1** Verify the Jest source import test, ESLint, Prettier, type checking and build on
-      Node.js 26 LTS.
+- [x] **0.2.1** Verify Jest, ESLint, Prettier, type checking and the initial build on Node.js 26
+      LTS.
 - [x] **0.2.2** Confirm the npm package dry run includes the executable and excludes private files.
 
 ## Phase 1 — Project specification and documentation
@@ -65,23 +66,28 @@ implementing affected behavior. Completing a phase does not authorize the next p
 - [ ] **2.2.2** Exercise competing writers. Preserve compatible edits or report a conflict. Define
       how to handle concurrent external edits.
 
-### 2.3 CLI commands and startup settings
+### 2.3 CLI dispatch, help and version
 
-- [ ] **2.3.1** Verify `--help`, `--version` and diagnostics for invalid commands.
-- [ ] **2.3.2** Resolve whether the CLI should edit host and port. Test the agreed behavior.
-- [ ] **2.3.3** Load persisted startup settings from outside a Git repository. Server startup and
-      port handling follow in 4.1.
+- [x] **2.3.1** Dispatch named commands. Reject unknown commands, flag aliases, invalid operands and
+      extra arguments with usage diagnostics on stderr and exit code 2.
+- [x] **2.3.2** Show the same grouped menu for `januslens` and `januslens help`. Verify
+      `help <command>` describes each command without invoking it.
+- [x] **2.3.3** Print the package version with `januslens version` from any directory.
+- [x] **2.3.4** Recognize valid planned commands, including both log selection forms. Report
+      unavailable operations on stderr with exit code 1 and no side effects.
+- [x] **2.3.5** Compare source and compiled output streams and exit codes for success, unavailable
+      commands and invalid input.
 
 ### 2.4 Repository tracking
 
 - [ ] **2.4.1** Resolve the current directory and relative or absolute file and directory paths to
       Git working-tree roots. Test nested paths, spaces, invalid paths and non-Git directories.
-- [ ] **2.4.2** Exercise `track` and `list` with the server stopped. Verify equivalent paths produce
-      one entry per root.
+- [ ] **2.4.2** Implement `track` with the server stopped. Verify equivalent paths produce one entry
+      per root.
 - [ ] **2.4.3** Exercise `untrack` with and without a path while the server is stopped. Verify only
       the configuration changes.
-- [ ] **2.4.4** Run the Phase 2 command cases through both the TypeScript source and compiled CLI
-      with isolated settings.
+- [ ] **2.4.4** Implement `list` against isolated settings. Test empty and populated lists without a
+      running server. Exercise each tracking command through source and compiled entry points.
 
 ## Phase 3 — Git integration
 
@@ -115,12 +121,12 @@ implementing affected behavior. Completing a phase does not authorize the next p
 - [ ] **3.4.3** Verify meaningful per-file counts, one-sided changes and both paths for renames.
       Avoid text diffs and invented line counts for binary files.
 
-## Phase 4 — Express server, repository monitoring and WebSockets
+## Phase 4 — Server lifecycle, Express, repository monitoring and diagnostics
 
 ### 4.1 Server startup and assets
 
 - [ ] **4.1.1** Start Express from persisted settings outside a repository. Verify the default
-      `0.0.0.0:9448` listener and a clear failure on an occupied port.
+      `0.0.0.0:9448` listener and failure on an occupied port without selecting another port.
 - [ ] **4.1.2** Serve compiled browser assets independently of the working directory.
 
 ### 4.2 HTTP access and request validation
@@ -150,6 +156,40 @@ implementing affected behavior. Completing a phase does not authorize the next p
       subscribed to the affected repository.
 - [ ] **4.5.2** Detect lost connections and verify clients can resubscribe and retrieve full state
       after missing changes.
+
+### 4.6 Background server control
+
+Follow the [lifecycle contract](DEVELOPMENT.md#background-server-lifecycle-planned) without an
+external process manager.
+
+- [ ] **4.6.1** Establish instance identity and implement `status`. Test absent, running, stale and
+      reused-PID cases without sending termination signals.
+- [ ] **4.6.2** Implement detached `start`. Wait for readiness, report startup failures directly to
+      the caller and verify repeated starts cannot create duplicates.
+- [ ] **4.6.3** Implement graceful `stop`. Repeated stops are harmless. Test that stale state or a
+      reused PID cannot stop an unrelated process.
+- [ ] **4.6.4** Implement `restart`. Verify shutdown completes before a new start and that failures
+      reach the caller.
+
+### 4.7 In-memory server diagnostics
+
+- [ ] **4.7.1** Build the [circular buffer](DEVELOPMENT.md#in-memory-diagnostics-planned) without a
+      logging dependency. Test oldest-first eviction at 1,000 entries or 1 MiB, whichever comes
+      first, including multibyte text.
+- [ ] **4.7.2** Verify `INFO`, `WARN` and `ERROR`. Exclude routine filesystem activity, Git
+      refreshes, HTTP requests, WebSocket messages, source, file contents and review checkpoints.
+- [ ] **4.7.3** Deduplicate and rate-limit repetitive errors. Test bursts and recovery.
+- [ ] **4.7.4** Verify shutdown and restart discard history. Confirm no automatic log files,
+      rotation or logging settings are introduced.
+
+### 4.8 CLI diagnostics
+
+- [ ] **4.8.1** Implement `logs`, `logs <count>` and `logs all`. Test the default of 20, empty
+      history, requests exceeding retention and stdout redirection.
+- [ ] **4.8.2** Stream new messages to simultaneous `monitor` clients over WebSockets. Test pipes
+      and redirection separately from diagnostic errors.
+- [ ] **4.8.3** Verify Ctrl+C disconnects only the interrupted client. Confirm the server and a
+      second monitor continue running.
 
 ## Phase 5 — Mobile-first user interface
 
@@ -256,8 +296,8 @@ Use the [review examples](DEVELOPMENT.md#acceptance-example) to test the followi
 
 - [ ] **8.2.1** Inspect the built package for the executable, required assets, private files and
       unintended data.
-- [ ] **8.2.2** Test isolated global installation and temporary `npx` execution. Launch `januslens`
-      outside a checkout and verify asset delivery and occupied-port handling.
+- [ ] **8.2.2** Test isolated global installation and temporary `npx` execution. Verify bare help
+      and `januslens start` outside a checkout, asset delivery and occupied-port handling.
 - [ ] **8.2.3** Verify upgrades preserve existing user configuration.
 
 ### 8.3 End-to-end review
@@ -266,6 +306,8 @@ Use the [review examples](DEVELOPMENT.md#acceptance-example) to test the followi
       checkpoint comparison and cleanup after a matching commit.
 - [ ] **8.3.2** Repeat with interrupted connections and concurrent settings changes. Confirm
       recovery preserves review state and reports conflicts.
+- [ ] **8.3.3** Verify detached operation on Linux, Windows and macOS after terminal closure and SSH
+      disconnection. Exercise `status`, `restart` and `stop` from a fresh session.
 
 ### 8.4 Release candidate review
 
