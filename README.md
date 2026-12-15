@@ -10,8 +10,8 @@ A [Pacific Wharf project](https://github.com/PacificWharf/JanusLens) · [MIT lic
 [Technical specification](DEVELOPMENT.md) · [Roadmap](ROADMAP.md)
 
 > **Development status** — The CLI manages servers, listener settings and tracked repositories. The
-> browser lets you explore folders, read source, preview Markdown and inspect Git status. Live
-> monitoring, diffs, review checkpoints and logs are planned.
+> browser lets you explore folders, read source, preview Markdown, inspect Git status and compare
+> uncommitted changes. Live monitoring, review checkpoints and logs are planned.
 
 ## Try the CLI today
 
@@ -66,12 +66,10 @@ workflow applies to edits made by a person, an editor or any coding agent.
 ### Planned review tools
 
 - Receive live updates, browse history, compare selected commits or inspect the latest commit.
-- Read unified diffs on a phone or switch to side-by-side views on a larger display. Expand context,
-  adjust type size and wrapping, and move between changed files without losing your place.
+- Move directly to the previous or next changed file without losing your place.
 - Filter reviewed files, leave personal notes and see which files changed again. Clear a checkpoint
   to return to Git `HEAD`. A commit that records the exact reviewed content clears the redundant
   checkpoint automatically. Unrelated commits and different content leave it intact.
-- Compare Markdown changes in a diff alongside the existing source and rendered views.
 
 ## Track repositories
 
@@ -129,7 +127,7 @@ the close button to dismiss it.
 - **Explorer** lists folders first. Expand one to load its direct children. Hidden and ignored files
   are visible by default. A dot marks folders with changes. Git metadata stays hidden.
 - **Changes** lists files reported by Git. Select a file in either view to read its current
-  working-tree contents, even if a different version is staged.
+  working-tree contents in **Source** or compare versions in **Diff**.
 
 Explorer marks modified (`M`), added (`A`), untracked (`U`), deleted (`D`), renamed (`R`),
 conflicted (`!`) and ignored (`I`) entries. Deleted paths remain visible with a strikethrough. A
@@ -140,9 +138,9 @@ once. If you stage a change and then edit the file again, the row shows both cha
 toward both **Staged** and **Unstaged**. Renames include the previous path. Untracked files and
 merge conflicts have their own labels and counts.
 
-Use **Refresh** to reload the repository list, Git status, open folders and selected file. There is
-no automatic polling. If no repositories are tracked, run `januslens track` in a Git working tree,
-then refresh.
+Use **Refresh** to reload the repository list, Git status, open folders and active file or diff.
+There is no automatic polling. If no repositories are tracked, run `januslens track` in a Git
+working tree, then refresh.
 
 ### Read a file
 
@@ -156,6 +154,30 @@ JanusLens reads regular UTF-8 text files up to 1 MiB. It skips symbolic links, G
 binary files. Deleted files remain listed until Git stops reporting the deletion. Highlight.js runs
 locally. Unsupported languages and large text use plain text. Files over 50,000 lines within the
 size limit can still be copied in full.
+
+### Compare changes
+
+Select **Diff** to compare the selected file. If you stage an edit and then make another change, use
+the comparison menu to see what each step contributed.
+
+| Comparison                          | What you see                                             |
+| ----------------------------------- | -------------------------------------------------------- |
+| **Working tree vs. HEAD** (default) | The net change from the last commit to the file on disk. |
+| **Unstaged**                        | Changes on disk relative to the Git index.               |
+| **Staged**                          | Changes in the Git index relative to the last commit.    |
+
+Green lines are additions and red lines are deletions. Stronger shading marks changed words. The two
+gutters show old and new line numbers. Expand a gap to read more than three lines of context. On
+wider screens, try **Side by side**. Diff uses your source size and wrapping settings. The
+comparison stays selected as you move between files. For Markdown, Diff compares the source.
+
+Untracked files appear as additions in both working-tree comparisons. Before the first commit,
+`HEAD` comparisons start from an empty tree. Select a deleted file to see the removed lines.
+Git-detected renames show both paths. Ignored untracked files and unresolved conflicts have an
+explanation in Diff. Use Source to inspect their working files.
+
+Each version has a 1 MiB limit. Binary changes show a notice. JanusLens compares raw Git contents
+and working files, so line endings or Git filters can produce differences from command-line diffs.
 
 ### Read Markdown
 
@@ -189,7 +211,10 @@ links appear as leaves. The explorer never follows them.
 
 `GET /api/repositories/:id/file?path=src/cli.ts` returns the relative `path`, original text
 `content` and Git `ignored` flag. `GET /api/repositories/:id/image?path=docs/januslens.svg` returns
-image bytes for supported files. URL-encode the repository-relative path for either request. All
+image bytes for supported files.
+
+`GET /api/repositories/:id/diff?path=src/cli.ts&mode=working` returns the selected text versions or
+a comparison state. The other modes are `unstaged` and `staged`. URL-encode file paths. All
 repository endpoints read the current configuration, so tracking or untracking takes effect on the
 next request.
 
@@ -224,8 +249,9 @@ Press Ctrl+C to stop just that foreground process.
 ### Network access
 
 There is no login, account system or role separation. **Anyone who can reach the server can read
-exposed repositories.** The planned browser configuration interface will also allow them to add
-other Git repositories accessible to the server process.
+exposed repositories**, including ignored files and the index and HEAD contents of changed or
+deleted files. The planned browser configuration interface will also allow them to add other Git
+repositories accessible to the server process.
 
 Choose a listening address and network access rules appropriate for the machine. For mobile review,
 use the server's reachable LAN address and port on a network you trust. JanusLens will never set up

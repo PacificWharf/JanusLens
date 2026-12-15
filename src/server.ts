@@ -8,6 +8,7 @@ import express from 'express'
 import metadata from '../package.json' with { type: 'json' }
 import { configPath, initializeConfig, readConfig } from './config.ts'
 import { listDirectory, readImage, readSource } from './directory.ts'
+import { compareFile } from './git-diff.ts'
 import { repositoryStatus } from './git-status.ts'
 import { describeRepository } from './repository.ts'
 import { endpoint, queryStatus, type Status } from './status.ts'
@@ -40,6 +41,7 @@ export async function startServer(file = configPath()): Promise<Server> {
     app.get('/januslens.svg', (_request, response) => response.type('image/svg+xml').send(logo))
     app.get('/viewer.css', (_request, response) => response.type('css').send(css))
     const libraries = {
+        jsdiff: new URL('./dist/diff.min.js', import.meta.resolve('diff/package.json')),
         highlight: new URL(import.meta.resolve('@highlightjs/cdn-assets/highlight.min.js')),
         marked: new URL('./marked.umd.js', import.meta.resolve('marked')),
         purify: new URL(import.meta.resolve('dompurify/purify.min.js'))
@@ -48,7 +50,7 @@ export async function startServer(file = configPath()): Promise<Server> {
         const script = readFileSync(url)
         app.get(`/${name}.js`, (_request, response) => response.type('js').send(script))
     }
-    for (const name of ['viewer', 'source', 'markdown']) {
+    for (const name of ['viewer', 'source', 'markdown', 'diff']) {
         const script = readFileSync(
             new URL(`./${name}.${source ? 'ts' : 'js'}`, import.meta.url),
             'utf8'
@@ -69,6 +71,7 @@ export async function startServer(file = configPath()): Promise<Server> {
         '/api/repositories',
         '/api/repositories/:id/status',
         '/api/repositories/:treeId/tree',
+        '/api/repositories/:diffId/diff',
         '/api/repositories/:fileId/file',
         '/api/repositories/:imageId/image'
     ]
@@ -84,8 +87,8 @@ export async function startServer(file = configPath()): Promise<Server> {
         }
 
         const { tracked } = settings.config
-        const { imageId, fileId, treeId } = request.params
-        const id = imageId ?? fileId ?? treeId ?? request.params.id
+        const { imageId, fileId, treeId, diffId } = request.params
+        const id = diffId ?? imageId ?? fileId ?? treeId ?? request.params.id
         if (!id) {
             return response.json(
                 tracked.map((path) => ({ id: repositoryId(path), ...describeRepository(path) }))
@@ -97,10 +100,16 @@ export async function startServer(file = configPath()): Promise<Server> {
         if (!repository.available) {
             return response.status(409).json({ error: 'Tracked repository is unavailable.' })
         }
-        if (fileId || imageId) {
+        if (fileId || imageId || diffId) {
             response.set('X-Content-Type-Options', 'nosniff')
             response.set('Content-Security-Policy', "sandbox; default-src 'none'")
             try {
+                if (diffId) {
+                    const diff = await compareFile(root, request.query.path, request.query.mode)
+                    if ('error' in diff)
+                        return response.status(diff.status).json({ error: diff.error })
+                    return response.json(diff)
+                }
                 const read = imageId ? readImage : readSource
                 const result = await read(root, request.query.path)
                 if ('error' in result)
@@ -118,6 +127,15 @@ export async function startServer(file = configPath()): Promise<Server> {
                         error: 'Invalid file path. Choose a regular file inside the repository.'
                     })
                 }
+                if (
+                    diffId &&
+                    code === 'ENOENT' &&
+                    (error as NodeJS.ErrnoException).path === 'git'
+                ) {
+                    return response
+                        .status(503)
+                        .json({ error: 'Git was not found on the server PATH.' })
+                }
                 if (code === 'ENOENT' || code === 'ENOTDIR') {
                     return response
                         .status(404)
@@ -128,7 +146,11 @@ export async function startServer(file = configPath()): Promise<Server> {
                         .status(403)
                         .json({ error: 'Permission denied. The server cannot read this file.' })
                 }
-                return response.status(500).json({ error: 'Unable to read this file.' })
+                return response.status(500).json({
+                    error: diffId
+                        ? 'Unable to read Git comparison. Check the repository and refresh.'
+                        : 'Unable to read this file.'
+                })
             }
         }
         if (treeId) {

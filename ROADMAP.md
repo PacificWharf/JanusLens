@@ -165,11 +165,11 @@ all 11 changed files, including 8 unstaged modifications and 3 untracked files.
 
 ### 3.4 History and comparisons
 
-- [ ] **3.4.1** Compare the working tree with `HEAD`, the working tree with the index, and the index
+- [x] **3.4.1** Compare the working tree with `HEAD`, the working tree with the index, and the index
       with `HEAD`. Include eligible untracked files in the full working-tree view.
 - [ ] **3.4.2** Browse commit history and compare the latest commit or two selected commits. Cover
       missing baselines, root commits and the agreed merge-parent behavior.
-- [ ] **3.4.3** Verify meaningful per-file counts, one-sided changes and both paths for renames.
+- [x] **3.4.3** Verify meaningful per-file counts, one-sided changes and both paths for renames.
       Avoid text diffs and invented line counts for binary files.
 
 ## Phase 4 — Server lifecycle, Express, repository monitoring and diagnostics
@@ -194,7 +194,8 @@ started outside the checkout. See [4.6](#46-background-server-control) for lifec
       [directory listings](DEVELOPMENT.md#directory-listings-implemented) and
       [file reads](DEVELOPMENT.md#file-retrieval-implemented) over HTTP. Reject invalid input,
       unconfigured roots, traversal and Git metadata access. Ignored files are intentionally
-      readable. History and comparison work remains in 3.4.
+      readable. The [comparison endpoint](DEVELOPMENT.md#git-comparisons-implemented) supports
+      uncommitted changes. History remains in 3.4.2.
 - [ ] **4.2.2** Test the agreed host and origin policy against legitimate LAN requests,
       inappropriate cross-origin requests and DNS rebinding for HTTP and WebSocket handshakes.
 
@@ -313,10 +314,15 @@ file selection and repository switching and approved the source viewer.
 
 ### 5.3 Diff viewer
 
-- [ ] **5.3.1** Select Git comparisons, read unified diffs and navigate to the previous or next
-      changed file.
-- [ ] **5.3.2** Expand unchanged sections and compare the unified and desktop side-by-side views for
+- [x] **5.3.1.1** Select working-tree, unstaged and staged comparisons. Read unified diffs with
+      syntax highlighting, changed words, addition and deletion counts and three lines of context.
+- [ ] **5.3.1.2** Navigate directly to the previous or next changed file.
+- [x] **5.3.2** Expand unchanged sections and compare the unified and desktop side-by-side views for
       consistent content and line numbers.
+
+Linux Chromium checks of the [diff viewer](DEVELOPMENT.md#diff-viewer-implemented) covered 320–1366
+px viewports, line wrapping, horizontal scrolling, both layouts, context expansion, manual refresh,
+sidebar scroll retention and delayed responses during navigation.
 
 ### 5.4 Live reading and recovery
 
@@ -373,8 +379,9 @@ Use the [review examples](DEVELOPMENT.md#acceptance-example) to test the followi
       hostile markup and links cannot execute JavaScript.
 - [x] **7.1.2.1** Switch between Source and Rendered without fetching the file again. Remember the
       preference, highlight labeled fences and copy the original Markdown from either view.
-- [ ] **7.1.2.2** Integrate the diff view and preserve the displayed version and review state across
-      all three presentations.
+- [x] **7.1.2.2** Compare Markdown source in Diff without changing the Source or Rendered
+      preference.
+- [ ] **7.1.2.3** Preserve the reviewed version and review state across all three presentations.
 
 ### 7.2 Markdown resources
 

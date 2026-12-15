@@ -20,9 +20,10 @@ const changes: Record<string, string | null> = {
  * Decode NUL-delimited status records, including the extra source path after a rename or copy.
  *
  * @param output - Git porcelain v2 output with branch headers and -z.
+ * @param detailPath - Retain modes and object IDs only for a single file comparison.
  * @returns The current baseline and the independent index and working-tree changes.
  */
-export function parseStatus(output: string) {
+export function parseStatus(output: string, detailPath?: string) {
     const records = output.split('\0')
     const files = []
     let branch: string | undefined
@@ -47,7 +48,27 @@ export function parseStatus(output: string) {
             const staged = untracked || conflicted ? null : changes[xy[0]]
             const unstaged = untracked || conflicted ? null : changes[xy[1]]
             if (staged === undefined || unstaged === undefined) throw invalid
-            files.push({ path, originalPath, staged, unstaged, untracked, conflicted })
+            if (detailPath === undefined || path === detailPath) {
+                const versions =
+                    detailPath && !untracked && !conflicted
+                        ? {
+                              headMode: fields[3],
+                              indexMode: fields[4],
+                              workMode: fields[5],
+                              headId: fields[6],
+                              indexId: fields[7]
+                          }
+                        : undefined
+                files.push({
+                    path,
+                    originalPath,
+                    staged,
+                    unstaged,
+                    untracked,
+                    conflicted,
+                    ...(versions && { versions })
+                })
+            }
         }
     }
     if (!branch || !head) throw invalid
@@ -58,6 +79,7 @@ export function parseStatus(output: string) {
 
 const gitArgs = (root: string) => [
     '--no-optional-locks',
+    '--no-replace-objects',
     '-C',
     root,
     '--git-dir=.git',
@@ -73,6 +95,7 @@ const gitOptions = () => ({
         ...gitEnvironment(),
         // A config-only override would hide filters that the status command still uses.
         GIT_CONFIG: undefined,
+        GIT_EXTERNAL_DIFF: undefined,
         GIT_TERMINAL_PROMPT: '0',
         GIT_ALLOW_PROTOCOL: '',
         GIT_NO_LAZY_FETCH: '1'
@@ -113,9 +136,10 @@ export async function ignoredPaths(root: string, paths: string[]): Promise<Set<s
  * Inspect only the selected working tree, without walking up to a parent repository.
  *
  * @param root - Absolute working-tree root from the current configuration.
+ * @param detailPath - Select a file after Git has detected renames across the whole index.
  * @returns Fresh Git status for this request.
  */
-export async function repositoryStatus(root: string) {
+export async function repositoryStatus(root: string, detailPath?: string) {
     const args = gitArgs(root)
     const options = gitOptions()
     // Status can run a clean filter when comparing a working file with the index.
@@ -130,20 +154,55 @@ export async function repositoryStatus(root: string) {
             args.push('-c', `${key}=${key.endsWith('.required') ? 'false' : ''}`)
         }
     }
-    const { stdout } = await execute(
-        'git',
-        [
-            ...args,
-            'status',
-            '--porcelain=v2',
-            '--branch',
-            '-z',
-            '--untracked-files=all',
-            '--renames',
-            '--no-ahead-behind',
-            '--ignore-submodules=dirty'
-        ],
-        { ...options, encoding: 'buffer' }
-    )
-    return parseStatus(new TextDecoder('utf-8', { fatal: true }).decode(stdout))
+    const status = async (renames: boolean) => {
+        const { stdout } = await execute(
+            'git',
+            [
+                ...args,
+                'status',
+                '--porcelain=v2',
+                '--branch',
+                '-z',
+                renames ? '--untracked-files=all' : '--untracked-files=no',
+                renames ? '--renames' : '--no-renames',
+                '--no-ahead-behind',
+                '--ignore-submodules=dirty'
+            ],
+            { ...options, encoding: 'buffer' }
+        )
+        return new TextDecoder('utf-8', { fatal: true }).decode(stdout)
+    }
+    const output = await status(true)
+    const result = parseStatus(output, detailPath)
+    // Git 2.43 rename detection can consume an unrelated deletion matching a conflict
+    // stage. Recover those deletions without replacing Git's actual rename records.
+    if (output.includes('\0u ') && (!detailPath || !result.files.length)) {
+        const known = new Set(result.files.flatMap((file) => [file.path, file.originalPath]))
+        for (const file of parseStatus(await status(false), detailPath).files) {
+            if (file.unstaged === 'deleted' && !known.has(file.path)) result.files.push(file)
+        }
+    }
+    return result
+}
+
+/**
+ * Read an exact blob named by porcelain, without revisions, conversion or diff drivers.
+ *
+ * @param root - Configured working tree.
+ * @param id - Full object ID from the selected status record.
+ * @param limit - Maximum bytes allowed for this version.
+ * @returns The raw blob, or undefined if it is too large.
+ */
+export async function readBlob(root: string, id: string, limit: number) {
+    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(id)) throw new Error('Invalid Git object ID.')
+    const args = [...gitArgs(root), 'cat-file']
+    const options = gitOptions()
+    const { stdout: size } = await execute('git', [...args, '-s', id], options)
+    if (Number(size) > limit) return undefined
+    const { stdout } = await execute('git', [...args, 'blob', id], {
+        ...options,
+        encoding: 'buffer',
+        maxBuffer: limit
+    })
+    return stdout
 }

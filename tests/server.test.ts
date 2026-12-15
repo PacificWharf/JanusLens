@@ -120,10 +120,53 @@ describe('Express development server', () => {
         expect((await image('huge.png')).status).toBe(413)
     })
 
+    test('restricts comparisons to safe paths and fixed modes under a currently tracked ID', async () => {
+        const root = emptyRepository(join(sandbox.path, 'diff project'))
+        writeFileSync(join(root, 'a #.ts'), 'hello\n')
+        writeFileSync(join(root, 'large'), 'a'.repeat(1024 * 1024 + 1))
+        const outside = join(sandbox.path, 'outside')
+        mkdirSync(outside)
+        writeFileSync(join(outside, 'file'), 'private')
+        symlinkSync(outside, join(root, 'link'), 'junction')
+        const url = await serveRepositories([root])
+        const [entry] = await repositories(url)
+        const endpoint = `${url}/${entry.id}/diff`
+        const requestUrl = `${endpoint}?path=a%20%23.ts`
+        const response = await fetch(requestUrl)
+        expect(response.headers.get('cache-control')).toBe('no-store')
+        expect(await response.json()).toEqual({
+            path: 'a #.ts',
+            mode: 'working',
+            state: 'text',
+            before: null,
+            after: 'hello\n',
+            modeChanged: false
+        })
+        expect(await (await fetch(`${requestUrl}&mode=staged`)).json()).toMatchObject({
+            state: 'unchanged'
+        })
+        for (const query of [
+            '',
+            '?path=../outside/file',
+            '?path=link/file',
+            '?path=.git/HEAD',
+            '?path=/etc/passwd',
+            '?path=a&path=b',
+            '?path=a&mode=HEAD~1',
+            '?path=a&mode=staged&mode=working'
+        ]) {
+            expect((await fetch(`${endpoint}${query}`)).status).toBe(400)
+        }
+        expect((await fetch(`${endpoint}?path=large`)).status).toBe(413)
+        expect((await fetch(`${endpoint}?path=gone`)).status).toBe(404)
+        writeFileSync(file, '{}')
+        expect((await fetch(requestUrl)).status).toBe(404)
+    })
+
     // Exercise real DOMPurify and browser parsing when a Chromium executable is provided.
     const chromium = process.env.JANUSLENS_CHROMIUM
     if (chromium) {
-        test('renders sanitized GFM, switches locally and opens relative links in the workspace', async () => {
+        test('renders sanitized GFM, switches locally and opens the linked file in Diff', async () => {
             const root = emptyRepository(join(sandbox.path, 'project'))
             const source = [
                 '# Guide',
@@ -138,7 +181,7 @@ describe('Express development server', () => {
                 'const x = 1',
                 '```',
                 '',
-                '[open](next.txt)',
+                '[open](next.ts)',
                 '![tracking](https://example.invalid/image)',
                 '[bad](javascript:alert(1))',
                 '',
@@ -146,7 +189,7 @@ describe('Express development server', () => {
                 '<script>localStorage.bad=1</script>'
             ].join('\n')
             writeFileSync(join(root, 'guide.md'), source)
-            writeFileSync(join(root, 'next.txt'), 'second')
+            writeFileSync(join(root, 'next.ts'), 'const second = "<img>"\n\n')
             const base = new URL(await serveRepositories([root])).origin
             const requests: string[] = []
             listener!.on('request', (request) => requests.push(request.url ?? ''))
@@ -161,9 +204,15 @@ describe('Express development server', () => {
                     const doc = frames[0].document
                     const find = selector => doc.querySelector(selector)
                     if (!find('#file-name')) return
-                    if (find('#code').textContent === 'second') {
+                    if (find('#diff .addition')) {
                         clearInterval(check)
-                        document.body.textContent = find('#markdown-modes').hidden && !localStorage.bad ? 'passed' : 'failed'
+                        const correct = find('#markdown-modes').hidden && !localStorage.bad &&
+                            find('#comparison').value === 'working' && find('#diff-counts').textContent === '+2−0' &&
+                            find('#diff .hljs-keyword') && !find('#diff img') &&
+                            doc.querySelectorAll('#diff .gutter').length === 2
+                        document.body.textContent = correct ? 'passed' : 'failed'
+                    } else if (find('#code').textContent.startsWith('const second')) {
+                        find('#view-diff').click()
                     } else if (find('#markdown h1')) {
                         const article = find('#markdown')
                         if (article.hidden || !find('#markdown table strong') ||
@@ -580,7 +629,7 @@ describe('Express development server', () => {
         expect(page).not.toMatch(/https?:\/\//i)
         expect(page).toContain('src="/viewer.js"')
         expect(page).toContain('src="/highlight.js"')
-        for (const asset of ['marked', 'purify', 'markdown']) {
+        for (const asset of ['marked', 'purify', 'markdown', 'diff', 'jsdiff']) {
             const resource = await fetch(`${base}/${asset}.js`)
             expect(resource.status).toBe(200)
             expect(resource.headers.get('content-type')).toContain('javascript')

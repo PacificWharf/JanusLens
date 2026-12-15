@@ -45,6 +45,7 @@ workflow. Both the globally installed and temporary CLI must support Linux, Wind
 | Node.js `ws` and native browser WebSockets | Carry repository subscriptions, notifications and connection health signals. Support CLI log streaming over WebSockets. |
 | Vanilla TypeScript and plain CSS           | Implement the mobile-first interface, navigation and review controls.                                                   |
 | Highlight.js, Marked and DOMPurify         | Highlight source, parse Markdown and sanitize rendered HTML before display.                                             |
+| jsdiff (`diff`)                            | Compare two texts in the browser, align lines and locate changed words.                                                 |
 | npm, Jest, ESLint and Prettier             | Manage dependencies and distribution, test behavior, enforce coding standards and format sources and documentation.     |
 
 Keep ordinary queries and writes on HTTP. A live notification tells the browser that an earlier
@@ -62,7 +63,7 @@ Docker, a database server or an authentication framework.
 
 The CLI supports repository tracking, command discovery, argument validation, version reporting,
 configuration display and host and port updates. The configuration service initializes, reads,
-validates and atomically replaces settings. Express serves the repository, source and Markdown
+validates and atomically replaces settings. Express serves the repository, source, diff and Markdown
 viewer and its API in the foreground or through detached `start`. The CLI can inspect, stop and
 restart servers. Browser editing, log storage and monitoring remain planned. Add the remaining
 libraries only in the work items that use them.
@@ -160,18 +161,19 @@ The defaults are `0.0.0.0:9448`. The foreground command reports the bound addres
 entry points report configuration, asset and binding failures on stderr with exit code 1.
 
 - `GET /` serves the [repository viewer](#repository-status-viewer-implemented) with the package
-  version. Serve only the named assets `/januslens.svg`, `/viewer.css`, `/viewer.js`, `/source.js`
-  and `/markdown.js`. Serve `/highlight.js`, `/marked.js` and `/purify.js` from the installed
-  `@highlightjs/cdn-assets`, `marked` and `dompurify` packages. No CDN or browser bundler is
-  required.
-- TypeScript compiles `src/viewer.ts`, `src/source.ts` and `src/markdown.ts` to modules in `dist/`.
-  Use type-only imports for server types. For direct source launches, Node strips types before
-  serving the modules. Restart after changing assets.
+  version. Serve only the named assets `/januslens.svg`, `/viewer.css`, `/viewer.js`, `/source.js`,
+  `/diff.js` and `/markdown.js`. Serve `/highlight.js`, `/jsdiff.js`, `/marked.js` and `/purify.js`
+  from the installed `@highlightjs/cdn-assets`, `diff`, `marked` and `dompurify` packages. No CDN or
+  browser bundler is required.
+- TypeScript compiles the four viewer modules from `src/` to `dist/`. Use type-only imports for
+  server types. For direct source launches, Node strips types before serving the modules. Restart
+  after changing assets.
 - `GET /api/status` returns the application name, version, PID and process uptime in whole seconds.
   These fields are public on the configured listener. Keep configuration and repository data out of
   this response. Process termination is available only through the operating system.
 - The repository endpoints expose tracked paths, Git status, directory listings and
-  [file contents](#file-retrieval-implemented) to anyone who can reach this listener.
+  [file contents](#file-retrieval-implemented), including changed or deleted files from the index
+  and `HEAD`, to anyone who can reach this listener.
 
 ## Background server lifecycle
 
@@ -456,6 +458,26 @@ open.
 Unified diffs are the primary mobile presentation. Offer an optional side-by-side view on larger
 displays. Both views must agree on content, line numbers and expandable unchanged sections.
 
+### Git comparisons (implemented)
+
+`GET /api/repositories/:id/diff?path=src/cli.ts&mode=working` accepts a validated relative file path
+and one of `working` (default), `unstaged` or `staged`. History and checkpoint comparisons remain
+planned. [Resolve the versions](src/git-diff.ts) from fresh status for the configured repository.
+
+- Detect renames across the whole repository before selecting the exact path. Use the modes and full
+  object IDs from porcelain v2 for the relevant sides. Accept no revision or object ID from the
+  client. Read raw blobs with `git cat-file` after checking their size. Skip replacement objects,
+  external diff drivers, text conversion and configured executable filters. Compare working-tree
+  bytes as stored on disk, including any line-ending differences.
+- Apply the source viewer's path, UTF-8, binary and 1 MiB checks to each version. Return 413 for an
+  oversized version. Allow missing working files for deletions. For `state: text`, return `before`
+  and `after` as strings, with `null` for an absent version, including a missing `HEAD` on an unborn
+  branch. Include untracked files in both comparisons against disk. Supply `originalPath` when the
+  selected comparison crosses a rename.
+- Report `unchanged`, `metadata` (rename or mode only), `binary`, `ignored`, `conflict` or
+  `unsupported` separately. Unresolved index stages have no ordinary two-way comparison. Leave
+  Source available for regular working files.
+
 ## Review checkpoints and annotations
 
 A checkpoint is the exact version of one file that the reviewer accepted. Git can stay at the same
@@ -588,6 +610,22 @@ earlier file requests on selection, refresh or repository change and ignore thei
 - Copy from the original response. Try the Clipboard API and fall back to a plain-text copy event
   for HTTP LAN pages. Report failure if the browser blocks copying.
 
+### Diff viewer (implemented)
+
+Offer **Diff** beside Source for every file. Keep the selected comparison while browsing files and
+on manual refresh. Abort superseded requests and check their signals before updating the view. Keep
+the Markdown preference independent. Reuse the source font size and wrapping preferences.
+
+- [Prepare the diff](src/diff.ts) from two texts in the browser. Use jsdiff for line alignment,
+  addition and deletion counts and changed words, with three context lines beside each change. Keep
+  the alignment and expanded sections when switching between unified and side-by-side layouts. Offer
+  the latter at 840 CSS pixels of available main pane width.
+- Highlight each version with the source tokenizer. Build text nodes and marks within those tokens.
+  Give each logical line one gutter, including when it wraps. Keep horizontal scrolling in the pane.
+- Apply the source line limit to each version. Give line matching a 750 ms budget and report a
+  failed comparison explicitly. Fall back to line coloring for pairs over 8,192 combined characters
+  or more than 128 word edits. Normalize lone carriage returns for display.
+
 ### Review workspace requirements
 
 Use a dark, high-contrast interface with readable typography and touch targets sized for mobile
@@ -612,7 +650,7 @@ Offer **Rendered** and **Source** for `.md`, `.markdown`, `.mdown`, `.mkd` and `
 case-insensitively. Default to Rendered and remember an explicit choice in `januslens.markdown`.
 Build each view from the same loaded text. Keep both only for the current selection, discard them on
 refresh or navigation and copy the original text in either mode. Keep wrapping, font size and line
-numbers in Source. Diff and review state integration remain planned.
+numbers in Source. **Diff** compares Markdown text. Review state integration remains planned.
 
 - [Render Markdown](src/markdown.ts) with Marked's GitHub Flavored Markdown support. Use
   proportional body text, disabled task checkboxes, and monospaced inline and block code. Scroll
@@ -690,8 +728,10 @@ npm lockfile for reproducible installs.
   developer repositories, settings and credentials alone. Verify both source execution and compiled
   artifacts. A simulated disconnect or mocked platform does not establish physical device or OS
   compatibility.
+- Git comparison tests stage synthetic files, commit a baseline and create conflict entries only
+  inside disposable repositories with isolated Git settings.
 - Set `JANUSLENS_CHROMIUM` to a local Chromium executable before `npm test` to include the browser
-  integration test for Markdown. It runs headlessly with a disposable profile, an isolated
+  integration test for Markdown and Diff. It runs headlessly with a disposable profile, an isolated
   repository and a loopback listener. The default suite needs no browser installation.
 
 | Check                  | Purpose                                                                              |
@@ -716,18 +756,17 @@ implementation details can follow the conventions above.
 - **Diagnostics.** Decide how to select servers for logs and monitoring when several are running.
   Define entry formatting and byte accounting, handling of a single oversized message, error
   deduplication and rate limits, and monitor behavior on unexpected disconnection.
-- **Git comparisons.** Define parent selection for merges, presentation of conflicts and missing
-  baselines, handling of oversized or non-text files, and exact content comparison across
-  line-ending conversions and Git filters.
+- **Historical comparisons.** Define parent selection for merges and handling of missing historical
+  baselines. Decide how checkpoint matching should treat line-ending conversions and Git filters.
 - **Repository and file identity.** The current path-based HTTP ID only selects a configured root.
   Define stable review keys across worktrees, moves, renames, path reuse and branch changes.
   Determine how to recognize relevant commits after missed events or history changes.
 - **Review semantics.** Specify checkpoint behavior for deletions, binaries and historical views,
   bulk eligibility for partially displayed files, note lifecycle, storage limits and quota failures.
   Preserve the displayed-version guarantee in every case.
-- **Browser and protocol.** Select diff computation, remaining HTTP and WebSocket contracts,
-  debounce and reconnect timing, and the host and origin policy for legitimate LAN names. Account
-  for browser storage being scoped to the origin when the URL changes.
+- **Browser and protocol.** Select remaining HTTP and WebSocket contracts, debounce and reconnect
+  timing, and the host and origin policy for legitimate LAN names. Account for browser storage being
+  scoped to the origin when the URL changes.
 - **Release.** Set supported Git and browser versions, cross-platform validation targets and the
   build-before-pack workflow.
 

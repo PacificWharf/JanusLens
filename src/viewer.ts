@@ -314,8 +314,9 @@ const setupSidebar = (onOpen: () => void) => {
 }
 
 const startViewer = async () => {
-    const { renderSource, copySource, highlightFence } = await import('./source.js')
+    const { renderSource, copySource, highlightFence, sourceLines } = await import('./source.js')
     const { isMarkdown, renderMarkdown } = await import('./markdown.js')
+    const { prepareDiff } = await import('./diff.js')
     const picker = element('repositories') as HTMLSelectElement
     const refresh = element('refresh') as HTMLButtonElement
     let entries: Repository[] = []
@@ -336,6 +337,30 @@ const startViewer = async () => {
     const code = element('code')
     const article = element('markdown')
     const modes = element('markdown-modes')
+    const diff = element('diff')
+    const comparison = element('comparison') as HTMLSelectElement
+    const diffCounts = element('diff-counts')
+    const splitButton = element('split')
+    let comparing = false
+    let split = false
+    let wide = false
+    let drawDiff: ((sideBySide: boolean) => void) | undefined
+    const layoutDiff = () => {
+        splitButton.hidden = !wide || !drawDiff
+        splitButton.setAttribute('aria-pressed', String(split && wide))
+        drawDiff?.(split && wide)
+    }
+    splitButton.addEventListener('click', () => {
+        split = !split
+        layoutDiff()
+    })
+    new ResizeObserver(([entry]) => {
+        const enoughSpace = entry.contentRect.width >= 840
+        if (wide !== enoughSpace) {
+            wide = enoughSpace
+            layoutDiff()
+        }
+    }).observe(document.querySelector('main')!)
     let rendered = readPreference('markdown') !== 'source'
     const copy = element('copy') as HTMLButtonElement
     const smaller = element('smaller') as HTMLButtonElement
@@ -353,6 +378,7 @@ const startViewer = async () => {
         larger.disabled = fontSize === 24
         element('font-size').textContent = String(fontSize)
         code.style.fontSize = `${fontSize}px`
+        diff.style.fontSize = code.style.fontSize
     }
     controls()
     narrow.addEventListener('change', controls)
@@ -387,20 +413,26 @@ const startViewer = async () => {
         pane.hidden = !!text
     }
 
-    const displayFile = (position?: ScrollToOptions) => {
-        const preview = !modes.hidden && rendered
-        element('raw').hidden = preview
+    const showControls = () => {
+        const preview = !comparing && !modes.hidden && rendered
+        element('raw').hidden = preview || comparing
         article.hidden = !preview
+        diff.hidden = !comparing
+        element('diff-bar').hidden = !comparing
+        copy.hidden = comparing
+        element('view-diff').setAttribute('aria-pressed', String(comparing))
         element('view-rendered').setAttribute('aria-pressed', String(preview))
-        element('view-source').setAttribute('aria-pressed', String(!preview))
-        element('language').hidden = !modes.hidden
+        element('view-source').setAttribute('aria-pressed', String(!preview && !comparing))
+        element('language').hidden = !modes.hidden || comparing
         for (const control of [smaller, larger, element('font-size'), wrap])
             control.hidden = preview
+    }
+    const displayFile = (position?: ScrollToOptions) => {
         if (!original.length) {
             fileMessage('This file is empty.')
             return
         }
-        if (preview && !article.hasChildNodes()) {
+        if (!article.hidden && !article.hasChildNodes()) {
             try {
                 article.append(
                     renderMarkdown(original, selection, repoId, openFile, highlightFence)
@@ -409,7 +441,7 @@ const startViewer = async () => {
                 fileMessage('Cannot render this document. Switch to Source to read it.')
                 return
             }
-        } else if (!preview && !code.hasChildNodes()) {
+        } else if (article.hidden && !code.hasChildNodes()) {
             if ((original.match(/\r\n?|\n/g)?.length ?? 0) >= 50000) {
                 fileMessage('Too many lines to display. You can still copy the entire file.')
                 return
@@ -419,14 +451,59 @@ const startViewer = async () => {
         fileMessage('')
         pane.scrollTo(position ?? { top: 0, left: 0 })
     }
-    const switchView = (preview: boolean) => {
-        if (rendered === preview) return
-        rendered = preview
-        savePreference('markdown', preview ? 'rendered' : 'source')
-        displayFile()
+    const loadDiff = async (path: string, signal: AbortSignal, position?: ScrollToOptions) => {
+        fileMessage('Comparing versions…')
+        const query = new URLSearchParams({ path, mode: comparison.value })
+        const data = await getJSON(
+            `/api/repositories/${encodeURIComponent(repoId)}/diff?${query}`,
+            signal
+        )
+        if (signal.aborted) return
+        if (data.path !== path || data.mode !== comparison.value)
+            throw new Error('Unexpected comparison response.')
+        if (data.originalPath) element('file-path').textContent = `${data.originalPath} → ${path}`
+        const status = element('file-status')
+        if (!status.hasChildNodes()) {
+            if (data.state === 'ignored') status.textContent = 'Ignored'
+            else if (data.state === 'unchanged') status.textContent = 'Unchanged'
+        }
+        if (data.state !== 'text') {
+            const messages: Record<string, string> = {
+                unchanged: 'No changes in this comparison.',
+                metadata: data.modeChanged
+                    ? 'File mode changed. Contents are identical.'
+                    : 'Renamed without content changes.',
+                binary: 'Binary or non-UTF-8 contents differ.',
+                ignored: 'Git ignores this untracked file. Open Source to read it.',
+                conflict:
+                    'Merge conflict. The index has unresolved entries. Open Source to inspect the working file.',
+                unsupported: 'Only regular files can be compared.'
+            }
+            fileMessage(messages[data.state] ?? 'Comparison unavailable.')
+            return
+        }
+        if (
+            ![data.before, data.after].every((value) => value === null || typeof value === 'string')
+        ) {
+            throw new Error('Unexpected file versions.')
+        }
+        const result = prepareDiff(diff, path, data.before ?? '', data.after ?? '', sourceLines)
+        diffCounts.append(
+            label('plus', `+${result.additions}`),
+            label('minus', `−${result.deletions}`)
+        )
+        if (!result.additions && !result.deletions) {
+            let summary = 'Only line endings changed.'
+            if (data.before === null) summary = 'Empty file added.'
+            if (data.after === null) summary = 'Empty file deleted.'
+            fileMessage(summary)
+            return
+        }
+        drawDiff = result.render
+        layoutDiff()
+        fileMessage('')
+        pane.scrollTo(position ?? { top: 0, left: 0 })
     }
-    element('view-rendered').addEventListener('click', () => switchView(true))
-    element('view-source').addEventListener('click', () => switchView(false))
 
     const loadFile = async (path: string, position?: ScrollToOptions) => {
         fileRequest?.abort()
@@ -438,7 +515,13 @@ const startViewer = async () => {
         element('language').textContent = ''
         code.replaceChildren()
         article.replaceChildren()
-        modes.hidden = true
+        modes.hidden = !isMarkdown(path)
+        drawDiff = undefined
+        diff.replaceChildren()
+        diffCounts.replaceChildren()
+        splitButton.hidden = true
+        element('file-path').textContent = path
+        showControls()
         const status = element('file-status')
         const changes = statusFiles.filter((file) => file.path === path).flatMap(fileChanges)
         status.replaceChildren(
@@ -454,6 +537,10 @@ const startViewer = async () => {
         )
         fileMessage('Loading file…')
         try {
+            if (comparing) {
+                await loadDiff(path, signal, position)
+                return
+            }
             const data = await getJSON(
                 `/api/repositories/${encodeURIComponent(repoId)}/file?path=${encodeURIComponent(path)}`,
                 signal
@@ -469,13 +556,34 @@ const startViewer = async () => {
             }
             original = data.content
             copy.disabled = false
-            modes.hidden = !isMarkdown(path)
             displayFile(position)
         } catch (error) {
             if (!signal.aborted)
                 fileMessage(error instanceof Error ? error.message : 'Unable to load this file.')
         }
     }
+
+    const switchView = (preview: boolean) => {
+        if (!modes.hidden) {
+            rendered = preview
+            savePreference('markdown', preview ? 'rendered' : 'source')
+        }
+        if (comparing) {
+            comparing = false
+            loadFile(selection)
+        } else {
+            showControls()
+            if (!copy.disabled) displayFile()
+        }
+    }
+    element('view-rendered').addEventListener('click', () => switchView(true))
+    element('view-source').addEventListener('click', () => switchView(false))
+    element('view-diff').addEventListener('click', () => {
+        if (comparing) return
+        comparing = true
+        loadFile(selection)
+    })
+    comparison.addEventListener('change', () => loadFile(selection))
 
     const select = (path: string, position?: ScrollToOptions) => {
         document.body.classList.toggle('reading', !!path)
@@ -651,6 +759,8 @@ const startViewer = async () => {
         original = ''
         code.replaceChildren()
         article.replaceChildren()
+        drawDiff = undefined
+        diff.replaceChildren()
         pane.hidden = true
         element('file-message').hidden = true
         active = new AbortController()

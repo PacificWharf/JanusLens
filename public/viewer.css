@@ -1038,12 +1038,12 @@ button[aria-current="true"] {
     color: #f2d28b;
 }
 
-/* Markdown view switch and document typography */
-#markdown-modes {
+/* File views share the existing reading controls. */
+#view-modes {
     display: flex;
     margin-right: auto;
 }
-#markdown-modes button {
+#view-modes button {
     white-space: nowrap;
     color: var(--muted);
     font-size: 0.8125rem;
@@ -1052,28 +1052,41 @@ button[aria-current="true"] {
     border-radius: 0;
     border-bottom: 2px solid transparent;
 }
-#markdown-modes button[aria-pressed="true"] {
+#view-modes button[aria-pressed="true"] {
     color: #eef2fb;
     border-color: var(--accent);
 }
-@container (max-width: 24rem) {
-    #markdown-modes button {
-        padding-inline: 0.5rem;
+@container (max-width: 48rem) {
+    #language {
+        display: none;
     }
 }
-@container (max-width: 22.5rem) {
-    #tools:has(#markdown-modes:not([hidden])) {
+@container (max-width: 26rem) {
+    #view-modes button {
+        padding-inline: 0.375rem;
+    }
+    #tools:has(#markdown-modes:not([hidden])) #font-size {
+        display: none;
+    }
+}
+@container (max-width: 24rem) {
+    .reading #tools {
         margin-inline: -0.625rem;
     }
-    #markdown-modes button {
+    #view-modes button {
         padding-inline: 0.25rem;
         font-size: 0.75rem;
     }
-    #markdown-modes:not([hidden]) ~ #font-size {
-        display: none;
-    }
-    #markdown-modes:not([hidden]) ~ #wrap {
+    #wrap {
         margin: 0;
+    }
+}
+@container (max-width: 22rem) {
+    #tools:has(#markdown-modes:not([hidden])) button {
+        min-width: 36px;
+    }
+    #view-modes button {
+        padding-inline: 0.125rem;
     }
 }
 #markdown {
@@ -1191,4 +1204,142 @@ button[aria-current="true"] {
     color: var(--muted);
     font-size: 0.875rem;
     font-style: italic;
+}
+
+/* Comparison toolbar and line grids */
+#diff-bar {
+    grid-column: 1/-1;
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    border-top: 1px solid var(--line);
+    min-width: 0;
+}
+#comparison {
+    position: static;
+    opacity: 1;
+    width: auto;
+    min-width: 0;
+    height: 44px;
+    font-size: 0.875rem;
+    background: #15181f;
+    color: #dce5f6;
+    border: none;
+    cursor: pointer;
+}
+#diff-counts {
+    display: flex;
+    gap: 0.625rem;
+    margin-left: auto;
+    font: 600 0.8125rem var(--mono);
+}
+.plus {
+    color: #88eab6;
+}
+.minus {
+    color: #ffa89f;
+}
+#split {
+    font-size: 0.8125rem;
+    color: var(--muted);
+}
+#split[aria-pressed="true"] {
+    background: #24344e;
+    color: #c6dbff;
+}
+.reading #selection:has(#diff-bar:not([hidden])) {
+    padding-bottom: 0;
+}
+.reading #selection:has(#diff-bar:not([hidden])) #file-path {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+#diff {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 100%;
+    width: max-content;
+    font-family: var(--mono);
+    font-variant-ligatures: none;
+    line-height: 1.6;
+    padding-block: 0.5rem 1.5rem;
+    color: #dce5f6;
+}
+#diff.split {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.wrapped #diff {
+    width: 100%;
+}
+.diff-line {
+    display: flex;
+    --surface: #101216;
+    background: var(--surface);
+    min-height: 1lh;
+    min-width: 0;
+    padding-right: 0.75rem;
+}
+.diff-line.addition {
+    --surface: #123328;
+    --mark: #226144;
+    --sign: #81efb2;
+}
+.diff-line.deletion {
+    --surface: #401e28;
+    --mark: #793542;
+    --sign: #ff9f9c;
+}
+.gutter {
+    position: sticky;
+    left: 0;
+    align-self: stretch;
+    white-space: pre;
+    color: #94a5bd;
+    background: var(--surface);
+    border-right: 1px solid #ffffff18;
+    flex: none;
+    user-select: none;
+    font-size: 0.875em;
+    line-height: 1.83;
+    padding: 0 0.55em;
+    margin-right: 0.7em;
+}
+.gutter span {
+    margin-left: 0.5ch;
+    font-weight: bold;
+    color: var(--sign);
+}
+.diff-text {
+    min-width: 0;
+    white-space: pre;
+}
+.wrapped .diff-text {
+    white-space: break-spaces;
+    overflow-wrap: anywhere;
+}
+.diff-text mark {
+    color: inherit;
+    background-color: var(--mark);
+    border-radius: 2px;
+}
+.diff-absent {
+    background: #171b23;
+}
+.no-newline::after {
+    content: "  No newline at end of file";
+    color: var(--muted);
+    font:
+        italic 0.8em system-ui,
+        sans-serif;
+}
+.expand-lines {
+    grid-column: 1/-1;
+    font:
+        500 0.8125rem system-ui,
+        sans-serif;
+    color: var(--accent);
+    border: solid var(--line);
+    border-width: 1px 0;
+    border-radius: 0;
+    background: #171e2a;
 }

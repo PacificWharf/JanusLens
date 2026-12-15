@@ -119,8 +119,29 @@ export function highlightFence(code: HTMLElement, language: string) {
 }
 
 /**
- * Highlight a whole document before splitting tokens at logical newlines so multiline
- * comments and strings keep their context. The gutter belongs to each row, outside its text.
+ * Highlight the whole document before splitting into lines so multiline comments and
+ * strings keep their context in source and in partially collapsed comparisons.
+ *
+ * @param path - Repository-relative filename.
+ * @param content - Original text.
+ * @returns Language and per-line token text with trusted highlighting classes.
+ */
+export function sourceLines(path: string, content: string) {
+    const text = displayText(content)
+    const lines: { text: string; style: string }[][] = [[]]
+    const append = (value: string, style = '') => {
+        for (const [i, piece] of value.split('\n').entries()) {
+            if (i) lines.push([])
+            if (piece) lines[lines.length - 1].push({ text: piece, style })
+        }
+    }
+    const name = highlight(text, languageFor(path), append)
+    if (!name) append(text)
+    return { name: name ?? 'Plain text', lines }
+}
+
+/**
+ * Render selectable source lines with their numbers outside the text.
  *
  * @param code - Empty code container in the viewer.
  * @param path - Current working-tree path.
@@ -128,36 +149,21 @@ export function highlightFence(code: HTMLElement, language: string) {
  * @returns The displayed language label.
  */
 export function renderSource(code: HTMLElement, path: string, content: string) {
-    const text = displayText(content)
+    const { name, lines } = sourceLines(path, content)
     const fragment = document.createDocumentFragment()
-    let number = 0
-    const nextLine = () => {
-        number += 1
+    for (const [index, pieces] of lines.entries()) {
         const row = document.createElement('span')
         row.className = 'line'
-        row.dataset.line = String(number)
+        row.dataset.line = String(index + 1)
         const body = document.createElement('span')
+        for (const piece of pieces) body.append(token(piece.text, piece.style))
+        if (index + 1 < lines.length) body.append('\n')
         row.append(body)
         fragment.append(row)
-        return body
     }
-    let line = nextLine()
-    const append = (value: string, className = '') => {
-        const pieces = value.split('\n')
-        for (const [i, piece] of pieces.entries()) {
-            if (i) {
-                // Keep line breaks selectable, including consecutive blank lines.
-                line.append('\n')
-                line = nextLine()
-            }
-            if (piece) line.append(token(piece, className))
-        }
-    }
-    const name = highlight(text, languageFor(path), append)
-    if (!name) append(text)
-    code.style.setProperty('--digits', String(Math.max(2, String(number).length)))
+    code.style.setProperty('--digits', String(Math.max(2, String(lines.length).length)))
     code.replaceChildren(fragment)
-    return name ?? 'Plain text'
+    return name
 }
 
 /**
