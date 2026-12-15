@@ -313,7 +313,8 @@ const setupSidebar = (onOpen: () => void) => {
     }
 }
 
-const startViewer = () => {
+const startViewer = async () => {
+    const { renderSource, copySource } = await import('./source.js')
     const picker = element('repositories') as HTMLSelectElement
     const refresh = element('refresh') as HTMLButtonElement
     let entries: Repository[] = []
@@ -327,8 +328,121 @@ const startViewer = () => {
     let statusFiles: FileChange[] = []
     let expanded = new Set<string>()
     let selection = ''
+    let fileRequest: AbortController | undefined
+    let original = ''
+    let restoreTree = 0
+    const pane = element('source')
+    const code = element('code')
+    const copy = element('copy') as HTMLButtonElement
+    const smaller = element('smaller') as HTMLButtonElement
+    const larger = element('larger') as HTMLButtonElement
+    const wrap = element('wrap')
+    const narrow = matchMedia('(max-width: 47.99rem)')
+    let wrapPreference = readPreference('wrap')
+    let fontSize = Number(readPreference('fontSize')) || 14
+    const controls = () => {
+        const enabled = wrapPreference === null ? narrow.matches : wrapPreference === 'true'
+        pane.classList.toggle('wrapped', enabled)
+        wrap.setAttribute('aria-pressed', String(enabled))
+        fontSize = Math.max(12, Math.min(24, Math.round(fontSize)))
+        smaller.disabled = fontSize === 12
+        larger.disabled = fontSize === 24
+        element('font-size').textContent = String(fontSize)
+        code.style.fontSize = `${fontSize}px`
+    }
+    controls()
+    narrow.addEventListener('change', controls)
+    wrap.addEventListener('click', () => {
+        wrapPreference = String(!pane.classList.contains('wrapped'))
+        savePreference('wrap', wrapPreference)
+        controls()
+    })
+    const adjustSize = (delta: number) => {
+        fontSize += delta
+        controls()
+        savePreference('fontSize', String(fontSize))
+    }
+    smaller.addEventListener('click', () => adjustSize(-1))
+    larger.addEventListener('click', () => adjustSize(1))
+    let feedbackTimer: number
+    copy.addEventListener('click', async () => {
+        const request = fileRequest
+        const success = await copySource(original)
+        if (request !== fileRequest) return
+        const feedback = element('feedback')
+        feedback.textContent = success ? 'Copied' : 'Copy failed. Select the text to copy it.'
+        window.clearTimeout(feedbackTimer)
+        feedbackTimer = window.setTimeout(() => {
+            feedback.textContent = ''
+        }, 2500)
+    })
 
-    const select = (path: string) => {
+    const fileMessage = (text: string) => {
+        element('file-message').textContent = text
+        element('file-message').hidden = !text
+        pane.hidden = !!text
+    }
+
+    const loadFile = async (path: string, position?: ScrollToOptions) => {
+        fileRequest?.abort()
+        fileRequest = new AbortController()
+        const { signal } = fileRequest
+        original = ''
+        copy.disabled = true
+        element('feedback').textContent = ''
+        element('language').textContent = ''
+        code.replaceChildren()
+        const status = element('file-status')
+        const changes = statusFiles.filter((file) => file.path === path).flatMap(fileChanges)
+        status.replaceChildren(
+            ...changes.map(({ state, change }) => {
+                const special = state === 'untracked' || state === 'conflicted'
+                return label(
+                    `state ${state}`,
+                    special
+                        ? capitalize(state)
+                        : `${capitalize(state)} · ${capitalize(change.replace('-', ' '))}`
+                )
+            })
+        )
+        fileMessage('Loading file…')
+        try {
+            const data = await getJSON(
+                `/api/repositories/${encodeURIComponent(repoId)}/file?path=${encodeURIComponent(path)}`,
+                signal
+            )
+            if (signal.aborted) return
+            if (data.path !== path || typeof data.content !== 'string')
+                throw new Error('Unexpected file response.')
+            if (!changes.length) {
+                let state = data.ignored ? 'Ignored' : 'Unchanged'
+                if (data.ignored === null || element('revision').hidden)
+                    state = 'Status unavailable'
+                status.textContent = state
+            }
+            original = data.content
+            copy.disabled = false
+            if (!original.length) {
+                fileMessage('This file is empty.')
+                return
+            }
+            if ((original.match(/\r\n?|\n/g)?.length ?? 0) >= 50000) {
+                fileMessage('Too many lines to display. You can still copy the entire file.')
+                return
+            }
+            element('language').textContent = renderSource(code, path, original)
+            fileMessage('')
+            pane.scrollTo(position ?? { top: 0, left: 0 })
+        } catch (error) {
+            if (!signal.aborted)
+                fileMessage(error instanceof Error ? error.message : 'Unable to load this file.')
+        }
+    }
+
+    const select = (path: string, position?: ScrollToOptions) => {
+        document.body.classList.toggle('reading', !!path)
+        element('file-message').hidden = true
+        pane.hidden = true
         selection = path
         element('file-name').textContent = path
             ? path.slice(path.lastIndexOf('/') + 1)
@@ -336,7 +450,10 @@ const startViewer = () => {
         element('file-path').textContent = path || 'Choose a file in Explorer or Changes.'
         const icon = element('file-icon')
         icon.replaceChildren()
-        if (path) icon.append(fileIcon(path))
+        if (path) {
+            icon.append(fileIcon(path))
+            loadFile(path, position)
+        }
         for (const button of sidebar.querySelectorAll<HTMLElement>('[data-file]')) {
             button.setAttribute('aria-current', String(button.dataset.file === path))
         }
@@ -355,6 +472,7 @@ const startViewer = () => {
             } else button.nextElementSibling?.remove()
         }
         button.addEventListener('click', () => {
+            restoreTree = 0
             const open = button.getAttribute('aria-expanded') !== 'true'
             if (open) expanded.add(entry.path)
             else expanded.delete(entry.path)
@@ -372,7 +490,7 @@ const startViewer = () => {
      */
     async function populate(list: HTMLElement, folder: string, missing = false) {
         const { signal } = active!
-        const loading = label('note', 'Loading…')
+        const loading = label('note loading', 'Loading…')
         list.replaceChildren(loading)
         try {
             const data: { entries: DirectoryEntry[]; ignoreAvailable: boolean } = missing
@@ -398,6 +516,12 @@ const startViewer = () => {
         } catch {
             if (!signal.aborted && loading.isConnected)
                 list.replaceChildren(label('note', 'Cannot list this directory. Try refreshing.'))
+        } finally {
+            // Expanded folders above the viewport can move the scroll anchor as they load.
+            if (!signal.aborted && restoreTree && !tree.querySelector('.loading')) {
+                tree.scrollTop = restoreTree
+                restoreTree = 0
+            }
         }
     }
     const ensureTree = () => {
@@ -475,7 +599,15 @@ const startViewer = () => {
     }
 
     const load = async (reloadList: boolean) => {
+        const previous = repoId
+        const scroll = { tree: tree.scrollTop, files: element('files').scrollTop }
+        const position = { top: pane.scrollTop, left: pane.scrollLeft }
         active?.abort()
+        fileRequest?.abort()
+        original = ''
+        code.replaceChildren()
+        pane.hidden = true
+        element('file-message').hidden = true
         active = new AbortController()
         const { signal } = active
         refresh.disabled = true
@@ -527,7 +659,7 @@ const startViewer = () => {
                 return
             }
             repoId = id
-            expanded = expandedFolders(id)
+            if (id !== previous) expanded = expandedFolders(id)
             message('Reading Git status…')
             const status: Status = await getJSON(
                 `/api/repositories/${encodeURIComponent(id)}/status`,
@@ -546,10 +678,14 @@ const startViewer = () => {
             if (!signal.aborted) {
                 refresh.disabled = false
                 if (repoId) {
+                    const same = previous === repoId
+                    restoreTree = same ? scroll.tree : 0
+                    element('files').scrollTop = same ? scroll.files : 0
                     element('selection').hidden = false
-                    select(readPreference(`selected.${repoId}`) ?? '')
+                    if (same) select(selection, position)
+                    else select(readPreference(`selected.${repoId}`) ?? '')
                     ensureTree()
-                }
+                } else document.body.classList.remove('reading')
                 if (!element('message').hidden) {
                     const notice = element('notice').textContent
                     if (!repoId) tree.append(label('note', notice))

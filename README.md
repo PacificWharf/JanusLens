@@ -10,8 +10,8 @@ A [Pacific Wharf project](https://github.com/PacificWharf/JanusLens) · [MIT lic
 [Technical specification](DEVELOPMENT.md) · [Roadmap](ROADMAP.md)
 
 > **Development status** — The CLI manages servers, listener settings and tracked repositories. The
-> browser lets you explore folders, select files and inspect Git status on demand. Live monitoring,
-> file contents, diffs, review checkpoints and logs are planned.
+> browser lets you explore folders, read source files and inspect Git status on demand. Live
+> monitoring, diffs, review checkpoints and logs are planned.
 
 ## Try the CLI today
 
@@ -65,8 +65,7 @@ workflow applies to edits made by a person, an editor or any coding agent.
 
 ### Planned review tools
 
-- Receive live updates, read files and history, compare selected commits or inspect the latest
-  commit.
+- Receive live updates, browse history, compare selected commits or inspect the latest commit.
 - Read unified diffs on a phone or switch to side-by-side views on a larger display. Expand context,
   adjust type size and wrapping, and move between changed files without losing your place.
 - Filter reviewed files, leave personal notes and see which files changed again. Clear a checkpoint
@@ -101,11 +100,10 @@ Tracking changes only the [configuration](#configuration). Repository files stay
 
 > **Trusted networks only.** The default `0.0.0.0:9448` listens on every IPv4 interface without
 > authentication. Anyone who can reach the server can see its name, version, PID and uptime, plus
-> tracked repository names, absolute paths, branches, commit IDs and directory listings. **Hidden
-> and Git-ignored files are intentionally accessible**, including `AGENTS.md`, `.env` and other
-> files that may contain secrets. This version lists names and paths only. The **Show ignored
-> files** switch changes what you see. It offers no access control. For local access only, run
-> `node src/cli.ts config --host 127.0.0.1` before starting.
+> tracked repository names, absolute paths, branches, commit IDs and directory listings. **They can
+> also read file contents, including hidden and Git-ignored files** such as `AGENTS.md` and `.env`
+> that may contain secrets. **Show ignored files** only changes the listing. It offers no access
+> control. For local access only, run `node src/cli.ts config --host 127.0.0.1` before starting.
 
 With the CLI linked, run `januslens start` from any directory. From a checkout with dependencies
 installed, use `node src/cli.ts start` or, after building, `node dist/cli.js start`.
@@ -131,8 +129,8 @@ the close button to dismiss it.
 
 - **Explorer** lists folders first. Expand one to load its direct children. Hidden and ignored files
   are visible by default. A dot marks folders with changes. Git metadata stays hidden.
-- **Changes** lists files reported by Git. Select a file in either view to see its name and
-  repository-relative path. File contents are still planned.
+- **Changes** lists files reported by Git. Select a file in either view to read its current
+  working-tree contents, even if a different version is staged.
 
 Explorer marks modified (`M`), added (`A`), untracked (`U`), deleted (`D`), renamed (`R`),
 conflicted (`!`) and ignored (`I`) entries. Deleted paths remain visible with a strikethrough. A
@@ -143,9 +141,22 @@ once. If you stage a change and then edit the file again, the row shows both cha
 toward both **Staged** and **Unstaged**. Renames include the previous path. Untracked files and
 merge conflicts have their own labels and counts.
 
-Use **Refresh** to reload the repository list and check the selected working tree again. There is no
-automatic polling. If no repositories are tracked, run `januslens track` in a Git working tree, then
-refresh.
+Use **Refresh** to reload the repository list, Git status, open folders and selected file. There is
+no automatic polling. If no repositories are tracked, run `januslens track` in a Git working tree,
+then refresh.
+
+### Read a file
+
+The file header shows its name, relative path and Git status. Use **−** and **+** to adjust the code
+size. **Wrap lines** starts on for phones and off for wider screens. With wrapping off, scroll
+sideways inside the code pane. Each source line has one number even when it wraps. Select text to
+copy a passage or use **Copy entire file** to copy the original text without line numbers. Browser
+clipboard permissions may limit copying.
+
+JanusLens reads regular UTF-8 text files up to 1 MiB. It skips symbolic links, Git metadata and
+binary files. Deleted files remain listed until Git stops reporting the deletion. Highlight.js runs
+locally. Unsupported languages and large text use plain text. Files over 50,000 lines within the
+size limit can still be copied in full.
 
 ### Read-only JSON endpoints
 
@@ -162,8 +173,10 @@ original path for a rename. See the
 relative to it. The response includes ignored entries regardless of browser preferences. Symbolic
 links appear as leaves. The explorer never follows them.
 
-All three endpoints read the current configuration, so tracking or untracking takes effect on the
-next request. None returns file contents or diffs.
+`GET /api/repositories/:id/file?path=src/cli.ts` returns the relative `path`, original text
+`content` and Git `ignored` flag. URL-encode the relative path when building a request. All
+repository endpoints read the current configuration, so tracking or untracking takes effect on the
+next request.
 
 ### Manage running servers
 
@@ -193,11 +206,11 @@ npm run dev
 
 Press Ctrl+C to stop just that foreground process.
 
-### Network access for the planned review workspace
+### Network access
 
-The initial release will have no login, account system or role separation. **Anyone who can reach
-the server will be able to read exposed repositories and change the configuration**, including
-adding other Git repositories accessible to the server process.
+There is no login, account system or role separation. **Anyone who can reach the server can read
+exposed repositories.** The planned browser configuration interface will also allow them to add
+other Git repositories accessible to the server process.
 
 Choose a listening address and network access rules appropriate for the machine. For mobile review,
 use the server's reachable LAN address and port on a network you trust. JanusLens will never set up
@@ -308,11 +321,11 @@ are implemented, tracking changes will take effect immediately. Host or port cha
 restart.
 
 The viewer uses localStorage for this site's selected repository, sidebar mode, desktop width and
-visibility, and ignored-file preference. Expanded folders and the selected file are saved separately
-for each repository. The viewer still works with storage disabled, but preferences may be lost.
-Planned checkpoints, including reviewed file content, and annotations will use IndexedDB on that
-device. Clearing site data can erase them. There is no server-side review account or
-synchronization.
+visibility, ignored-file preference, code size and wrapping. Expanded folders and the selected file
+are saved separately for each repository. The viewer still works with storage disabled, but
+preferences may be lost. Planned checkpoints, including reviewed file content, and annotations will
+use IndexedDB on that device. Clearing site data can erase them. There is no server-side review
+account or synchronization.
 
 ## Possible future work
 

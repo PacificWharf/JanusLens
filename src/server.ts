@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net'
 import express from 'express'
 import metadata from '../package.json' with { type: 'json' }
 import { configPath, initializeConfig, readConfig } from './config.ts'
-import { listDirectory } from './directory.ts'
+import { listDirectory, readSource } from './directory.ts'
 import { repositoryStatus } from './git-status.ts'
 import { describeRepository } from './repository.ts'
 import { endpoint, queryStatus, type Status } from './status.ts'
@@ -32,18 +32,24 @@ export async function startServer(file = configPath()): Promise<Server> {
     const css = readFileSync(new URL('../public/viewer.css', import.meta.url))
     // Source launches also work before the first build. Packages serve tsc's output.
     const source = import.meta.filename.endsWith('.ts')
-    const script = readFileSync(
-        new URL(source ? './viewer.ts' : './viewer.js', import.meta.url),
-        'utf8'
+    const highlight = readFileSync(
+        new URL(import.meta.resolve('@highlightjs/cdn-assets/highlight.min.js'))
     )
     const app = express()
     app.disable('x-powered-by')
     app.get('/', (_request, response) => response.type('html').send(page))
     app.get('/januslens.svg', (_request, response) => response.type('image/svg+xml').send(logo))
     app.get('/viewer.css', (_request, response) => response.type('css').send(css))
-    app.get('/viewer.js', (_request, response) => {
-        response.type('js').send(source ? stripTypeScriptTypes(script) : script)
-    })
+    app.get('/highlight.js', (_request, response) => response.type('js').send(highlight))
+    for (const name of ['viewer', 'source']) {
+        const script = readFileSync(
+            new URL(`./${name}.${source ? 'ts' : 'js'}`, import.meta.url),
+            'utf8'
+        )
+        app.get(`/${name}.js`, (_request, response) => {
+            response.type('js').send(source ? stripTypeScriptTypes(script) : script)
+        })
+    }
     app.get('/api/status', (_request, response) => {
         response.json({
             name: 'januslens',
@@ -55,7 +61,8 @@ export async function startServer(file = configPath()): Promise<Server> {
     const routes = [
         '/api/repositories',
         '/api/repositories/:id/status',
-        '/api/repositories/:treeId/tree'
+        '/api/repositories/:treeId/tree',
+        '/api/repositories/:fileId/file'
     ]
     app.get(routes, async (request, response) => {
         response.set('Cache-Control', 'no-store')
@@ -69,7 +76,7 @@ export async function startServer(file = configPath()): Promise<Server> {
         }
 
         const { tracked } = settings.config
-        const id = request.params.treeId ?? request.params.id
+        const id = request.params.fileId ?? request.params.treeId ?? request.params.id
         if (!id) {
             return response.json(
                 tracked.map((path) => ({ id: repositoryId(path), ...describeRepository(path) }))
@@ -80,6 +87,34 @@ export async function startServer(file = configPath()): Promise<Server> {
         const repository = describeRepository(root)
         if (!repository.available) {
             return response.status(409).json({ error: 'Tracked repository is unavailable.' })
+        }
+        if (request.params.fileId) {
+            response.set('X-Content-Type-Options', 'nosniff')
+            response.set('Content-Security-Policy', "default-src 'none'")
+            try {
+                const result = await readSource(root, request.query.path)
+                if ('error' in result)
+                    return response.status(result.status).json({ error: result.error })
+                return response.json(result)
+            } catch (error) {
+                const { code } = error as NodeJS.ErrnoException
+                if (error instanceof RangeError || code === 'ELOOP') {
+                    return response.status(400).json({
+                        error: 'Invalid file path. Choose a regular file inside the repository.'
+                    })
+                }
+                if (code === 'ENOENT' || code === 'ENOTDIR') {
+                    return response
+                        .status(404)
+                        .json({ error: 'File not found. It may have been moved or deleted.' })
+                }
+                if (code === 'EACCES' || code === 'EPERM') {
+                    return response
+                        .status(403)
+                        .json({ error: 'Permission denied. The server cannot read this file.' })
+                }
+                return response.status(500).json({ error: 'Unable to read this file.' })
+            }
         }
         if (request.params.treeId) {
             try {

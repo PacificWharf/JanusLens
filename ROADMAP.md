@@ -158,10 +158,10 @@ all 11 changed files, including 8 unstaged modifications and 3 untracked files.
 
 - [x] **3.3.1.1** Browse one directory at a time, including hidden and Git-ignored entries. Decorate
       the hierarchy with Git status and retain deleted paths.
-- [ ] **3.3.1.2** Retrieve complete files. Distinguish empty, missing and binary content.
+- [x] **3.3.1.2** Retrieve complete files. Distinguish empty, missing and binary content.
 - [x] **3.3.2.1** Verify ignored entries stay accessible in listings. Exclude Git metadata,
       traversal and indirect escapes through links.
-- [ ] **3.3.2.2** Apply and verify the same containment and metadata rules for file reads.
+- [x] **3.3.2.2** Apply and verify the same containment and metadata rules for file reads.
 
 ### 3.4 History and comparisons
 
@@ -190,11 +190,11 @@ started outside the checkout. See [4.6](#46-background-server-control) for lifec
 
 ### 4.2 HTTP access and request validation
 
-- [ ] **4.2.1** Expose repository inspection, Git queries and file reads over HTTP. Reject invalid
-      input, unconfigured roots, traversal and arbitrary Git metadata access. Repository listing,
-      status and [directory listings](DEVELOPMENT.md#directory-listings-implemented) are
-      implemented. Ignored files are intentionally visible. File reads and their access checks
-      remain pending.
+- [x] **4.2.1** Expose repository listing, Git status queries,
+      [directory listings](DEVELOPMENT.md#directory-listings-implemented) and
+      [file reads](DEVELOPMENT.md#file-retrieval-implemented) over HTTP. Reject invalid input,
+      unconfigured roots, traversal and Git metadata access. Ignored files are intentionally
+      readable. History and comparison work remains in 3.4.
 - [ ] **4.2.2** Test the agreed host and origin policy against legitimate LAN requests,
       inappropriate cross-origin requests and DNS rebinding for HTTP and WebSocket handshakes.
 
@@ -292,14 +292,21 @@ repository selection and refresh after tracking additional repositories.
 
 Linux Chromium checks of the [sidebar](DEVELOPMENT.md#sidebar-navigation-implemented) covered
 desktop resizing and collapse, mobile dismissal, file selection in both modes, preserved scroll
-position and restored preferences. The main pane displays the selected name and relative path.
+position and restored preferences. The maintainer manually verified and approved the Explorer
+layout, appearance and navigation on mobile.
 
 ### 5.2 Source viewer and preferences
 
-- [ ] **5.2.1** Show syntax-highlighted source with line numbers. Verify copying selected code and
+- [x] **5.2.1** Show syntax-highlighted source with line numbers. Verify copying selected code and
       whole files preserves the source.
-- [ ] **5.2.2** Adjust font size and wrapping. Verify localStorage restores preferences after
+- [x] **5.2.2** Adjust font size and wrapping. Verify localStorage restores preferences after
       reload.
+
+Linux Chromium checks of the [source viewer](DEVELOPMENT.md#source-viewer-implemented) covered
+mobile and desktop viewports, independent scrolling, wrapped line numbering, indentation and blank
+lines, selection and whole-file copy, saved preferences and refresh with an expanded folder. Delayed
+file responses were discarded after file and repository switches. HTML fixtures stayed inert in both
+highlighted and plain-text views.
 
 ### 5.3 Diff viewer
 

@@ -33,6 +33,7 @@
         "typecheck": "tsc --project tsconfig.typecheck.json"
     },
     "dependencies": {
+        "@highlightjs/cdn-assets": "^11.13.0",
         "express": "^5.3.0",
         "ws": "^8.23.2"
     },

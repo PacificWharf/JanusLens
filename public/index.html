@@ -11,6 +11,7 @@
         <title>JanusLens</title>
         <link rel="icon" href="/januslens.svg" />
         <link rel="stylesheet" href="/viewer.css" />
+        <script src="/highlight.js" defer></script>
         <script type="module" src="/viewer.js"></script>
     </head>
     <body>
@@ -125,8 +126,55 @@
                     <div id="file-icon"></div>
                     <h2 id="file-name" tabindex="-1"></h2>
                     <p id="file-path"></p>
+                    <span id="file-status"></span>
+                    <div id="tools" role="group" aria-label="Source controls">
+                        <span id="language"></span>
+                        <button
+                            id="smaller"
+                            aria-label="Decrease font size"
+                            title="Decrease font size"
+                        >
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
+                        </button>
+                        <span id="font-size"></span>
+                        <button
+                            id="larger"
+                            aria-label="Increase font size"
+                            title="Increase font size"
+                        >
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M5 12h14M12 5v14" />
+                            </svg>
+                        </button>
+                        <button
+                            id="wrap"
+                            aria-label="Wrap lines"
+                            title="Wrap lines"
+                            aria-pressed="false"
+                        >
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M3 5h18M3 10h14a4 4 0 0 1 0 8h-5m3-3-3 3 3 3M3 17h4" />
+                            </svg>
+                        </button>
+                        <button
+                            id="copy"
+                            aria-label="Copy entire file"
+                            title="Copy entire file"
+                            disabled
+                        >
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <rect x="8" y="8" width="12" height="13" rx="2" />
+                                <path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2" />
+                            </svg>
+                        </button>
+                        <span id="feedback" role="status"></span>
+                    </div>
                     <button id="browse">Browse files</button>
                 </section>
+                <p id="file-message" role="status" hidden></p>
+                <div id="source" tabindex="0" role="region" aria-label="File contents" hidden>
+                    <pre><code id="code"></code></pre>
+                </div>
                 <div id="message" role="status" aria-live="polite">
                     <strong id="notice">Loading repositories…</strong>
                     <p id="hint"></p>

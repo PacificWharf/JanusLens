@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import {
+    chmodSync,
     mkdirSync,
     mkdtempDisposableSync,
     readdirSync,
@@ -66,6 +67,117 @@ describe('Express development server', () => {
         expect(response.status).toBe(200)
         expect(response.headers.get('cache-control')).toBe('no-store')
         return (await response.json()) as { id: string; available: boolean }[]
+    }
+
+    const fileEndpoint = async (root: string) => {
+        const url = await serveRepositories([root])
+        const [entry] = await repositories(url)
+        return `${url}/${entry.id}/file`
+    }
+
+    test('reads the current text verbatim and checks tracking on every file request', async () => {
+        const root = emptyRepository(join(sandbox.path, 'example'))
+        const name = process.platform === 'win32' ? '-snow 雪 #&.ts' : '-snow 雪 #&?\n.ts'
+        mkdirSync(join(root, '.hidden'))
+        const path = `.hidden/${name}`
+        const content = '\uFEFF\t<script>alert(1)</script>  \r\n\n  x\ry\n'
+        writeFileSync(join(root, path), content)
+        const endpoint = await fileEndpoint(root)
+        const url = `${endpoint}?path=${encodeURIComponent(path)}`
+        const response = await fetch(url)
+        expect(response.status).toBe(200)
+        expect(response.headers.get('cache-control')).toBe('no-store')
+        expect(response.headers.get('content-type')).toContain('application/json')
+        expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+        expect(await response.json()).toEqual({ path, content, ignored: false })
+        expect(readFileSync(join(root, path), 'utf8')).toBe(content)
+        writeFileSync(join(root, path), '')
+        expect(await (await fetch(url)).json()).toMatchObject({ content: '' })
+        writeFileSync(file, '{}')
+        expect((await fetch(url)).status).toBe(404)
+    })
+
+    test('reads ignored files, including those in ignored directories', async () => {
+        const root = emptyRepository(join(sandbox.path, 'example'))
+        writeFileSync(join(root, '.gitignore'), 'AGENTS.md\nbuild/\n')
+        mkdirSync(join(root, 'build'))
+        const endpoint = await fileEndpoint(root)
+        for (const path of ['AGENTS.md', 'build/.hidden']) {
+            writeFileSync(join(root, path), 'example')
+            const response = await fetch(`${endpoint}?path=${path}`)
+            expect(await response.json()).toEqual({ path, content: 'example', ignored: true })
+        }
+    })
+
+    test('rejects traversal, metadata, links, directories and ambiguous file queries', async () => {
+        const root = emptyRepository(join(sandbox.path, 'example'))
+        const outside = join(sandbox.path, 'other')
+        mkdirSync(outside)
+        writeFileSync(join(outside, 'text'), 'outside')
+        mkdirSync(join(root, 'nested'))
+        writeFileSync(join(root, 'nested', '.git'), 'worktree metadata')
+        symlinkSync(outside, join(root, 'redirect'), 'junction')
+        const endpoint = await fileEndpoint(root)
+        const invalid = [
+            '',
+            '.',
+            'nested',
+            'nested/.git',
+            '.git/HEAD',
+            '.Git/config',
+            'nested//x',
+            'nested/../../other/text',
+            '../other/text',
+            'redirect/text',
+            'x\0y',
+            join(outside, 'text'),
+            'C:\\outside'
+        ]
+        if (process.platform !== 'win32') {
+            symlinkSync(join(outside, 'text'), join(root, 'link'))
+            invalid.push('link')
+        }
+        for (const path of invalid) {
+            const response = await fetch(`${endpoint}?path=${encodeURIComponent(path)}`)
+            expect(response.status).toBe(400)
+            expect(await response.json()).toEqual({ error: expect.stringContaining('Invalid') })
+        }
+        expect((await fetch(endpoint)).status).toBe(400)
+        expect((await fetch(`${endpoint}?path=a&path=b`)).status).toBe(400)
+        const missing = await fetch(`${endpoint}?path=gone`)
+        expect(missing.status).toBe(404)
+        expect(await missing.json()).toMatchObject({ error: expect.stringContaining('deleted') })
+    })
+
+    test('distinguishes binary and invalid UTF-8 from files beyond the inclusive 1 MiB limit', async () => {
+        const root = emptyRepository(join(sandbox.path, 'example'))
+        const path = join(root, 'sample')
+        const url = `${await fileEndpoint(root)}?path=sample`
+        for (const data of [Buffer.from('a\0b'), Buffer.from([0xc3, 0x28])]) {
+            writeFileSync(path, data)
+            const response = await fetch(url)
+            expect(response.status).toBe(415)
+            expect(await response.json()).toEqual({ error: expect.stringContaining('UTF-8') })
+        }
+        const content = 'a'.repeat(1024 * 1024)
+        writeFileSync(path, content)
+        expect(await (await fetch(url)).json()).toMatchObject({ content })
+        writeFileSync(path, `${content}b`)
+        const large = await fetch(url)
+        expect(large.status).toBe(413)
+        expect(await large.json()).toEqual({ error: expect.stringContaining('1 MiB') })
+    })
+
+    if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+        test('reports a permission denial without returning file data', async () => {
+            const root = emptyRepository(join(sandbox.path, 'example'))
+            const path = join(root, 'denied')
+            writeFileSync(path, 'example')
+            chmodSync(path, 0)
+            const response = await fetch(`${await fileEndpoint(root)}?path=denied`)
+            expect(response.status).toBe(403)
+            expect(await response.json()).toEqual({ error: expect.stringContaining('Permission') })
+        })
     }
 
     test('lists one directory at a time, including hidden and ignored names in directory-first order', async () => {
@@ -339,6 +451,14 @@ describe('Express development server', () => {
         expect(page).toContain('src="/januslens.svg"')
         expect(page).not.toMatch(/https?:\/\//i)
         expect(page).toContain('src="/viewer.js"')
+        expect(page).toContain('src="/highlight.js"')
+        expect((await fetch(`${base}/highlight.js`)).headers.get('content-type')).toContain(
+            'javascript'
+        )
+        const renderer = await fetch(`${base}/source.js`)
+        expect(renderer.status).toBe(200)
+        expect(await renderer.text()).not.toMatch(/declare const hljs|\.innerHTML/)
+        expect((await fetch(`${base}/source.ts`)).status).toBe(404)
         expect(page).toContain('href="/viewer.css"')
         const script = await fetch(`${base}/viewer.js`)
         expect(script.status).toBe(200)

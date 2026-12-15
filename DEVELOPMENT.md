@@ -62,10 +62,10 @@ Docker, a database server or an authentication framework.
 
 The CLI supports repository tracking, command discovery, argument validation, version reporting,
 configuration display and host and port updates. The configuration service initializes, reads,
-validates and atomically replaces settings. Express serves the mobile repository status viewer and
-its API in the foreground or through detached `start`. The CLI can inspect, stop and restart
-servers. Browser editing, log storage and monitoring remain planned. Add the remaining libraries
-only in the work items that use them.
+validates and atomically replaces settings. Express serves the repository and source viewer and its
+API in the foreground or through detached `start`. The CLI can inspect, stop and restart servers.
+Browser editing, log storage and monitoring remain planned. Add the remaining libraries only in the
+work items that use them.
 
 ## Installation and command line
 
@@ -160,16 +160,17 @@ The defaults are `0.0.0.0:9448`. The foreground command reports the bound addres
 entry points report configuration, asset and binding failures on stderr with exit code 1.
 
 - `GET /` serves the [repository viewer](#repository-status-viewer-implemented) with the package
-  version. The logo, stylesheet and browser module use `/januslens.svg`, `/viewer.css` and
-  `/viewer.js`. Only these application assets are served, resolved relative to the server module.
-- The existing TypeScript build compiles `src/viewer.ts` to `dist/viewer.js`. Use type-only imports
-  for server types so the browser module runs without a bundler. For direct source launches, Node
-  strips the types before serving the module. Restart after changing assets.
+  version. Serve only the named assets `/januslens.svg`, `/viewer.css`, `/viewer.js`, `/source.js`
+  and `/highlight.js`. Resolve the common Highlight.js browser build from the installed
+  `@highlightjs/cdn-assets` package. No CDN or browser bundler is required.
+- TypeScript compiles `src/viewer.ts` and `src/source.ts` to modules in `dist/`. Use type-only
+  imports for server types. For direct source launches, Node strips types before serving the
+  modules. Restart after changing assets.
 - `GET /api/status` returns the application name, version, PID and process uptime in whole seconds.
   These fields are public on the configured listener. Keep configuration and repository data out of
   this response. Process termination is available only through the operating system.
-- The [repository status API](#repository-status-api-implemented) exposes tracked paths and changed
-  filenames to anyone who can reach this listener.
+- The repository endpoints expose tracked paths, Git status, directory listings and
+  [file contents](#file-retrieval-implemented) to anyone who can reach this listener.
 
 ## Background server lifecycle
 
@@ -400,6 +401,22 @@ with 404.
   leaf and missing parents. Mark changed ancestors without walking the filesystem. Directory
   expansion never triggers a new repository-wide status scan.
 
+### File retrieval (implemented)
+
+`GET /api/repositories/:id/file?path=src/cli.ts` returns the repository-relative `path`, UTF-8
+`content` and `ignored` (boolean, or `null` if Git cannot determine it). Read the current working
+file on demand, including untracked, hidden and ignored files. Preserve the BOM, tabs, blank lines,
+trailing whitespace and original line endings. An empty file returns an empty string.
+
+- Require one slash-separated relative path. Reuse [directory containment checks](src/directory.ts)
+  through the final component. Refuse links, directories, special files and Git metadata. Verify the
+  opened file matches the inspected file. Never serve repository trees as static assets.
+- Bound the read to 1 MiB plus one detection byte even if the file grows. Reject larger files
+  with 413. Reject malformed UTF-8 and binary-looking data (NUL or other low control bytes outside
+  the whitespace range) with 415. This is a text heuristic, not general file format detection.
+- Return 400 for invalid paths, 403 for permission failures and 404 for missing or deleted files.
+  Keep content in JSON with MIME sniffing disabled. Do not return partial text on failure.
+
 ### Further inspection requirements
 
 Support multiple tracked working trees. A reviewer can switch repositories without mixing their
@@ -544,11 +561,31 @@ blue `R`, red `!` and muted `I` for modified, added, untracked, deleted, renamed
 ignored paths respectively. Identify staged changes explicitly and keep both markers on mixed files.
 Show a subtle dot next to changed directories.
 
-File selection updates the name and relative path only. Preserve expanded folders and the list's
+Select a file in either mode to read its working-tree version. Preserve expanded folders and list
 scroll position. Remember the expansion set and selected path per repository ID in localStorage.
 Save the mode, ignored-file preference (initially visible), desktop width and visibility per browser
 origin. The resizable desktop sidebar and main pane scroll independently. Below 48 rem use a drawer
 with a close button, outside dismissal, Escape and automatic dismissal on selection.
+
+### Source viewer (implemented)
+
+With a file selected, show a compact repository selector, branch, filename, relative path and Git
+status. Keep staged and unstaged labels independent. On manual refresh, reload the selected file and
+status. Restore the reading position and the sidebar scroll after expanded folders load. Cancel
+earlier file requests on selection, refresh or repository change and ignore their late responses.
+
+- [Render source](src/source.ts) with the local Highlight.js grammar chosen by filename or
+  extension. Use plain text for unknown languages, highlighting failures or text above 200,000
+  UTF-16 code units. Above 50,000 logical lines, offer whole-file copy without building the rows.
+- Never insert source or generated markup into the page as HTML. Parse the highlighting output
+  separately, verify the text matches, then construct text nodes and token spans. Treat Markdown and
+  HTML as source. Use one gutter number per logical line. Keep indentation and blank lines
+  selectable and normalize line endings only for display.
+- Wrap below 48 rem by default. Otherwise allow horizontal scrolling inside the code pane. Remember
+  explicit wrapping and code size (12–24 px, initially 14 px) in `januslens.wrap` and
+  `januslens.fontSize` in localStorage. Never store source text as a preference.
+- Copy from the original response. Try the Clipboard API and fall back to a plain-text copy event
+  for HTTP LAN pages. Report failure if the browser blocks copying.
 
 ### Review workspace requirements
 
@@ -584,14 +621,14 @@ missing resource must never trigger an unrestricted filesystem or network fetch.
 
 **The initial release assumes a trusted local network.** The default `0.0.0.0:9448` binds all IPv4
 interfaces. There is no authentication, account system or role-based authorization. Anyone who can
-reach the server can list the configured repositories and their directories. The planned browser
-configuration API will also allow adding other repositories accessible to the server's
-operating-system user.
+reach the server can list the configured repositories, browse their directories and read supported
+files. The planned browser configuration API will also allow adding other repositories accessible to
+the server's operating-system user.
 
-**Git-ignored files are intentionally accessible.** This includes hidden files, `AGENTS.md` and
-files that may contain secrets. The current API exposes names and paths. Content retrieval remains
-pending. Git ignore rules and **Show ignored files** provide no confidentiality or access control.
-Use only trusted networks and consider the sensitivity of every file before tracking a repository.
+**Git-ignored files are intentionally accessible.** This includes the contents of hidden files,
+`AGENTS.md`, `.env` and other files that may contain secrets. Git ignore rules and **Show ignored
+files** provide no confidentiality or access control. Use only trusted networks and consider the
+sensitivity of every file before tracking a repository.
 
 Make that exposure clear to operators. Users control network reachability and are responsible for
 securing any external access. Never configure port forwarding, UPnP, tunnels or public exposure
