@@ -2,114 +2,276 @@
 
 [Technical specification](DEVELOPMENT.md) · [Project overview](README.md)
 
-Phases 0 and 1 cover tooling and documentation. Application implementation begins in Phase 2. The
-phases describe scope and completion criteria. A completed phase does not authorize work on the next
-phase or publication.
+Each phase has numbered work items and checkable outcomes. For example, **2** covers the CLI and
+configuration, **2.2** covers configuration writes, and **2.2.1** covers atomic replacement.
 
-Add focused tests with each behavior, including failure paths. Run the applicable formatting, lint,
-type-check, Jest and build checks in
-[development conventions](DEVELOPMENT.md#development-and-testing-conventions). Record what ran, what
-passed and what remains unverified. Use isolated fixtures throughout. Phase 8 brings the pieces
-together and verifies the distribution on real target platforms.
+Test each behavior and its failure paths as you implement it. Use isolated fixtures and run the
+[applicable development checks](DEVELOPMENT.md#development-and-testing-conventions). Record results
+and gaps with each work item. Consult the [open decisions](DEVELOPMENT.md#open-decisions) before
+implementing affected behavior. Completing a phase does not authorize the next phase or publication.
 
 ## Phase 0 — Development environment
 
-**Completed.** The npm package, lockfile, TypeScript ES module build, Jest, ESLint and Prettier are
-in place. The source import test and development checks passed on Node.js 26 LTS. The compiled CLI
-exits without performing application work. A package dry run confirmed the executable and excluded
-private files.
+### 0.1 Package and build
+
+- [x] **0.1.1** Initialize the `januslens` npm package, CLI entry point and lockfile.
+- [x] **0.1.2** Compile strict TypeScript ES modules and verify the empty CLI exits successfully.
+
+### 0.2 Development checks
+
+- [x] **0.2.1** Verify the Jest source import test, ESLint, Prettier, type checking and build on
+      Node.js 26 LTS.
+- [x] **0.2.2** Confirm the npm package dry run includes the executable and excludes private files.
 
 ## Phase 1 — Project specification and documentation
 
-**Documentation prepared for review.**
+### 1.1 Public overview
 
-- The README identifies the project, distinguishes planned usage from available tooling, explains
-  the network exposure and includes the supplied logo and FAQ.
-- The technical reference defines the initial release, review semantics, trust boundaries,
-  development conventions and unresolved decisions. The roadmap gives every phase verifiable
-  outcomes.
-- Verify local links, the logo, example settings and formatting. Confirm the public documents are
-  eligible for version control and private agent instructions remain ignored. Leave the MIT license,
-  dependencies and application code unchanged.
+- [x] **1.1.1** Introduce JanusLens in the README with its logo, purpose and FAQ. Separate available
+      tooling from planned features.
+- [x] **1.1.2** Document intended installation, CLI usage, configuration and unauthenticated network
+      exposure.
+
+### 1.2 Technical specification
+
+- [x] **1.2.1** Define the initial architecture, trust boundaries, development conventions and open
+      decisions.
+- [x] **1.2.2** Specify review states and checkpoint behavior when files change during review or
+      commits occur.
+
+### 1.3 Roadmap and documentation checks
+
+- [x] **1.3.1** Give each phase verifiable outcomes and place tests alongside implementation.
+- [x] **1.3.2** Verify local links, logo, settings examples and formatting. Confirm public documents
+      are trackable and private instructions stay ignored.
+- [x] **1.3.3** Confirm the MIT license, dependencies and application code are unchanged.
 
 ## Phase 2 — CLI and configuration management
 
-- Exercise help, version, list, configuration location, track and untrack through source and
-  compiled CLI invocations. Verify relative and absolute file and directory paths, nested paths,
-  duplicate roots, errors outside Git and operation with the server stopped.
-- Create missing per-user settings with the documented defaults and platform paths. Verify first
-  use, existing configuration preservation, invalid JSON, failed writes and competing writers with
-  isolated fixtures. Resolve how the CLI edits listening settings.
-- Confirm untracking leaves the repository untouched. Verify startup settings can be resolved from
-  an unrelated directory. Actual server startup and port handling are verified in Phase 4.
+### 2.1 Configuration location and initialization
+
+- [ ] **2.1.1** Agree on the per-user filename and platform paths, including XDG on Linux. Verify
+      `januslens config` reports the same location from unrelated directories.
+- [ ] **2.1.2** Create missing settings with the
+      [documented defaults](DEVELOPMENT.md#configuration-lifecycle) on first use. Preserve existing
+      settings across installation and upgrades.
+- [ ] **2.1.3** Distinguish missing, unreadable and malformed files. Report invalid settings without
+      overwriting them.
+
+### 2.2 Configuration writes
+
+- [ ] **2.2.1** Replace settings atomically. Simulate a failed write and confirm the previous file
+      stays intact.
+- [ ] **2.2.2** Exercise competing writers. Preserve compatible edits or report a conflict. Define
+      how to handle concurrent external edits.
+
+### 2.3 CLI commands and startup settings
+
+- [ ] **2.3.1** Verify `--help`, `--version` and diagnostics for invalid commands.
+- [ ] **2.3.2** Resolve whether the CLI should edit host and port. Test the agreed behavior.
+- [ ] **2.3.3** Load persisted startup settings from outside a Git repository. Server startup and
+      port handling follow in 4.1.
+
+### 2.4 Repository tracking
+
+- [ ] **2.4.1** Resolve the current directory and relative or absolute file and directory paths to
+      Git working-tree roots. Test nested paths, spaces, invalid paths and non-Git directories.
+- [ ] **2.4.2** Exercise `track` and `list` with the server stopped. Verify equivalent paths produce
+      one entry per root.
+- [ ] **2.4.3** Exercise `untrack` with and without a path while the server is stopped. Verify only
+      the configuration changes.
+- [ ] **2.4.4** Run the Phase 2 command cases through both the TypeScript source and compiled CLI
+      with isolated settings.
 
 ## Phase 3 — Git integration
 
-- Use disposable working trees to verify repository identity, branch and `HEAD`, status, history,
-  tree browsing, file retrieval and meaningful per-file counts across multiple repositories.
-- Compare working tree against `HEAD`, unstaged and staged changes, the latest commit, selected
-  commits and complete files. Cover mixed staging, untracked and ignored paths, additions,
-  deletions, renames, conflicts, binary content, unusual filenames and absent baselines.
-- Test path containment and argument safety, including indirect escapes and repository-controlled
-  helpers. Verify inspection leaves files, index and history unchanged and never runs repository
-  code.
+### 3.1 Read-only Git execution
+
+- [ ] **3.1.1** Invoke native Git with separate arguments and machine-readable output. Preserve
+      unusual filenames, including newlines and leading dashes.
+- [ ] **3.1.2** Verify inspection leaves files, the index and history unchanged. Test that
+      repository code and repository-controlled helpers cannot run.
+
+### 3.2 Repository identity and status
+
+- [ ] **3.2.1** Distinguish multiple disposable working trees, including same-named roots. Report
+      name, path, branch and `HEAD`, including detached and unborn cases.
+- [ ] **3.2.2** Report staged, unstaged and untracked changes. Test mixed staging, additions,
+      modifications, deletions, renames and conflicts.
+
+### 3.3 File tree and content
+
+- [ ] **3.3.1** Browse eligible paths and retrieve complete files. Distinguish empty, missing and
+      binary content.
+- [ ] **3.3.2** Verify ignore rules and metadata exclusions across listings and reads. Reject
+      traversal and indirect escapes through links.
+
+### 3.4 History and comparisons
+
+- [ ] **3.4.1** Compare the working tree with `HEAD`, the working tree with the index, and the index
+      with `HEAD`. Include eligible untracked files in the full working-tree view.
+- [ ] **3.4.2** Browse commit history and compare the latest commit or two selected commits. Cover
+      missing baselines, root commits and the agreed merge-parent behavior.
+- [ ] **3.4.3** Verify meaningful per-file counts, one-sided changes and both paths for renames.
+      Avoid text diffs and invented line counts for binary files.
 
 ## Phase 4 — Express server, repository monitoring and WebSockets
 
-- Start from persisted settings outside a repository. Verify the default listener, clear busy-port
-  failure and HTTP delivery of compiled assets, Git queries, file reads and configuration updates.
-- Test valid and conflicting edits via CLI, file and HTTP. Confirm live additions and removals
-  update access, watchers and subscriptions. Report settings awaiting restart.
-- Exercise Chokidar with working-tree and Git metadata event bursts. Verify debouncing, independent
-  WebSocket subscriptions, connection health and recovery with changes missed during disconnection.
-- Test rejected traversal, ignored content and Git metadata access, invalid inputs, inappropriate
-  origins and DNS rebinding attempts for applicable HTTP and WebSocket flows.
+### 4.1 Server startup and assets
+
+- [ ] **4.1.1** Start Express from persisted settings outside a repository. Verify the default
+      `0.0.0.0:9448` listener and a clear failure on an occupied port.
+- [ ] **4.1.2** Serve compiled browser assets independently of the working directory.
+
+### 4.2 HTTP access and request validation
+
+- [ ] **4.2.1** Expose repository inspection, Git queries and file reads over HTTP. Reject invalid
+      input, unconfigured roots, traversal, ignored secrets and arbitrary Git metadata access.
+- [ ] **4.2.2** Test the agreed host and origin policy against legitimate LAN requests,
+      inappropriate cross-origin requests and DNS rebinding for HTTP and WebSocket handshakes.
+
+### 4.3 Live configuration
+
+- [ ] **4.3.1** Read and update settings over HTTP. Test valid, invalid and competing changes from
+      the CLI, browser API and direct file edits, including editor replacements.
+- [ ] **4.3.2** Apply tracking changes immediately to repository access, watchers and subscriptions.
+      Verify removed repositories stop serving content.
+- [ ] **4.3.3** Distinguish saved settings from the active listener and report pending restarts.
+
+### 4.4 Repository monitoring
+
+- [ ] **4.4.1** Use Chokidar to detect working-tree saves, replacements and deletions, plus staging,
+      commits and branch changes.
+- [ ] **4.4.2** Verify event bursts are debounced before Git queries and browser notifications.
+
+### 4.5 WebSocket subscriptions and recovery
+
+- [ ] **4.5.1** Test independent subscriptions and reject invalid requests. Notify only clients
+      subscribed to the affected repository.
+- [ ] **4.5.2** Detect lost connections and verify clients can resubscribe and retrieve full state
+      after missing changes.
 
 ## Phase 5 — Mobile-first user interface
 
-- On narrow and wide displays, switch repositories, inspect status, browse files and commits, select
-  comparisons and navigate between changes. Exercise the configuration interface and invalid edits.
-- Verify dark-only styling, contrast, touch targets, syntax highlighting, line numbers, context
-  expansion, code and file copying, wrapping and font controls, unified and side-by-side views.
-  Reload to confirm preference persistence.
-- Simulate background suspension and reconnect. Verify connection feedback, resubscription and full
-  state refresh. A new version must be announced without replacing the active diff or moving the
-  reader. Test intentional refresh and delayed responses across repository switches.
+### 5.1 Layout and repository navigation
+
+- [ ] **5.1.1** Verify the dark-only interface on narrow and wide screens. Check contrast,
+      typography and touch targets.
+- [ ] **5.1.2** Switch repositories and inspect the status overview, changed files, file tree and
+      history. Reject late responses from a previously selected repository.
+
+### 5.2 Source viewer and preferences
+
+- [ ] **5.2.1** Show syntax-highlighted source with line numbers. Verify copying selected code and
+      whole files preserves the source.
+- [ ] **5.2.2** Adjust font size and wrapping. Verify localStorage restores preferences after
+      reload.
+
+### 5.3 Diff viewer
+
+- [ ] **5.3.1** Select Git comparisons, read unified diffs and navigate to the previous or next
+      changed file.
+- [ ] **5.3.2** Expand unchanged sections and compare the unified and desktop side-by-side views for
+      consistent content and line numbers.
+
+### 5.4 Live reading and recovery
+
+- [ ] **5.4.1** Announce newer versions without changing the active diff or scroll position. Verify
+      intentional refresh loads the new version.
+- [ ] **5.4.2** Simulate mobile background suspension. Show connection status, reconnect,
+      resubscribe and refresh full repository state while preserving the reader's place.
+
+### 5.5 Configuration interface
+
+- [ ] **5.5.1** Manage tracked roots and listener settings in the browser. Show which changes take
+      effect immediately and which need a restart.
+- [ ] **5.5.2** Exercise invalid and conflicting edits. Verify the interface reports failed saves
+      accurately.
 
 ## Phase 6 — Review checkpoints and review status
 
-- Save exact displayed versions in IndexedDB for tracked, uncommitted and untracked files. Verify
-  reconstruction, stable identity, reload and restart persistence, separate devices and storage
-  errors.
-- Reproduce the [review race and commit cases](DEVELOPMENT.md#acceptance-example). Verify comparison
-  with the saved version, replacement, manual return to `HEAD` and automatic cleanup only for an
-  exact matching commit. Keep differing committed content reviewable on a clean working tree.
-- Exercise all three personal states independently of Git status. Test individual and bulk actions,
-  reviewed-file filtering and invalidation after an edit. Confirm unseen versions never get
-  accepted.
+Use the [review examples](DEVELOPMENT.md#acceptance-example) to test the following outcomes.
+
+### 6.1 Browser storage and identity
+
+- [ ] **6.1.1** Key checkpoints by stable repository identity and file path. Verify isolation across
+      repositories and devices.
+- [ ] **6.1.2** Store reconstructable content, content identifier, Git baseline and timestamp in
+      IndexedDB. Recover uncommitted and untracked versions after reload and browser restart.
+- [ ] **6.1.3** Exercise storage failures. Verify a failed save never reports a successful review.
+
+### 6.2 Reviewing a displayed version
+
+- [ ] **6.2.1** Display B, let disk advance to C, then mark the file reviewed. Verify the checkpoint
+      contains B and refresh compares B with C.
+- [ ] **6.2.2** Review the displayed C to replace B. Clear the checkpoint manually and verify
+      comparison returns to `HEAD`.
+- [ ] **6.2.3** Mark all displayed versions reviewed. Confirm unseen files and newer background
+      versions remain unreviewed.
+
+### 6.3 Review indicators and filtering
+
+- [ ] **6.3.1** Show Unreviewed, Reviewed and Changed since review independently of Git status.
+- [ ] **6.3.2** Hide reviewed files. Verify a new edit invalidates Reviewed and brings the file back
+      into view.
+
+### 6.4 Checkpoints after commits
+
+- [ ] **6.4.1** Clear a checkpoint when the commit records the exact reviewed version. Verify newer
+      working-tree edits remain visible.
+- [ ] **6.4.2** Keep the checkpoint after unrelated commits, differing content or inconclusive
+      comparisons. Verify unreviewed differences remain accessible on a clean working tree.
 
 ## Phase 7 — Markdown rendering, annotations and review tools
 
-- Switch among Markdown diff, raw source and sanitized preview while retaining the displayed version
-  and review state. Verify basic file annotations persist locally and stay isolated by repository
-  and browser.
-- Test hostile markup, links, embedded resources, script attempts and paths outside the repository.
-  Verify no script executes or external resource loads automatically. Confirm supported local
-  resources respect repository boundaries and ignore rules.
+### 7.1 Markdown views
+
+- [ ] **7.1.1** Parse Markdown with Marked and sanitize with DOMPurify before display. Verify
+      hostile markup and links cannot execute JavaScript.
+- [ ] **7.1.2** Switch between diff, raw source and rendered preview while retaining the displayed
+      version and review state.
+
+### 7.2 Markdown resources
+
+- [ ] **7.2.1** Verify embedded content cannot automatically load external resources by default,
+      including indirect requests.
+- [ ] **7.2.2** Resolve supported local resources within the tracked root. Test missing files,
+      ignored paths, Git metadata and attempts to escape the repository.
+
+### 7.3 Personal annotations
+
+- [ ] **7.3.1** Save and retrieve basic file notes in IndexedDB. Verify persistence after reload.
+- [ ] **7.3.2** Confirm notes remain isolated by repository, file and reviewing browser.
 
 ## Phase 8 — Cross-platform validation, integration testing and npm release preparation
 
-- Run the complete suite and exercise the end-to-end workflow on Linux, Windows and macOS with
-  representative mobile and desktop browsers. Record tested versions, limitations and any gaps.
-- Verify the built package in isolated global-install and temporary execution scenarios. Check the
-  `januslens` command, bundled assets, configuration preservation across upgrades, working-directory
-  independence and behavior on occupied ports.
-- Follow a live edit from a disposable repository through notification, intentional refresh,
-  checkpoint comparison and commit cleanup. Include interrupted connections and concurrent settings
-  changes in integration coverage.
-- Inspect package contents for missing assets, private files and unintended data. Reconcile the
-  README with verified behavior and document release checks. Stop at a reviewed release candidate.
-  Publishing requires separate approval.
+### 8.1 Platform and browser coverage
+
+- [ ] **8.1.1** Run the complete suite on Linux, Windows and macOS. Record tested versions, results
+      and limitations.
+- [ ] **8.1.2** Exercise the review workflow in representative mobile and desktop browsers. Document
+      remaining coverage gaps.
+
+### 8.2 Package and installation checks
+
+- [ ] **8.2.1** Inspect the built package for the executable, required assets, private files and
+      unintended data.
+- [ ] **8.2.2** Test isolated global installation and temporary `npx` execution. Launch `januslens`
+      outside a checkout and verify asset delivery and occupied-port handling.
+- [ ] **8.2.3** Verify upgrades preserve existing user configuration.
+
+### 8.3 End-to-end review
+
+- [ ] **8.3.1** Follow a disposable repository edit through notification, intentional refresh,
+      checkpoint comparison and cleanup after a matching commit.
+- [ ] **8.3.2** Repeat with interrupted connections and concurrent settings changes. Confirm
+      recovery preserves review state and reports conflicts.
+
+### 8.4 Release candidate review
+
+- [ ] **8.4.1** Reconcile the README with verified behavior and document the release checks.
+- [ ] **8.4.2** Review the release candidate and outstanding limitations. Publishing requires
+      separate approval.
 
 ## Future candidates
 
