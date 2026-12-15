@@ -21,7 +21,9 @@ development. A reviewer on a phone should be able to follow edits on another mac
 3. Design for mobile review first. Make larger screens useful without making them necessary.
 4. Use review checkpoints to separate successive edits within a single Git change.
 5. Keep personal review data and preferences on the reviewing device.
-6. Prefer standard capabilities and simple infrastructure.
+6. Keep the design simple for individual developers and small groups on trusted local networks.
+   Prevent data corruption and unintended repository changes. Handle realistic failures and weigh
+   the likely impact on users before adding complexity for rare cases.
 7. Explain network exposure and leave control of access to the operator.
 8. Preserve room for future changes without building speculative features or placeholders.
 9. Make the right thing easier to do than the wrong thing. Keep unseen changes visible and require
@@ -59,9 +61,9 @@ Docker, a database server or an authentication framework.
 | Server log history                         | Bounded circular buffer in server memory for the lifetime of one process.                                                |
 
 The CLI supports command discovery, argument validation, version reporting and configuration path
-discovery. The configuration service initializes, reads and validates settings. Express and `ws` are
-dependencies. Configuration editing, server operations, tracking, log storage and monitoring remain
-planned. Add the remaining libraries only in the work items that use them.
+discovery. The configuration service initializes, reads, validates and atomically replaces settings.
+Express and `ws` are dependencies. User-facing editing, server operations, tracking, log storage and
+monitoring remain planned. Add the remaining libraries only in the work items that use them.
 
 ## Installation and command line
 
@@ -214,7 +216,42 @@ the file and report all detectable property errors together, with array indexes,
 the received scalar or container type. A read never initializes or rewrites the file. Keep
 `januslens config` independent of the reader so invalid contents cannot prevent path discovery.
 
-### Updating settings (planned)
+### Atomic configuration writes (implemented)
+
+`writeConfig(changes, file?)` accepts a partial set of known settings and defaults to the per-user
+path. It returns `true` after replacement or `false` for an unchanged configuration. Only an
+explicit call can update an existing file.
+
+1. Validate the proposal and parse the existing UTF-8 document using the same rules as the reader.
+   Reject missing, unreadable, malformed or invalid files. Initialization remains separate.
+2. Compare only supplied settings with their effective values, including defaults and path
+   deduplication. If all match, skip all writes. Otherwise update only the changed keys in the
+   original document. Preserve unknown data, including large numeric values, and leave omitted
+   defaults and unrelated path spellings alone.
+3. Serialize the complete document as four-space JSON with a final newline. Exclusively create a
+   randomly named temporary file in the target directory. For a symlink, use its resolved target and
+   keep the link intact.
+4. Write the complete file, flush it to disk, close it and call Node's `renameSync` once to replace
+   the target. On POSIX systems create the temporary file with mode `0600` and apply the original
+   ordinary permission bits before flushing. Windows uses the directory's inherited permissions.
+   Custom ACLs and ownership metadata are outside this guarantee.
+5. On failure, clean up only the temporary file created by this call. Never delete the destination
+   to retry a failed rename. Report cleanup failures alongside the primary error.
+
+### Configuration changes in the initial release
+
+For each CLI or browser update, read the latest configuration from disk immediately before applying
+the requested change. Validate the result and save the changed settings through `writeConfig`. For
+example, `track` must add a root to the list just read from disk, even if a running server has an
+older list in memory.
+
+Atomic replacement keeps readers from seeing a partial application write on filesystems with atomic
+rename semantics. **Simultaneous edits may be last-write-wins.** If two writers read the same file,
+the later save can overwrite the earlier change without warning. The initial release accepts this
+limitation because configuration changes are infrequent. Defer interprocess locking, lock timeouts,
+abandoned lock recovery and external editor conflict detection until actual use demonstrates a need.
+
+### Configuration editing and live updates (planned)
 
 - `host` and `port` define the listener. `tracked` contains absolute paths to Git working-tree
   roots. Use the directory name as the normal display name. Two roots with the same name remain
@@ -222,9 +259,7 @@ the received scalar or container type. A read never initializes or rewrites the 
 - Support CLI management, a browser configuration interface and direct JSON edits. The specified CLI
   provides tracking operations and path discovery. Edit host and port through the browser or JSON
   file.
-- Validate input from every source. Application writes must be atomic and detect concurrent
-  conflicts. Two updates based on the same configuration must either preserve both compatible edits
-  or report a conflict. Never silently lose a change or expose a partially written file.
+- Validate input from every source. Report validation and save failures to the caller.
 - Watch the configuration while running, including replacements by an editor. Apply valid additions
   and removals immediately. Update available repositories, watchers and subscriptions, and stop
   serving removed roots. Report invalid external edits without overwriting the user's file.
@@ -454,10 +489,6 @@ implementation details can follow the conventions above.
   diagnostics interfaces separately from browser repository access.
 - **Diagnostics.** Define entry formatting and byte accounting, handling of a single oversized
   message, error deduplication and rate limits, and monitor behavior on unexpected disconnection.
-- **Concurrent edits.** Choose cross-platform atomic replacement and conflict detection for CLI and
-  browser writers. Define recovery and notification for direct edits. An independent editor can
-  ignore locks or write partial JSON, so application locking alone cannot guarantee conflict-free
-  external writes.
 - **Git comparisons.** Define parent selection for merges, presentation of conflicts and missing
   baselines, handling of oversized or non-text files, and exact content comparison across
   line-ending conversions and Git filters.

@@ -73,10 +73,21 @@ printed the path for both malformed JSON and invalid settings.
 
 ### 2.2 Configuration writes
 
-- [ ] **2.2.1** Replace settings atomically. Simulate a failed write and confirm the previous file
-      stays intact.
-- [ ] **2.2.2** Exercise competing writers. Preserve compatible edits or report a conflict. Define
-      how to handle concurrent external edits.
+- [x] **2.2.1**
+      [Replace settings atomically](DEVELOPMENT.md#atomic-configuration-writes-implemented).
+      Validate before writing, preserve unknown properties and skip unchanged settings. Verify
+      temporary file cleanup and preservation of the original on write and replacement failures.
+
+**Verification of 2.2.1 passed on Linux.** Isolated tests checked complete replacements and POSIX
+permissions. Simulated write, flush and rename failures preserved the original file. Native Windows
+and macOS verification remains pending.
+
+**2.2.2 — Deferred.** Revisit interprocess locking and conflict detection only if actual usage
+demonstrates a need. The initial release accepts last-write-wins for simultaneous changes. Future
+operations follow the
+[configuration update policy](DEVELOPMENT.md#configuration-changes-in-the-initial-release) by
+reading the latest settings immediately before applying changes, validating the result and saving
+through `writeConfig`.
 
 ### 2.3 CLI dispatch, help and version
 
@@ -150,8 +161,9 @@ printed the path for both malformed JSON and invalid settings.
 
 ### 4.3 Live configuration
 
-- [ ] **4.3.1** Read and update settings over HTTP. Test valid, invalid and competing changes from
-      the CLI, browser API and direct file edits, including editor replacements.
+- [ ] **4.3.1** Read and update settings over HTTP. Test valid and invalid changes from the CLI,
+      browser API and direct file edits, including editor replacements. Verify that a subsequent
+      update uses the latest saved settings.
 - [ ] **4.3.2** Apply tracking changes immediately to repository access, watchers and subscriptions.
       Verify removed repositories stop serving content.
 - [ ] **4.3.3** Distinguish saved settings from the active listener and report pending restarts.
@@ -237,8 +249,7 @@ external process manager.
 
 - [ ] **5.5.1** Manage tracked roots and listener settings in the browser. Show which changes take
       effect immediately and which need a restart.
-- [ ] **5.5.2** Exercise invalid and conflicting edits. Verify the interface reports failed saves
-      accurately.
+- [ ] **5.5.2** Verify the interface accurately reports validation errors and failed saves.
 
 ## Phase 6 — Review checkpoints and review status
 
@@ -316,8 +327,8 @@ Use the [review examples](DEVELOPMENT.md#acceptance-example) to test the followi
 
 - [ ] **8.3.1** Follow a disposable repository edit through notification, intentional refresh,
       checkpoint comparison and cleanup after a matching commit.
-- [ ] **8.3.2** Repeat with interrupted connections and concurrent settings changes. Confirm
-      recovery preserves review state and reports conflicts.
+- [ ] **8.3.2** Repeat with an interrupted connection and a settings change while disconnected.
+      Confirm reconnection reflects the saved settings and preserves personal review state.
 - [ ] **8.3.3** Verify detached operation on Linux, Windows and macOS after terminal closure and SSH
       disconnection. Exercise `status`, `restart` and `stop` from a fresh session.
 
