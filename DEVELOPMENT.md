@@ -60,11 +60,12 @@ Docker, a database server or an authentication framework.
 | Presentation preferences                   | Browser localStorage, independent of server configuration.                                                               |
 | Server log history                         | Bounded circular buffer in server memory for the lifetime of one process.                                                |
 
-The CLI supports command discovery, argument validation, version reporting, configuration display
-and host and port updates. The configuration service initializes, reads, validates and atomically
-replaces settings. Express serves a status page in the foreground or through detached `start`. The
-CLI can inspect, stop and restart servers. Browser editing, tracking, log storage and monitoring
-remain planned. Add the remaining libraries only in the work items that use them.
+The CLI supports repository tracking, command discovery, argument validation, version reporting,
+configuration display and host and port updates. The configuration service initializes, reads,
+validates and atomically replaces settings. Express serves a status page in the foreground or
+through detached `start`. The CLI can inspect, stop and restart servers. Browser editing, log
+storage and monitoring remain planned. Add the remaining libraries only in the work items that use
+them.
 
 ## Installation and command line
 
@@ -82,9 +83,9 @@ checkout.
 | `januslens stop`                 | Signal every matching server and wait for exit.                            | Implemented  |
 | `januslens restart`              | Stop all matching servers, then start one with current settings.           | Implemented  |
 | `januslens status`               | Report all discovered servers, their listeners and HTTP status.            | Implemented  |
-| `januslens track [path]`         | Add the containing Git working tree.                                       | Planned      |
-| `januslens untrack [path]`       | Remove the containing working tree from configuration.                     | Planned      |
-| `januslens list`                 | List configured repositories.                                              | Planned      |
+| `januslens track [path]`         | Add the containing Git working tree.                                       | Implemented  |
+| `januslens untrack [path]`       | Remove the containing working tree from configuration.                     | Implemented  |
+| `januslens list`                 | List configured repositories.                                              | Implemented  |
 | `januslens logs [count]`         | Show recent retained messages, defaulting to 20.                           | Planned      |
 | `januslens logs all`             | Print the full retained buffer.                                            | Planned      |
 | `januslens monitor`              | Stream new messages over WebSockets.                                       | Planned      |
@@ -106,8 +107,8 @@ Repository management, Diagnostics and Application management. Use exact command
 `--help` and `--version`, unknown names or topics, surplus arguments and invalid operands. Validate
 syntax even when the operation is unavailable. For `logs`, accept a positive decimal integer or the
 literal `all`. For paths, reject blank arguments and use an explicit relative path such as
-`./-project` for a name starting with a dash. Path existence and Git membership checks belong to the
-future tracking implementation.
+`./-project` for a name starting with a dash. Report path and Git discovery failures as operational
+errors.
 
 | Exit code | Meaning                                          | Output                                  |
 | --------: | ------------------------------------------------ | --------------------------------------- |
@@ -129,14 +130,24 @@ values, repeated options and mixed display and update requests with exit code 2.
 reading, validating or replacing the stored file with exit code 1. Repository tracking remains
 separate from listener settings.
 
-### Repository management (planned)
+### Repository management (implemented)
 
-Without a path, `track` and `untrack` use the current directory. Resolve relative paths from the
-caller's directory. Accept absolute paths and find the Git working-tree root even for nested files.
-Store a root only once across equivalent path spellings. Handle platform path conventions and
-spaces. Report invalid paths and paths outside a working tree with useful diagnostics. A failed
-operation must leave existing settings intact. Tracking and untracking must work with the server
-stopped. Untracking never modifies or deletes repository files.
+[Repository commands](src/cli/repositories.ts) operate on per-user settings independently of the
+server. Omitted paths use the current directory. Resolve relative paths from that directory.
+
+- [Discovery](src/repository.ts) passes the directory or a file's parent to native
+  `git --no-optional-locks -C <directory> rev-parse --show-toplevel` with separate arguments. Use
+  the absolute physical working-tree root. Preserve spaces, including those at the end of directory
+  names. Report missing Git, invalid paths and paths outside a working tree.
+- `track` appends the root unless an equivalent path is already present. Keep distinct roots with
+  the same directory name. `untrack` checks for the saved root path before discovery so users can
+  remove unavailable repositories. Otherwise resolve the containing root as for `track`.
+- Read the latest configuration before applying a change. Pass only the updated `tracked` array to
+  `writeConfig`. An already tracked root or an already untracked working tree is a successful no-op.
+  Leave repository files and Git state untouched.
+- `list` reports the directory name and absolute path of every saved entry in order. Mark entries
+  with no visible `.git` file or directory as unavailable. This inexpensive check does not verify
+  repository integrity. An empty list produces an explicit message. Listing never runs Git.
 
 ## Foreground development server (implemented)
 
@@ -319,8 +330,8 @@ abandoned lock recovery and external editor conflict detection until actual use 
 - `host` and `port` define the listener. `tracked` contains absolute paths to Git working-tree
   roots. Use the directory name as the normal display name. Two roots with the same name remain
   distinct.
-- Support repository tracking commands, a browser configuration interface and direct JSON edits
-  alongside the existing CLI host and port setters.
+- Add a browser configuration interface alongside CLI tracking, host and port commands and direct
+  JSON edits.
 - Validate input from every source. Report validation and save failures to the caller.
 - Watch the configuration while running, including replacements by an editor. Apply valid additions
   and removals immediately. Update available repositories, watchers and subscriptions, and stop
@@ -545,7 +556,8 @@ from running services, deploying and publishing. Document actual test outcomes a
 Resolve consequential choices with the maintainer before implementing the affected behavior. Routine
 implementation details can follow the conventions above.
 
-- **Settings.** Decide what to do with a tracked root that disappears.
+- **Monitoring.** Decide how live watchers handle a disappearing root. Keep it in the saved list
+  until explicitly untracked.
 - **Diagnostics.** Decide how to select servers for logs and monitoring when several are running.
   Define entry formatting and byte accounting, handling of a single oversized message, error
   deduplication and rate limits, and monitor behavior on unexpected disconnection.

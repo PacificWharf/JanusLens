@@ -2,6 +2,7 @@ import metadata from '../../package.json' with { type: 'json' }
 import { configCommand } from './config.ts'
 import { commandHelp, mainHelp } from './help.ts'
 import { restart, status, stop } from './lifecycle.ts'
+import { repositories } from './repositories.ts'
 import { start } from './start.ts'
 
 export type Result = { code: 0 | 1 | 2; message: string; verbatim?: boolean }
@@ -61,19 +62,22 @@ const groups: CommandGroup[] = [
                 argument: 'path',
                 summary: 'Track a Git repository.',
                 details:
-                    'Give a file or directory inside the working tree, or omit the path to use\nthe current directory. The server can be stopped.'
+                    'Give a file or directory inside the working tree, or omit the path to use\nthe current directory. Each root is saved once. The server can be stopped.',
+                run: ([path]) => repositories('track', path)
             },
             {
                 name: 'untrack',
                 argument: 'path',
                 summary: 'Stop tracking a Git repository.',
                 details:
-                    'Give a file or directory, or omit the path to use the current directory.\nRemoving a repository from the list leaves its files untouched.'
+                    'Give a file or directory, or omit the path to use the current directory.\nUse the saved root path for an unavailable repository. Files stay untouched.',
+                run: ([path]) => repositories('untrack', path)
             },
             {
                 name: 'list',
                 summary: 'List tracked repositories.',
-                details: 'Show the working-tree roots in the saved configuration.'
+                details: 'Show saved names and absolute paths, including unavailable repositories.',
+                run: () => repositories('list')
             }
         ]
     },

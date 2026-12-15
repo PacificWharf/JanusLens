@@ -108,14 +108,24 @@ through `writeConfig`.
 
 ### 2.4 Repository tracking
 
-- [ ] **2.4.1** Resolve the current directory and relative or absolute file and directory paths to
+- [x] **2.4.1** Resolve the current directory and relative or absolute file and directory paths to
       Git working-tree roots. Test nested paths, spaces, invalid paths and non-Git directories.
-- [ ] **2.4.2** Implement `track` with the server stopped. Verify equivalent paths produce one entry
+- [x] **2.4.2** Implement `track` with the server stopped. Verify equivalent paths produce one entry
       per root.
-- [ ] **2.4.3** Exercise `untrack` with and without a path while the server is stopped. Verify only
-      the configuration changes.
-- [ ] **2.4.4** Implement `list` against isolated settings. Test empty and populated lists without a
-      running server. Exercise each tracking command through source and compiled entry points.
+- [x] **2.4.3** Exercise `untrack` with and without a path while the server is stopped. Remove
+      unavailable roots by saved path and verify only the configuration changes.
+- [x] **2.4.4** Show names and absolute paths with `list`, including unavailable roots. Test empty
+      and populated lists without a server. Exercise each command through source and compiled entry
+      points.
+
+**Linux verification passed.** The source and compiled CLIs used isolated settings and disposable
+working trees with native Git discovery. Tests covered path aliases, same-named roots, repeat
+operations without writes, missing Git and removal of unavailable roots by saved path.
+
+**Manual Linux verification of 2.4.1–2.4.4 passed.** The maintainer confirmed discovery from the
+current directory, relative paths and nested directories. Tracking prevented duplicates and reported
+nonexistent paths. The maintainer tracked, listed and untracked multiple repositories and confirmed
+that unrelated configuration settings were preserved.
 
 ## Phase 3 — Git integration
 

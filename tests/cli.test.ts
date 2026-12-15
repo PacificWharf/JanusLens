@@ -5,7 +5,11 @@ import {
     mkdirSync,
     mkdtempDisposableSync,
     readFileSync,
+    readdirSync,
+    realpathSync,
+    renameSync,
     statSync,
+    symlinkSync,
     utimesSync,
     writeFileSync
 } from 'node:fs'
@@ -71,9 +75,7 @@ describe('command discovery', () => {
         const { code, message } = await dispatch(['help', name])
         expect(code).toBe(0)
         expect(message).toContain(`Usage: januslens ${name}`)
-        expect(message.includes('not yet implemented')).toBe(
-            !['help', 'version', 'config', 'start', 'status', 'stop', 'restart'].includes(name)
-        )
+        expect(message.includes('not yet implemented')).toBe(['logs', 'monitor'].includes(name))
     })
 
     test('explains the default log count, all form and monitor interruption', async () => {
@@ -96,23 +98,15 @@ describe('command discovery', () => {
 })
 
 describe('argument validation', () => {
-    test.each([
-        ['track'],
-        ['track', 'folder with spaces'],
-        ['untrack'],
-        ['untrack', './-name'],
-        ['list'],
-        ['monitor'],
-        ['logs'],
-        ['logs', '1'],
-        ['logs', '2000'],
-        ['logs', 'all']
-    ])('recognizes %s without claiming success (case %#)', async (...args) => {
-        const { code, message } = await dispatch(args)
-        expect(code).toBe(1)
-        expect(message).toContain(`januslens ${args[0]}`)
-        expect(message).toContain('not yet implemented')
-    })
+    test.each([['monitor'], ['logs'], ['logs', '1'], ['logs', '2000'], ['logs', 'all']])(
+        'recognizes %s without claiming success (case %#)',
+        async (...args) => {
+            const { code, message } = await dispatch(args)
+            expect(code).toBe(1)
+            expect(message).toContain(`januslens ${args[0]}`)
+            expect(message).toContain('not yet implemented')
+        }
+    )
 
     test.each(['--help', '--version', '-h', '-v', 'unknown', 'toString', '__proto__', '', 'HELP'])(
         'rejects %j as both a command and a help topic',
@@ -158,6 +152,9 @@ describe('CLI process outside the project', () => {
     beforeEach(() => {
         sandbox = mkdtempDisposableSync(join(tmpdir(), 'januslens cli-'))
         env = {
+            PATH: process.env.PATH,
+            GIT_CONFIG_NOSYSTEM: '1',
+            GIT_CEILING_DIRECTORIES: sandbox.path,
             HOME: sandbox.path,
             USERPROFILE: sandbox.path,
             XDG_CONFIG_HOME: join(sandbox.path, 'xdg'),
@@ -170,7 +167,139 @@ describe('CLI process outside the project', () => {
     const run = (args: string[], cwd = sandbox.path) =>
         spawnSync(process.execPath, args, { cwd, env, encoding: 'utf8' })
 
-    test.each([[], ['help', 'logs'], ['version'], ['list'], ['--version'], ['logs', 'bad']])(
+    const createRepository = (name = 'Example Project') => {
+        const path = join(sandbox.path, name)
+        // Minimal empty working-tree fixture for real, read-only Git discovery.
+        const git = join(path, '.git')
+        mkdirSync(join(git, 'objects'), { recursive: true })
+        mkdirSync(join(git, 'refs'))
+        writeFileSync(join(git, 'HEAD'), 'ref: refs/heads/main\n')
+        return realpathSync.native(path)
+    }
+
+    const saved = () => JSON.parse(readFileSync(file, 'utf8'))
+
+    test('list explicitly reports an empty configuration without Git', () => {
+        env.PATH = sandbox.path
+        expect(run([entry, 'list'])).toMatchObject({
+            status: 0,
+            stdout: 'No repositories tracked.\n',
+            stderr: ''
+        })
+    })
+
+    test('track resolves current directory, file, relative and linked paths once without rewriting', () => {
+        const root = createRepository()
+        const nested = join(root, 'sub & dir')
+        const source = join(nested, 'example file.ts')
+        const link = join(sandbox.path, 'alias')
+        mkdirSync(nested)
+        writeFileSync(source, 'untouched')
+        symlinkSync(root, link, 'junction')
+        const gitFiles = readdirSync(join(root, '.git'))
+        const head = readFileSync(join(root, '.git', 'HEAD'), 'utf8')
+        expect(run([entry, 'track'], nested)).toMatchObject({
+            status: 0,
+            stdout: `Tracking ${root}\n`
+        })
+        expect(saved().tracked).toEqual([root])
+        utimesSync(file, 1000000000, 1000000000)
+        const before = statSync(file).mtimeMs
+        for (const path of [source, 'Example Project', link, nested]) {
+            expect(run([entry, 'track', path])).toMatchObject({
+                status: 0,
+                stdout: `Already tracking ${root}\n`,
+                stderr: ''
+            })
+        }
+        expect(statSync(file).mtimeMs).toBe(before)
+        expect(run([entry, 'untrack', source]).status).toBe(0)
+        expect(saved().tracked).toEqual([])
+        utimesSync(file, 1000000000, 1000000000)
+        expect(run([entry, 'untrack'], nested)).toMatchObject({
+            status: 0,
+            stdout: `Not tracking ${root}\n`
+        })
+        expect(statSync(file).mtimeMs).toBe(before)
+        expect(readFileSync(source, 'utf8')).toBe('untouched')
+        expect(readdirSync(join(root, '.git'))).toEqual(gitFiles)
+        expect(readFileSync(join(root, '.git', 'HEAD'), 'utf8')).toBe(head)
+    })
+
+    test('tracks distinct same-named roots and preserves current settings and unknown data', () => {
+        const first = createRepository('one/project')
+        const second = createRepository('two/project')
+        mkdirSync(dirname(file), { recursive: true })
+        const settings = { port: 9000, extra: { keep: true }, tracked: [first] }
+        writeFileSync(file, JSON.stringify(settings))
+        env.GIT_DIR = join(first, '.git')
+        env.GIT_WORK_TREE = first
+        expect(run([entry, 'track', second]).status).toBe(0)
+        expect(saved()).toEqual({ ...settings, tracked: [first, second] })
+        expect(run([entry, 'list']).stdout).toBe(`project  ${first}\nproject  ${second}\n`)
+        const latest = { ...saved(), port: 8123, host: '::1' }
+        writeFileSync(file, JSON.stringify(latest))
+        expect(run([entry, 'untrack'], first).status).toBe(0)
+        expect(saved()).toEqual({ ...latest, tracked: [second] })
+    })
+
+    test('lists and removes unavailable saved roots without Git or expensive discovery', () => {
+        const root = createRepository()
+        expect(run([entry, 'track', root]).status).toBe(0)
+        renameSync(root, join(sandbox.path, 'moved'))
+        env.PATH = sandbox.path
+        expect(run([entry, 'list'])).toMatchObject({
+            status: 0,
+            stdout: `Example Project  ${root} [unavailable]\n`
+        })
+        expect(saved().tracked).toEqual([root])
+        expect(run([entry, 'untrack', root])).toMatchObject({ status: 0, stderr: '' })
+        expect(saved().tracked).toEqual([])
+    })
+
+    test('tracking commands report invalid settings without replacing them', () => {
+        const root = createRepository()
+        mkdirSync(dirname(file), { recursive: true })
+        const text = '{"tracked":false}'
+        writeFileSync(file, text)
+        for (const command of ['track', 'untrack', 'list']) {
+            expect(run([entry, command], root)).toMatchObject({
+                status: 1,
+                stdout: '',
+                stderr: expect.stringContaining(file)
+            })
+        }
+        expect(readFileSync(file, 'utf8')).toBe(text)
+    })
+
+    test('invalid paths, non-Git directories and missing Git leave settings untouched', () => {
+        mkdirSync(dirname(file), { recursive: true })
+        const text = '{"extra":true}'
+        writeFileSync(file, text)
+        const folder = join(sandbox.path, 'plain')
+        mkdirSync(folder)
+        for (const command of ['track', 'untrack']) {
+            expect(run([entry, command, 'missing'])).toMatchObject({
+                status: 1,
+                stdout: '',
+                stderr: expect.stringContaining('existing file or directory')
+            })
+            expect(run([entry, command, folder])).toMatchObject({
+                status: 1,
+                stdout: '',
+                stderr: expect.stringContaining('Git working tree')
+            })
+        }
+        env.PATH = sandbox.path
+        expect(run([entry, 'track', folder])).toMatchObject({
+            status: 1,
+            stdout: '',
+            stderr: expect.stringContaining('Git was not found')
+        })
+        expect(readFileSync(file, 'utf8')).toBe(text)
+    })
+
+    test.each([[], ['help', 'logs'], ['version'], ['monitor'], ['--version'], ['logs', 'bad']])(
         'routes output and sets the exit code for case %#',
         async (...args) => {
             const result = run([entry, ...args])
@@ -311,6 +440,22 @@ describe('CLI process outside the project', () => {
             copyFileSync(new URL('../scripts/postinstall.js', import.meta.url), hook)
         }, 30000)
         afterAll(() => pkg.remove())
+
+        test('compiled tracking commands accept a relative file and untrack from a nested directory', () => {
+            const cli = join(pkg.path, metadata.bin.januslens)
+            const root = createRepository()
+            const nested = join(root, 'sub')
+            mkdirSync(nested)
+            writeFileSync(join(nested, 'file.txt'), 'sample')
+            expect(run([cli, 'track', 'Example Project/sub/file.txt']).status).toBe(0)
+            expect(run([cli, 'list'])).toMatchObject({
+                status: 0,
+                stdout: `Example Project  ${root}\n`,
+                stderr: ''
+            })
+            expect(run([cli, 'untrack'], nested).status).toBe(0)
+            expect(saved().tracked).toEqual([])
+        })
 
         test('compiled config initializes, displays, updates and refuses to overwrite invalid files', () => {
             const args = [join(pkg.path, metadata.bin.januslens), 'config']

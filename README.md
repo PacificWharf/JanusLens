@@ -9,9 +9,9 @@ A live, local-first code review workspace for iterative development.
 A [Pacific Wharf project](https://github.com/PacificWharf/JanusLens) · [MIT license](LICENSE) ·
 [Technical specification](DEVELOPMENT.md) · [Roadmap](ROADMAP.md)
 
-> **Development status** — The CLI starts, lists, stops and restarts servers, manages host and port
-> settings, displays help and reports its version. The server provides a status page, logo and JSON
-> status endpoint. Repository monitoring, logs and the review workspace are planned.
+> **Development status** — The CLI manages servers, listener settings and tracked repositories. The
+> server provides a status page, logo and JSON status endpoint. Repository monitoring, logs and the
+> review workspace are planned.
 
 ## Try the CLI today
 
@@ -38,6 +38,9 @@ With development dependencies installed, `npm run build` produces `dist/cli.js`.
 | `januslens status`               | Show every discovered server and its HTTP status. |
 | `januslens stop`                 | Stop all matching servers.                        |
 | `januslens restart`              | Stop all and start one with current settings.     |
+| `januslens track [path]`         | Save the containing Git working-tree root.        |
+| `januslens untrack [path]`       | Remove a saved root from the list.                |
+| `januslens list`                 | Show tracked names and absolute paths.            |
 | `januslens config`               | Print the saved configuration JSON.               |
 | `januslens config --path`        | Print only the absolute configuration path.       |
 | `januslens config --host <host>` | Save a listening address or hostname.             |
@@ -71,6 +74,27 @@ workflow applies to edits made by a person, an editor or any coding agent.
   checkpoint automatically. Unrelated commits and different content leave it intact.
 - Switch between a Markdown diff, raw source and a sanitized preview. External resources stay
   blocked by default. The entire interface uses dark mode.
+
+## Track repositories
+
+These commands work with the server stopped. With Git on your PATH, run `januslens track` from any
+directory inside a working tree. You can also pass a relative or absolute path to a directory or
+file. Quote paths containing spaces.
+
+```sh
+januslens track
+januslens track "../Example Project/src/index.ts"
+januslens list
+januslens untrack "../Example Project"
+```
+
+JanusLens saves each working-tree root once. `list` shows names and absolute paths in saved order
+and marks a missing or inaccessible `.git` entry as `[unavailable]`. If a repository has moved or
+been deleted, pass its saved root path to `untrack`. Without a path, `untrack` uses the current
+repository. Repeating either operation on the same working tree is harmless.
+
+Tracking changes only the [configuration](#configuration). Repository files stay untouched. Live
+monitoring and the browser review workspace are still planned.
 
 ## Run the server
 
@@ -128,9 +152,6 @@ Choose a listening address and network access rules appropriate for the machine.
 use the server's reachable LAN address and port on a network you trust. JanusLens will never set up
 port forwarding, UPnP or public tunnels. You are responsible for securing any external access.
 
-The initial release will only observe repositories. Tracking changes the application's
-configuration. Untracking leaves the repository and its files untouched.
-
 ## Planned installation and use
 
 The targets are Linux, Windows and macOS with Node.js 26 LTS, npm and Git. The package and
@@ -147,18 +168,11 @@ januslens start
 For temporary execution, `npx januslens` will show help and `npx januslens start` will start the
 server. The following operations are planned.
 
-| Command                    | Intended behavior                                                         |
-| -------------------------- | ------------------------------------------------------------------------- |
-| `januslens track [path]`   | Track the repository containing the current directory or given path.      |
-| `januslens untrack [path]` | Remove that repository from the tracked list without touching its files.  |
-| `januslens list`           | List tracked repositories.                                                |
-| `januslens logs [count]`   | Show the most recent 20 entries by default, or up to the requested count. |
-| `januslens logs all`       | Show all retained entries.                                                |
-| `januslens monitor`        | Follow new log messages over WebSockets.                                  |
-
-Tracking and untracking will work with the server stopped. Paths can be relative or absolute and
-name a file or directory. Each Git working-tree root appears once. Invalid paths and paths outside
-Git working trees produce an explanatory error.
+| Command                  | Intended behavior                                                         |
+| ------------------------ | ------------------------------------------------------------------------- |
+| `januslens logs [count]` | Show the most recent 20 entries by default, or up to the requested count. |
+| `januslens logs all`     | Show all retained entries.                                                |
+| `januslens monitor`      | Follow new log messages over WebSockets.                                  |
 
 ### Planned diagnostics
 
@@ -238,9 +252,9 @@ can still overwrite one another.
 
 ### Planned settings and browser storage
 
-`tracked` will hold absolute Git working-tree roots. Display names will normally come from directory
-names. You'll be able to manage the list with the CLI and edit settings in the browser or JSON file.
-Tracking changes will take effect live. Host or port changes may require a restart.
+The browser will offer the same settings as the CLI and JSON file. Once live configuration updates
+are implemented, tracking changes will take effect immediately. Host or port changes may require a
+restart.
 
 Each reviewing browser keeps checkpoints, including reviewed file content, and annotations in
 IndexedDB. Preferences live in localStorage. These stay on that device across normal restarts.
