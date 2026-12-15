@@ -138,6 +138,7 @@ never picks another port automatically.
 
 Open [JanusLens](http://127.0.0.1:9448/) on the server machine or use its LAN address from a phone
 on your trusted network. Open **Settings** with the gear in the upper right to choose a repository.
+The menu shows each repository's full path below its name. A checkmark identifies the current one.
 The viewer remembers your selection in this browser and opens the first available repository if the
 saved one is unavailable.
 
@@ -200,7 +201,8 @@ size limit can still be copied in full.
 ### Compare changes
 
 Select **Diff** to compare the selected file. If you stage an edit and then make another change, use
-the comparison menu to see what each step contributed.
+the comparison menu to see what each step contributed. Both menus support arrow keys and typing the
+start of a name. Press Enter to select or Escape to dismiss.
 
 | Comparison                          | What you see                                             |
 | ----------------------------------- | -------------------------------------------------------- |

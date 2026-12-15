@@ -631,9 +631,9 @@ load, repository selection, live updates and manual refresh. **Refresh** fetches
 before checking the selected root. Cancel superseded requests and discard late responses. Clear the
 previous status during a switch or error.
 
-- Use the native selector in **Settings** and include paths to distinguish same-named roots.
-  Remember the selected ID in `januslens.repository` in localStorage. Fall back to memory when
-  storage is blocked.
+- In the **Settings** repository picker, show each name above its absolute path to distinguish
+  same-named roots. Label unavailable entries and keep them selectable. Remember the selected ID in
+  `januslens.repository` in localStorage. Fall back to memory when storage is blocked.
 - On load, open the remembered repository if available, then prefer the first available root. Keep
   unavailable roots selectable. Preserve the current selection on refresh while it remains tracked,
   including if it becomes unavailable.
@@ -654,6 +654,12 @@ technology. Show the active repository name and branch above the sidebar tabs.
 Open Settings as a right-side modal drawer. Keep focus inside and support Escape, outside dismissal
 and a close button. Repository selection and manual refresh close the drawer. The font size and
 wrapping controls share the toolbar's browser preferences. Server configuration editing is planned.
+
+The repository and comparison pickers share a dark, scrollable listbox using the browser's Popover
+API. Mark the current choice with a checkmark and a highlighted row. Keep keyboard focus distinct
+from selection. Support arrow keys, Home, End and typing a name prefix. Activate a row with a tap,
+Enter or Space. Escape or an outside tap dismisses the list without changing the view. Show a short
+explanation under each comparison name and offer the checkpoint when one exists.
 
 Use **Explorer** for the on-demand directory tree and **Changes** for the existing status list. In
 Explorer, keep unchanged names neutral. Use yellow `M`, green `A` or `U`, red struck-through `D`,

@@ -329,6 +329,22 @@ describe('Express development server', () => {
                         !find('#refresh').offsetWidth) throw Error('Missing settings')
                     find('#refresh').click()
                     await wait(() => !find('#settings').open && find('#code .line'))
+                    find('#view-diff').click()
+                    await wait(() => find('#diff .addition'))
+                    const modes = find('#comparison-options')
+                    find('#comparison').click()
+                    await wait(() => modes.matches(':popover-open'))
+                    if (!find('#checkpoint-option').hidden || modes.scrollWidth > modes.clientWidth ||
+                        modes.getBoundingClientRect().right > 320) throw Error('Narrow comparison menu')
+                    modes.querySelector('[value="staged"]').click()
+                    await wait(() => find('#file-message').textContent.includes('No changes'))
+                    if (find('#comparison-name').textContent !== 'Staged' || modes.matches(':popover-open'))
+                        throw Error('Incorrect staged selection')
+                    find('#comparison').click()
+                    modes.querySelector('[value="unstaged"]').click()
+                    await wait(() => find('#diff .addition') && find('#comparison-name').textContent === 'Unstaged')
+                    find('#view-source').click()
+                    await wait(() => find('#code .line'))
                     frame.width = 1280
                     await wait(() => find('#more').hidden && find('#copy').offsetWidth)
                     if (find('#code').style.fontSize !== '15px') throw Error('Lost code size')
@@ -339,8 +355,13 @@ describe('Express development server', () => {
                         !find('#smaller').disabled || !find('#settings-smaller').disabled ||
                         localStorage['januslens.fontSize'] !== '8') throw Error('Incorrect minimum code size')
                     const picker = find('#repositories')
-                    picker.selectedIndex = 1
-                    picker.dispatchEvent(new Event('change'))
+                    picker.click()
+                    const list = find('#repository-options')
+                    await wait(() => list.matches(':popover-open') && list.contains(frame.contentDocument.activeElement))
+                    if (list.querySelector('[aria-selected="true"] strong').textContent !== 'workspace' ||
+                        !list.querySelector('small').textContent.endsWith('workspace'))
+                        throw Error('Incorrect repository details')
+                    list.querySelector('button:last-child strong').click()
                     await wait(() => find('#sidebar-name').textContent === 'other')
                     if (find('#settings').open) throw Error('Settings stayed open')
                     finish('passed')
@@ -448,6 +469,11 @@ describe('Express development server', () => {
                     check(find('#comparison').value === 'checkpoint' &&
                         find('#diff .addition').textContent.includes('second') &&
                         find('#diff .deletion').textContent.includes('first'), 'Wrong comparison')
+                    find('#comparison').click()
+                    await wait(() => find('#checkpoint-option').offsetWidth)
+                    check(find('#checkpoint-option').getAttribute('aria-selected') === 'true',
+                        'Missing selected checkpoint')
+                    find('#checkpoint-option').click()
                     find('#mark-reviewed').click()
                     await wait(() => status('Reviewed'))
                     const records = await checkpoints(repo)
@@ -458,7 +484,8 @@ describe('Express development server', () => {
                     find('#clear-checkpoint').click()
                     await wait(() => status('Unreviewed'))
                     check(!hidden() && !(await checkpoints(repo)).length &&
-                        find('#comparison').value === 'working', 'Clear failed')
+                        find('#comparison').value === 'working' && find('#checkpoint-option').hidden &&
+                        find('#comparison-name').textContent === 'Working tree vs. HEAD', 'Clear failed')
                     find('#view-source').click()
                     find('#tree [data-file="private"]').click()
                     await wait(() => find('#file-message').textContent.includes('empty'))

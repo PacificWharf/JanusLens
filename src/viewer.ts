@@ -262,6 +262,107 @@ const treeButton = (entry: ReturnType<typeof treeEntries>[number]) => {
     return button
 }
 
+// Keep navigation separate from selection so exploring the list never reloads the document.
+const setupPicker = (trigger: HTMLButtonElement) => {
+    const list = trigger.popoverTargetElement as HTMLElement
+    let prefix = ''
+    let typedAt = 0
+    const choices = () => [
+        ...list.querySelectorAll<HTMLButtonElement>('button:not([hidden]):enabled')
+    ]
+    const position = () => {
+        const box = trigger.getBoundingClientRect()
+        const width = trigger.id === 'comparison' ? Math.min(innerWidth - 16, 304) : box.width
+        const below = innerHeight - box.bottom
+        const above = below < 240 && box.top > below
+        list.style.width = `${width}px`
+        list.style.left = `${Math.min(box.left, innerWidth - width - 8)}px`
+        list.style.top = above ? 'auto' : `${box.bottom + 6}px`
+        list.style.bottom = above ? `${innerHeight - box.top + 6}px` : 'auto'
+        list.style.maxHeight = `${Math.min(420, (above ? box.top : below) - 14)}px`
+    }
+    const focusChoice = () => {
+        const items = choices()
+        const current = items.find((item) => item.value === trigger.value) ?? items[0]
+        current?.focus()
+    }
+    const select = (value: string) => {
+        trigger.value = value
+        const name = trigger.querySelector('span')!
+        name.textContent = ''
+        for (const item of list.querySelectorAll('button')) {
+            const selected = item.value === value
+            item.setAttribute('aria-selected', String(selected))
+            if (selected) name.textContent = item.querySelector('strong')!.textContent
+        }
+        if (!list.matches(':popover-open')) return
+        if (!value) list.hidePopover()
+        else focusChoice()
+    }
+    list.addEventListener('beforetoggle', (event) => {
+        prefix = ''
+        if (event.newState === 'open') position()
+    })
+    list.addEventListener('toggle', () => {
+        if (list.matches(':popover-open') && !list.contains(document.activeElement)) focusChoice()
+    })
+    window.addEventListener('resize', () => {
+        if (!list.matches(':popover-open')) return
+        position()
+        list.querySelector(':focus')?.scrollIntoView({ block: 'nearest' })
+    })
+    trigger.closest('dialog')?.addEventListener('scroll', () => {
+        if (list.matches(':popover-open')) position()
+    })
+    trigger.addEventListener('keydown', (event) => {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault()
+            list.showPopover({ source: trigger })
+            focusChoice()
+        }
+    })
+    list.addEventListener('keydown', (event) => {
+        if (event.key === 'Tab') {
+            list.hidePopover()
+            trigger.focus()
+            return
+        }
+        const items = choices()
+        const index = items.indexOf(document.activeElement as HTMLButtonElement)
+        let next: HTMLButtonElement | undefined
+        if (event.key === 'Home') next = items[0]
+        else if (event.key === 'End') next = items.at(-1)
+        else if (event.key === 'ArrowDown') next = items[index + 1] ?? items[0]
+        else if (event.key === 'ArrowUp') next = items.at(index - 1)
+        else if (
+            event.key.length === 1 &&
+            event.key !== ' ' &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.altKey
+        ) {
+            const letter = event.key.toLowerCase()
+            prefix = event.timeStamp - typedAt < 750 ? prefix + letter : letter
+            typedAt = event.timeStamp
+            next = items.find((item) =>
+                item.querySelector('strong')!.textContent.toLowerCase().startsWith(prefix)
+            )
+        } else return
+        event.preventDefault()
+        next?.focus()
+    })
+    list.addEventListener('click', (event) => {
+        const row = (event.target as Element).closest('button')
+        if (!row || row.disabled || row.hidden) return
+        list.hidePopover()
+        trigger.focus({ preventScroll: true })
+        if (trigger.value === row.value) return
+        select(row.value)
+        trigger.dispatchEvent(new Event('change'))
+    })
+    return select
+}
+
 const setupSidebar = (onOpen: () => void) => {
     const sidebar = element('sidebar')
     const toggle = element('toggle')
@@ -337,7 +438,8 @@ const startViewer = async () => {
     const { connect } = await import('./live.js')
     const { checkpoints, saveCheckpoint, clearCheckpoint, incorporated, reviewState } =
         await import('./review.js')
-    const picker = element('repositories') as HTMLSelectElement
+    const picker = element('repositories') as HTMLButtonElement
+    const selectRepository = setupPicker(picker)
     const refresh = element('refresh') as HTMLButtonElement
     const settings = element('settings') as HTMLDialogElement
     element('gear').addEventListener('click', () => settings.showModal())
@@ -367,7 +469,9 @@ const startViewer = async () => {
     const article = element('markdown')
     const modes = element('markdown-modes')
     const diff = element('diff')
-    const comparison = element('comparison') as HTMLSelectElement
+    const comparison = element('comparison') as HTMLButtonElement
+    const selectComparison = setupPicker(comparison)
+    selectComparison('working')
     const diffCounts = element('diff-counts')
     const splitButton = element('split')
     let comparing = false
@@ -521,7 +625,11 @@ const startViewer = async () => {
             status.append(time)
         }
         element('review-detail').textContent = status.title
-        const option = element('checkpoint-option') as HTMLOptionElement
+        const option = element('checkpoint-option') as HTMLButtonElement
+        if (!saved && document.activeElement === option) {
+            option.parentElement!.hidePopover()
+            comparison.focus({ preventScroll: true })
+        }
         option.hidden = !saved && !(comparing && comparison.value === 'checkpoint')
         option.disabled = !saved
         clear.hidden = !saved
@@ -784,7 +892,7 @@ const startViewer = async () => {
         fileRequest = new AbortController()
         const { signal } = fileRequest
         const saved = reviews.get(path)
-        if (comparison.value === 'checkpoint' && !saved) comparison.value = 'working'
+        if (comparison.value === 'checkpoint' && !saved) selectComparison('working')
         newer.hidden = true
         displayed = undefined
         target = undefined
@@ -828,7 +936,7 @@ const startViewer = async () => {
                 working.set(path, data.contentId)
                 if (prefer && (data.content !== saved.content || data.content === null)) {
                     comparing = true
-                    comparison.value = 'checkpoint'
+                    selectComparison('checkpoint')
                     showControls()
                 }
                 if (comparing && comparison.value !== 'checkpoint') {
@@ -908,7 +1016,7 @@ const startViewer = async () => {
                 reviews.delete(path)
                 working.delete(path)
                 if (path === selection) {
-                    comparison.value = 'working'
+                    selectComparison('working')
                     if (comparing || !target) loadFile(path)
                 }
             } else if (snapshot) {
@@ -1157,13 +1265,21 @@ const startViewer = async () => {
         // A refresh should keep the active root visible even if it just went offline.
         const current = list.find(({ id }) => id === picker.value)
         entries = list
-        picker.replaceChildren(
-            ...entries.map(
-                ({ name, id, path, available }) =>
-                    new Option(`${name}${available ? '' : ' (unavailable)'} — ${path}`, id)
-            )
+        element('repository-options').replaceChildren(
+            ...entries.map(({ name, id, path, available }) => {
+                const row = document.createElement('button')
+                row.setAttribute('role', 'option')
+                row.tabIndex = -1
+                row.value = id
+                const title = document.createElement('strong')
+                title.textContent = name
+                const detail = document.createElement('small')
+                detail.textContent = available ? path : `Unavailable · ${path}`
+                row.append(title, detail)
+                return row
+            })
         )
-        picker.value = current?.id ?? chooseRepository(entries, preferred)?.id ?? ''
+        selectRepository(current?.id ?? chooseRepository(entries, preferred)?.id ?? '')
     }
     const load = async (reloadList: boolean) => {
         const previous = repoId
@@ -1224,7 +1340,6 @@ const startViewer = async () => {
                 return
             }
             const { name, path, id, available } = selected
-            element('name').textContent = name
             element('sidebar-name').textContent = name
             element('sidebar-name').title = path
             element('context').hidden = false

@@ -306,6 +306,10 @@ verified both drawers, focus and dismissal, repository switching, long breadcrum
 overflow, review actions, manual refresh and diff controls. The Settings drawer keeps browser
 preferences and repository selection separate from the planned server settings work in 5.5.
 
+The repository and diff comparison menus use the same scrollable list with a checkmark for the
+current selection. Chromium checks covered narrow screens, long paths, unavailable roots, keyboard
+navigation, switching repositories and all four comparisons.
+
 ### 5.2 Source viewer and preferences
 
 - [x] **5.2.1** Show syntax-highlighted source with line numbers. Verify copying selected code and
