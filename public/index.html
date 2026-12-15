@@ -4,76 +4,151 @@
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="color-scheme" content="dark" />
+        <meta
+            http-equiv="Content-Security-Policy"
+            content="default-src 'self'; base-uri 'none'; object-src 'none'"
+        />
         <title>JanusLens</title>
         <link rel="icon" href="/januslens.svg" />
-        <style>
-            body {
-                margin: 0;
-                min-height: 100vh;
-                min-height: 100svh;
-                display: grid;
-                place-items: center;
-                background: radial-gradient(ellipse at 50% 40%, #192335 0, #101216 65%);
-                color: #f1f5ff;
-                font-family: system-ui, sans-serif;
-                text-align: center;
-            }
-            .mark {
-                display: flex;
-                align-items: center;
-                gap: 1rem;
-            }
-            .mark::before,
-            .mark::after {
-                content: "";
-                flex: 1;
-                height: 1px;
-                background: linear-gradient(to right, transparent, #626b80);
-            }
-            .mark::after {
-                transform: scaleX(-1);
-            }
-            h1 {
-                margin: 1rem 0 0;
-                font-size: clamp(2.5rem, 11vw, 4rem);
-                letter-spacing: -0.055em;
-            }
-            p {
-                margin: 0.4rem 0 2.5rem;
-                font-size: clamp(1rem, 4vw, 1.25rem);
-                color: #a9b9d6;
-            }
-            footer {
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                gap: 0.65rem;
-                font-size: 0.875rem;
-                color: #b7e5d3;
-            }
-            footer::before {
-                content: "";
-                width: 0.5rem;
-                height: 0.5rem;
-                border-radius: 50%;
-                background: #6bdeb3;
-                box-shadow: 0 0 0 4px #6bdeb315;
-            }
-            code {
-                border-left: 1px solid #445069;
-                padding-left: 0.65rem;
-                color: #a9b9d6;
-            }
-        </style>
+        <link rel="stylesheet" href="/viewer.css" />
+        <script type="module" src="/viewer.js"></script>
     </head>
     <body>
-        <main>
-            <div class="mark">
-                <img src="/januslens.svg" width="112" height="112" alt="" />
+        <header>
+            <div class="wrap bar">
+                <button
+                    id="toggle"
+                    class="icon"
+                    aria-label="Open sidebar"
+                    aria-controls="sidebar"
+                    aria-expanded="false"
+                >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <rect x="2.5" y="4" width="19" height="16" rx="2" />
+                        <path d="M9 4v16" />
+                    </svg>
+                </button>
+                <img src="/januslens.svg" width="36" height="36" alt="" />
+                <h1>JanusLens</h1>
+                <span class="version">v{{version}}</span>
+                <span id="updated"></span>
+                <button type="button" id="refresh">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M20 4v6h-6M4 20v-6h6M20 10a8 8 0 0 0-14-3M4 14a8 8 0 0 0 14 3" />
+                    </svg>
+                    Refresh
+                </button>
             </div>
-            <h1>JanusLens</h1>
-            <p>Observe. Compare. Review.</p>
-            <footer>Server running <code>v{{version}}</code></footer>
-        </main>
+        </header>
+        <div id="workspace">
+            <div id="backdrop"></div>
+            <aside id="sidebar" aria-label="Repository navigation">
+                <div class="modes">
+                    <button id="explorer-mode" aria-controls="explorer" aria-pressed="true">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path
+                                d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+                            />
+                        </svg>
+                        Explorer
+                    </button>
+                    <button id="changes-mode" aria-controls="changes" aria-pressed="false">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <circle cx="6" cy="5" r="3" />
+                            <circle cx="6" cy="19" r="3" />
+                            <circle cx="18" cy="9" r="3" />
+                            <path d="M6 8v8m12-4v1a6 6 0 0 1-6 6H9" />
+                        </svg>
+                        Changes <span id="total"></span>
+                    </button>
+                    <button class="icon" id="close" aria-label="Close sidebar">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M6 6l12 12M18 6 6 18" />
+                        </svg>
+                    </button>
+                </div>
+                <section id="explorer" aria-label="Explorer">
+                    <label class="filter"
+                        >Show ignored files<input type="checkbox" id="ignored" checked
+                    /></label>
+                    <ul id="tree" aria-label="Repository files"></ul>
+                </section>
+                <section id="changes" aria-label="Changed files" hidden>
+                    <ul id="files"></ul>
+                </section>
+                <div
+                    id="resize"
+                    role="separator"
+                    aria-label="Sidebar width"
+                    aria-orientation="vertical"
+                    tabindex="0"
+                ></div>
+            </aside>
+            <main>
+                <section id="repository" aria-label="Repository" hidden>
+                    <div>
+                        <label class="picker">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M5 19V5a2 2 0 0 1 2-2h12v18H7a2 2 0 0 1 0-4h12M9 7h6" />
+                            </svg>
+                            <span id="name" aria-hidden="true"></span>
+                            <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="m6 9 6 6 6-6" />
+                            </svg>
+                            <select id="repositories" aria-label="Select repository"></select>
+                        </label>
+                        <div id="path"></div>
+                    </div>
+                    <div id="revision" hidden>
+                        <span class="branch">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <circle cx="6" cy="18" r="3" />
+                                <circle cx="18" cy="6" r="3" />
+                                <path d="M6 3v12m0 0c0-5 12 0 12-6" />
+                            </svg>
+                            <bdi id="branch"></bdi>
+                        </span>
+                        <span class="commit">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M2 12h5m10 0h5" />
+                                <circle cx="12" cy="12" r="5" />
+                            </svg>
+                            HEAD <code id="head"></code>
+                        </span>
+                    </div>
+                </section>
+                <div class="overview" id="overview" hidden>
+                    <h2 id="heading" aria-live="polite">Changed files <span id="count"></span></h2>
+                    <div id="counts"></div>
+                </div>
+                <section id="selection" hidden aria-live="polite">
+                    <div id="file-icon"></div>
+                    <h2 id="file-name" tabindex="-1"></h2>
+                    <p id="file-path"></p>
+                    <button id="browse">Browse files</button>
+                </section>
+                <div id="message" role="status" aria-live="polite">
+                    <strong id="notice">Loading repositories…</strong>
+                    <p id="hint"></p>
+                </div>
+                <noscript>Enable JavaScript to view repository status.</noscript>
+            </main>
+        </div>
+        <template id="row">
+            <li>
+                <button class="change-row">
+                    <span class="file">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path
+                                d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 12h8m-8 4h5"
+                            />
+                        </svg>
+                        <span>
+                            <span class="filename"><span class="directory"></span><bdi></bdi></span>
+                        </span>
+                    </span>
+                </button>
+            </li>
+        </template>
     </body>
 </html>

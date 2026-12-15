@@ -68,6 +68,108 @@ describe('Express development server', () => {
         return (await response.json()) as { id: string; available: boolean }[]
     }
 
+    test('lists one directory at a time, including hidden and ignored names in directory-first order', async () => {
+        const root = emptyRepository(join(sandbox.path, 'project'))
+        const sub = join(root, 'src dir')
+        mkdirSync(sub)
+        mkdirSync(join(root, 'build'))
+        writeFileSync(join(root, '.gitignore'), 'AGENTS.md\nbuild/\n*.log\n!keep.log\n')
+        writeFileSync(join(root, 'AGENTS.md'), 'private contents')
+        writeFileSync(join(root, 'alpha'), 'text')
+        writeFileSync(join(root, 'build', 'output.txt'), 'private contents')
+        writeFileSync(join(sub, '.git'), 'gitdir: elsewhere\n')
+        writeFileSync(join(sub, 'keep.log'), 'text')
+        const unusual = process.platform === 'win32' ? '-snow 雪.log' : ':snow 雪\n.log'
+        writeFileSync(join(sub, unusual), 'text')
+        const url = await serveRepositories([root])
+        const [entry] = await repositories(url)
+        const tree = `${url}/${entry.id}/tree`
+        const response = await fetch(tree)
+        expect(response.status).toBe(200)
+        expect(response.headers.get('cache-control')).toBe('no-store')
+        const child = (name: string, directory = false, ignored = false) => ({
+            name,
+            directory,
+            ignored,
+            link: false
+        })
+        expect(await response.json()).toEqual({
+            entries: [
+                child('build', true, true),
+                child('src dir', true),
+                child('.gitignore'),
+                child('AGENTS.md', false, true),
+                child('alpha')
+            ],
+            ignoreAvailable: true
+        })
+        expect(await (await fetch(`${tree}?path=build`)).json()).toMatchObject({
+            entries: [child('output.txt', false, true)]
+        })
+        expect(await (await fetch(`${tree}?path=src%20dir`)).json()).toEqual({
+            entries: [child(unusual, false, true), child('keep.log')],
+            ignoreAvailable: true
+        })
+        writeFileSync(join(root, 'build', 'new.txt'), 'new')
+        expect(await (await fetch(`${tree}?path=build`)).json()).toMatchObject({
+            entries: [child('new.txt', false, true), child('output.txt', false, true)]
+        })
+        expect(readFileSync(join(root, 'AGENTS.md'), 'utf8')).toBe('private contents')
+        writeFileSync(file, JSON.stringify({ tracked: [] }))
+        expect((await fetch(tree)).status).toBe(404)
+    })
+
+    test('rejects traversal, Git metadata, links and non-directory requests', async () => {
+        const root = emptyRepository(join(sandbox.path, 'project'))
+        const outside = join(sandbox.path, 'private')
+        mkdirSync(join(outside, 'nested'), { recursive: true })
+        mkdirSync(join(root, 'folder'))
+        writeFileSync(join(root, 'file.txt'), 'private')
+        symlinkSync(outside, join(root, 'link'), 'junction')
+        const url = await serveRepositories([root])
+        const [entry] = await repositories(url)
+        const tree = `${url}/${entry.id}/tree`
+        const list = await (await fetch(tree)).json()
+        expect(list).toMatchObject({
+            entries: expect.arrayContaining([
+                { name: 'link', directory: false, link: true, ignored: false }
+            ])
+        })
+        for (const path of [
+            '.git',
+            '.GiT/objects',
+            'folder/../.git',
+            '../private',
+            outside,
+            'C:\\private',
+            'folder//test',
+            './folder',
+            'link',
+            'link/nested',
+            'file.txt',
+            'nul\0byte'
+        ]) {
+            const response = await fetch(`${tree}?path=${encodeURIComponent(path)}`)
+            expect(response.status).toBe(400)
+            expect(await response.json()).toEqual({ error: 'Invalid repository directory.' })
+        }
+        expect((await fetch(`${tree}?path=folder&path=folder`)).status).toBe(400)
+        expect((await fetch(`${tree}?path=missing`)).status).toBe(404)
+        expect((await fetch(`${url}/${encodeURIComponent(root)}/tree`)).status).toBe(404)
+    })
+
+    test('keeps filesystem entries available when Git cannot decorate them', async () => {
+        const root = emptyRepository(join(sandbox.path, 'project'))
+        writeFileSync(join(root, '.hidden'), 'private')
+        const url = await serveRepositories([root])
+        const [entry] = await repositories(url)
+        jest.replaceProperty(process, 'env', { ...process.env, PATH: sandbox.path })
+        expect(await (await fetch(`${url}/${entry.id}/tree`)).json()).toEqual({
+            entries: [{ name: '.hidden', directory: false, ignored: false, link: false }],
+            ignoreAvailable: false
+        })
+    })
+
     test('resolves only currently configured IDs, including roots with the same name', async () => {
         const first = emptyRepository(join(sandbox.path, 'one', 'Project'))
         const second = emptyRepository(join(sandbox.path, 'two', 'Project'))
@@ -215,7 +317,7 @@ describe('Express development server', () => {
         })
     })
 
-    test('resolves only when ready and serves the dark status page and local logo', async () => {
+    test('resolves only when ready and serves the dark viewer and its local assets', async () => {
         const port = await reservePort()
         await listener?.[Symbol.asyncDispose]()
         const originalTitle = process.title
@@ -229,12 +331,27 @@ describe('Express development server', () => {
         expect(response.headers.get('content-type')).toContain('text/html')
         const page = await response.text()
         expect(page).toContain('<h1>JanusLens</h1>')
-        expect(page).toContain('Observe. Compare. Review.')
         expect(page).toContain(`v${metadata.version}`)
-        expect(page).toContain('Server running')
+        expect(page).toContain('aria-label="Select repository"')
+        expect(page).toContain('id="refresh"')
+        expect(page).toContain('Changed files')
         expect(page).toContain('name="color-scheme" content="dark"')
         expect(page).toContain('src="/januslens.svg"')
-        expect(page).not.toMatch(/https?:\/\/|<script/i)
+        expect(page).not.toMatch(/https?:\/\//i)
+        expect(page).toContain('src="/viewer.js"')
+        expect(page).toContain('href="/viewer.css"')
+        const script = await fetch(`${base}/viewer.js`)
+        expect(script.status).toBe(200)
+        expect(script.headers.get('content-type')).toContain('javascript')
+        const source = await script.text()
+        expect(source).toContain('/api/repositories')
+        expect(source).not.toMatch(/import type|\.innerHTML/)
+        const style = await fetch(`${base}/viewer.css`)
+        expect(style.headers.get('content-type')).toContain('text/css')
+        expect(await style.text()).toBe(
+            readFileSync(new URL('../public/viewer.css', import.meta.url), 'utf8')
+        )
+        expect((await fetch(`${base}/viewer.ts`)).status).toBe(404)
 
         const logo = await fetch(`${base}/januslens.svg`)
         expect(logo.status).toBe(200)

@@ -156,10 +156,12 @@ all 11 changed files, including 8 unstaged modifications and 3 untracked files.
 
 ### 3.3 File tree and content
 
-- [ ] **3.3.1** Browse eligible paths and retrieve complete files. Distinguish empty, missing and
-      binary content.
-- [ ] **3.3.2** Verify ignore rules and metadata exclusions across listings and reads. Reject
+- [x] **3.3.1.1** Browse one directory at a time, including hidden and Git-ignored entries. Decorate
+      the hierarchy with Git status and retain deleted paths.
+- [ ] **3.3.1.2** Retrieve complete files. Distinguish empty, missing and binary content.
+- [x] **3.3.2.1** Verify ignored entries stay accessible in listings. Exclude Git metadata,
       traversal and indirect escapes through links.
+- [ ] **3.3.2.2** Apply and verify the same containment and metadata rules for file reads.
 
 ### 3.4 History and comparisons
 
@@ -179,19 +181,20 @@ all 11 changed files, including 8 unstaged modifications and 3 untracked files.
       persisted settings outside a repository. Verify the default bind parameters, local status page
       and logo, invalid configuration, occupied port failure without fallback and programmatic
       shutdown.
-- [ ] **4.1.2** Serve compiled browser assets independently of the working directory.
+- [x] **4.1.2** Serve compiled browser assets independently of the working directory.
 
 **Verification of 4.1.1 passed on Linux.** Tests intercepted the default `0.0.0.0:9448` bind and
 used real loopback listeners for HTTP requests, port conflicts and shutdown. The compiled server ran
-outside the checkout. Chromium displayed the status page at mobile and desktop widths. The compiled
-review interface remains pending. See [4.6](#46-background-server-control) for lifecycle commands.
+outside the checkout. For 4.1.2 Chromium loaded the compiled viewer, CSS and logo with the server
+started outside the checkout. See [4.6](#46-background-server-control) for lifecycle commands.
 
 ### 4.2 HTTP access and request validation
 
 - [ ] **4.2.1** Expose repository inspection, Git queries and file reads over HTTP. Reject invalid
-      input, unconfigured roots, traversal, ignored secrets and arbitrary Git metadata access.
-      `GET /api/repositories` and `GET /api/repositories/:id/status` are implemented. File reads and
-      their access checks remain pending.
+      input, unconfigured roots, traversal and arbitrary Git metadata access. Repository listing,
+      status and [directory listings](DEVELOPMENT.md#directory-listings-implemented) are
+      implemented. Ignored files are intentionally visible. File reads and their access checks
+      remain pending.
 - [ ] **4.2.2** Test the agreed host and origin policy against legitimate LAN requests,
       inappropriate cross-origin requests and DNS rebinding for HTTP and WebSocket handshakes.
 
@@ -271,10 +274,25 @@ Use the application listener for Express log retrieval and WebSocket monitoring.
 
 ### 5.1 Layout and repository navigation
 
-- [ ] **5.1.1** Verify the dark-only interface on narrow and wide screens. Check contrast,
+- [x] **5.1.1** Verify the dark-only interface on narrow and wide screens. Check contrast,
       typography and touch targets.
-- [ ] **5.1.2** Switch repositories and inspect the status overview, changed files, file tree and
-      history. Reject late responses from a previously selected repository.
+- [x] **5.1.2.1** Switch repositories and inspect the status overview and changed files. Reject late
+      responses from a previously selected repository.
+- [x] **5.1.2.2** Navigate Explorer and Changes, select files and restore browser preferences.
+      Verify the resizable desktop sidebar and dismissible mobile drawer.
+- [ ] **5.1.2.3** Browse commit history.
+
+The [status viewer](DEVELOPMENT.md#repository-status-viewer-implemented) supports repository
+switching, saved selection, manual refresh, summary counts and changed files. Chromium checks on
+Linux covered widths from 320 to 1366 CSS pixels, long paths and mixed changes. Simulated responses
+covered late requests, unavailable roots, empty and clean states and API errors.
+
+**Manual mobile verification of the initial status viewer passed.** The maintainer confirmed
+repository selection and refresh after tracking additional repositories.
+
+Linux Chromium checks of the [sidebar](DEVELOPMENT.md#sidebar-navigation-implemented) covered
+desktop resizing and collapse, mobile dismissal, file selection in both modes, preserved scroll
+position and restored preferences. The main pane displays the selected name and relative path.
 
 ### 5.2 Source viewer and preferences
 

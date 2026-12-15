@@ -1,0 +1,567 @@
+/// <reference lib="dom" />
+import type { parseStatus } from './git-status.ts'
+import type { DirectoryEntry } from './directory.ts'
+import type { describeRepository } from './repository.ts'
+
+type Repository = ReturnType<typeof describeRepository> & { id: string }
+type Status = ReturnType<typeof parseStatus> & Repository
+type FileChange = Status['files'][number]
+const states = ['staged', 'unstaged', 'untracked', 'conflicted'] as const
+
+/**
+ * Prefer a known available root, keeping unavailable entries accessible when all are missing.
+ *
+ * @param entries - Current configured repositories in display order.
+ * @param preferred - Active or locally remembered repository ID.
+ * @returns The initial selection, or undefined for an empty list.
+ */
+export function chooseRepository(entries: Repository[], preferred: string | null) {
+    const saved = entries.find((entry) => entry.id === preferred)
+    if (saved?.available) return saved
+    return entries.find((entry) => entry.available) ?? saved ?? entries[0]
+}
+
+/**
+ * Count a mixed file once in each applicable state. The overall total is the file count.
+ *
+ * @param files - Git status entries for one working tree.
+ * @returns Counts for the four status labels.
+ */
+export function countChanges(files: FileChange[]) {
+    const counts = { staged: 0, unstaged: 0, untracked: 0, conflicted: 0 }
+    for (const file of files) {
+        for (const state of states) {
+            if (file[state]) counts[state] += 1
+        }
+    }
+    return counts
+}
+
+/**
+ * Pair each state with its own change so a second edit never masks an earlier staged one.
+ *
+ * @param file - One entry from the status response.
+ * @returns Labels in index, working tree and special-state order.
+ */
+export function fileChanges(file: FileChange) {
+    return states
+        .filter((state) => file[state])
+        .map((state) => {
+            const value = file[state]
+            if (typeof value === 'string') return { state, change: value }
+            return { state, change: file.untracked ? 'new file' : 'unmerged' }
+        })
+}
+
+const element = (id: string) => document.getElementById(id)!
+const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1)
+const label = (className: string, text: string) => {
+    const span = document.createElement('span')
+    span.className = className
+    span.textContent = text
+    return span
+}
+
+const renderFile = (file: FileChange) => {
+    const template = element('row') as HTMLTemplateElement
+    const row = template.content.firstElementChild!.cloneNode(true) as HTMLElement
+    const button = row.querySelector('button')!
+    button.dataset.file = file.path
+    const filename = row.querySelector('.filename')!
+    const split = file.path.lastIndexOf('/') + 1
+    filename.querySelector('.directory')!.textContent = file.path.slice(0, split)
+    filename.querySelector('bdi')!.textContent = file.path.slice(split)
+    if (file.originalPath) filename.after(label('original', `from ${file.originalPath}`))
+
+    for (const { state, change } of fileChanges(file)) {
+        const pair = document.createElement('span')
+        pair.className = 'pair'
+        const action = label('change', capitalize(change.replace('-', ' ')))
+        action.dataset.change = change
+        pair.append(action, label(`state ${state}`, capitalize(state)))
+        button.append(pair)
+    }
+    return row
+}
+
+const getJSON = async (url: string, signal: AbortSignal) => {
+    const response = await fetch(url, { signal })
+    const data = await response.json().catch(() => null)
+    if (!data) throw new Error(`Invalid server response (HTTP ${response.status}).`)
+    if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`)
+    return data
+}
+
+/**
+ * Decorate direct children using the existing status response. Only deletions can
+ * introduce paths missing on disk, including their former parent directories.
+ *
+ * @param folder - Repository-relative directory, or the empty root.
+ * @param entries - One level of filesystem entries.
+ * @param files - Current repository changes.
+ * @returns Directories first, with independent change labels for each file.
+ */
+export function treeEntries(folder: string, entries: DirectoryEntry[], files: FileChange[]) {
+    const prefix = folder ? `${folder}/` : ''
+    const children = new Map(
+        entries.map((entry) => [
+            entry.name,
+            {
+                ...entry,
+                path: prefix + entry.name,
+                missing: false,
+                changed: false,
+                changes: [] as FileChange[]
+            }
+        ])
+    )
+    for (const file of files) {
+        if (file.originalPath?.startsWith(prefix)) {
+            const old = children.get(file.originalPath.slice(prefix.length).split('/')[0])
+            if (old?.directory) old.changed = true
+        }
+        if (file.path.startsWith(prefix)) {
+            const [name, rest] = file.path.slice(prefix.length).split('/', 2)
+            const directory = rest !== undefined
+            if (
+                !children.has(name) &&
+                name &&
+                name.toLowerCase() !== '.git' &&
+                (file.staged === 'deleted' || file.unstaged === 'deleted')
+            ) {
+                children.set(name, {
+                    name,
+                    path: prefix + name,
+                    directory,
+                    ignored: false,
+                    link: false,
+                    missing: true,
+                    changed: true,
+                    changes: []
+                })
+            }
+            const child = children.get(name)
+            if (child) {
+                child.changed = true
+                if (!directory) child.changes.push(file)
+            }
+        }
+    }
+    return [...children.values()].sort(
+        (a, b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name, 'en')
+    )
+}
+
+const readPreference = (key: string) => {
+    try {
+        return localStorage.getItem(`januslens.${key}`)
+    } catch {
+        return null
+    }
+}
+
+const savePreference = (key: string, value: string) => {
+    try {
+        localStorage.setItem(`januslens.${key}`, value)
+    } catch {
+        // Navigation still works when browser storage is unavailable.
+    }
+}
+
+const expandedFolders = (id: string) => {
+    try {
+        const paths = JSON.parse(readPreference(`expanded.${id}`) ?? '[]')
+        if (Array.isArray(paths)) return new Set(paths.filter((path) => typeof path === 'string'))
+    } catch {
+        // A malformed preference can be replaced on the next folder toggle.
+    }
+    return new Set<string>()
+}
+
+const fileIcon = (path: string) => {
+    const type =
+        /\.(tsx?|jsx?|css|html|svg|json|md|py|sh|ya?ml)$/i.exec(path)?.[1].toLowerCase() ?? 'file'
+    const glyphs: Record<string, string> = {
+        file: '',
+        json: '{}',
+        html: '<>',
+        yaml: 'YML',
+        sh: '$_'
+    }
+    const icon = label('file-type', glyphs[type] ?? type.toUpperCase())
+    icon.dataset.type = type
+    icon.setAttribute('aria-hidden', 'true')
+    return icon
+}
+
+const codes: Record<string, string> = {
+    modified: 'M',
+    added: 'A',
+    deleted: 'D',
+    renamed: 'R',
+    'new file': 'U',
+    unmerged: '!',
+    copied: 'A',
+    'type-changed': 'M'
+}
+
+const treeButton = (entry: ReturnType<typeof treeEntries>[number]) => {
+    const button = document.createElement('button')
+    button.className = 'entry'
+    const name = label('entry-name', entry.name)
+    const details = [entry.path]
+    if (entry.directory) {
+        button.append(label('arrow', ''), label('folder', ''), name)
+        if (entry.changed) {
+            button.append(label('indicator', ''))
+            details.push('Contains changes')
+        }
+    } else {
+        button.dataset.file = entry.path
+        button.append(entry.link ? label('link', '↗') : fileIcon(entry.name), name)
+        const changes = entry.changes.flatMap(fileChanges)
+        if (changes.length) {
+            const markers = label('markers', '')
+            for (const { state, change } of changes) {
+                const code = codes[change]
+                name.dataset.code = code
+                const badge = label('badge', code)
+                badge.dataset.code = code
+                const description = `${capitalize(state)} ${change}`
+                badge.setAttribute('aria-label', description)
+                if (state === 'staged' || changes.length > 1)
+                    markers.append(label('stage', capitalize(state)))
+                markers.append(badge)
+                details.push(description)
+            }
+            button.append(markers)
+        }
+    }
+    if (entry.ignored && !entry.changed) {
+        button.classList.add('ignored')
+        button.append(label('badge', 'I'))
+        details.push('Ignored')
+    }
+    button.title = details.join(' · ')
+    return button
+}
+
+const setupSidebar = (onOpen: () => void) => {
+    const sidebar = element('sidebar')
+    const toggle = element('toggle')
+    const handle = element('resize')
+    const narrow = matchMedia('(max-width: 47.99rem)')
+    let desktopOpen = readPreference('sidebar') !== 'closed'
+    let width = Number(readPreference('width')) || 360
+
+    const resize = (pixels: number) => {
+        width = Math.round(Math.max(288, Math.min(pixels, window.innerWidth * 0.6)))
+        sidebar.style.setProperty('--width', `${width}px`)
+        handle.setAttribute('aria-valuenow', String(width))
+        handle.setAttribute('aria-valuemin', '288')
+        handle.setAttribute('aria-valuemax', String(Math.floor(window.innerWidth * 0.6)))
+    }
+    const show = (open: boolean) => {
+        const modal = open && narrow.matches
+        document.body.classList.toggle('open', open)
+        sidebar.inert = !open
+        document.querySelector('header')!.inert = modal
+        document.querySelector('main')!.inert = modal
+        toggle.setAttribute('aria-expanded', String(open))
+        toggle.setAttribute('aria-label', open ? 'Collapse sidebar' : 'Open sidebar')
+        if (open) onOpen()
+        if (modal) element('close').focus({ preventScroll: true })
+    }
+    const toggleSidebar = () => {
+        const open = sidebar.inert
+        if (!narrow.matches) {
+            desktopOpen = open
+            savePreference('sidebar', open ? 'open' : 'closed')
+        }
+        show(open)
+        if (!open) toggle.focus({ preventScroll: true })
+    }
+    for (const id of ['toggle', 'close', 'backdrop', 'browse']) {
+        element(id).addEventListener('click', toggleSidebar)
+    }
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && narrow.matches && !sidebar.inert) toggleSidebar()
+    })
+    handle.addEventListener('pointerdown', (event) => handle.setPointerCapture(event.pointerId))
+    handle.addEventListener('pointermove', (event) => {
+        if (handle.hasPointerCapture(event.pointerId)) resize(event.clientX)
+    })
+    handle.addEventListener('lostpointercapture', () => savePreference('width', String(width)))
+    handle.addEventListener('keydown', (event) => {
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            event.preventDefault()
+            resize(width + (event.key === 'ArrowRight' ? 20 : -20))
+            savePreference('width', String(width))
+        }
+    })
+    const layout = () => {
+        if (!narrow.matches) resize(width)
+        show(!narrow.matches && desktopOpen)
+    }
+    narrow.addEventListener('change', layout)
+    layout()
+    return () => {
+        if (narrow.matches) {
+            show(false)
+            element('file-name').focus({ preventScroll: true })
+        }
+    }
+}
+
+const startViewer = () => {
+    const picker = element('repositories') as HTMLSelectElement
+    const refresh = element('refresh') as HTMLButtonElement
+    let entries: Repository[] = []
+    let preferred = readPreference('repository')
+    let active: AbortController | undefined
+    const sidebar = element('sidebar')
+    const tree = element('tree')
+    const ignored = element('ignored') as HTMLInputElement
+    ignored.checked = readPreference('ignored') !== 'false'
+    let repoId = ''
+    let statusFiles: FileChange[] = []
+    let expanded = new Set<string>()
+    let selection = ''
+
+    const select = (path: string) => {
+        selection = path
+        element('file-name').textContent = path
+            ? path.slice(path.lastIndexOf('/') + 1)
+            : 'Select a file'
+        element('file-path').textContent = path || 'Choose a file in Explorer or Changes.'
+        const icon = element('file-icon')
+        icon.replaceChildren()
+        if (path) icon.append(fileIcon(path))
+        for (const button of sidebar.querySelectorAll<HTMLElement>('[data-file]')) {
+            button.setAttribute('aria-current', String(button.dataset.file === path))
+        }
+    }
+
+    const folderToggle = (
+        button: HTMLButtonElement,
+        entry: ReturnType<typeof treeEntries>[number]
+    ) => {
+        const reveal = (open: boolean) => {
+            button.setAttribute('aria-expanded', String(open))
+            if (open) {
+                const nested = document.createElement('ul')
+                button.after(nested)
+                populate(nested, entry.path, entry.missing)
+            } else button.nextElementSibling?.remove()
+        }
+        button.addEventListener('click', () => {
+            const open = button.getAttribute('aria-expanded') !== 'true'
+            if (open) expanded.add(entry.path)
+            else expanded.delete(entry.path)
+            savePreference(`expanded.${repoId}`, JSON.stringify([...expanded]))
+            reveal(open)
+        })
+        reveal(expanded.has(entry.path) && !button.parentElement!.hidden)
+    }
+    /**
+     * Load one open folder. Detached loading markers identify collapsed or replaced branches.
+     *
+     * @param list - Visible list for this directory.
+     * @param folder - Relative directory path.
+     * @param missing - Whether only deleted paths remain at this level.
+     */
+    async function populate(list: HTMLElement, folder: string, missing = false) {
+        const { signal } = active!
+        const loading = label('note', 'Loading…')
+        list.replaceChildren(loading)
+        try {
+            const data: { entries: DirectoryEntry[]; ignoreAvailable: boolean } = missing
+                ? { entries: [], ignoreAvailable: true }
+                : await getJSON(
+                      `/api/repositories/${encodeURIComponent(repoId)}/tree?path=${encodeURIComponent(folder)}`,
+                      signal
+                  )
+            if (signal.aborted || !loading.isConnected) return
+            const children = treeEntries(folder, data.entries, statusFiles)
+            list.replaceChildren()
+            if (!data.ignoreAvailable) list.append(label('note', 'Git ignore status unavailable.'))
+            for (const entry of children) {
+                const item = document.createElement('li')
+                const button = treeButton(entry)
+                item.hidden = !ignored.checked && entry.ignored && !entry.changed
+                item.append(button)
+                list.append(item)
+                if (entry.directory) folderToggle(button, entry)
+                else button.setAttribute('aria-current', String(entry.path === selection))
+            }
+            if (!list.childElementCount) list.append(label('note', 'Empty directory'))
+        } catch {
+            if (!signal.aborted && loading.isConnected)
+                list.replaceChildren(label('note', 'Cannot list this directory. Try refreshing.'))
+        }
+    }
+    const ensureTree = () => {
+        if (
+            repoId &&
+            !refresh.disabled &&
+            !sidebar.inert &&
+            !element('explorer').hidden &&
+            !tree.hasChildNodes()
+        ) {
+            populate(tree, '')
+        }
+    }
+    const closeDrawer = setupSidebar(ensureTree)
+    sidebar.addEventListener('click', (event) => {
+        const path = (event.target as HTMLElement).closest<HTMLElement>('[data-file]')?.dataset.file
+        if (path) {
+            select(path)
+            savePreference(`selected.${repoId}`, path)
+            closeDrawer()
+        }
+    })
+    const switchMode = (mode: string) => {
+        for (const panel of ['explorer', 'changes']) {
+            element(panel).hidden = panel !== mode
+            element(`${panel}-mode`).setAttribute('aria-pressed', String(panel === mode))
+        }
+        ensureTree()
+    }
+    for (const mode of ['explorer', 'changes']) {
+        element(`${mode}-mode`).addEventListener('click', () => {
+            savePreference('mode', mode)
+            switchMode(mode)
+        })
+    }
+    switchMode(readPreference('mode') === 'changes' ? 'changes' : 'explorer')
+    ignored.addEventListener('change', () => {
+        savePreference('ignored', String(ignored.checked))
+        for (const row of tree.querySelectorAll<HTMLElement>('.ignored')) {
+            row.parentElement!.hidden = !ignored.checked
+        }
+    })
+
+    const message = (text: string, hint = '') => {
+        element('notice').textContent = text
+        element('hint').textContent = hint
+        element('message').hidden = !text
+    }
+
+    const showStatus = (status: Status) => {
+        const { head, branch, files } = status
+        statusFiles = files
+        element('branch').textContent = branch ?? 'Detached HEAD'
+        element('head').textContent = head ? head.slice(0, 9) : 'No commits yet'
+        element('head').title = head ?? ''
+        element('revision').hidden = false
+        element('total').textContent = String(files.length)
+        element('count').textContent = String(files.length)
+        const counts = countChanges(files)
+        element('counts').replaceChildren(
+            ...states
+                .filter((state) => counts[state])
+                .map((state) => label(`state ${state}`, `${counts[state]} ${capitalize(state)}`))
+        )
+        const rows = document.createDocumentFragment()
+        for (const file of files) rows.append(renderFile(file))
+        if (!files.length) {
+            rows.append(label('note', 'Working tree clean'))
+            element('counts').append(label('state staged', 'Working tree clean'))
+        }
+        element('files').replaceChildren(rows)
+        element('overview').hidden = false
+        element('updated').textContent = `Updated ${new Date().toLocaleTimeString()}`
+        message('')
+    }
+
+    const load = async (reloadList: boolean) => {
+        active?.abort()
+        active = new AbortController()
+        const { signal } = active
+        refresh.disabled = true
+        repoId = ''
+        statusFiles = []
+        tree.replaceChildren()
+        element('files').replaceChildren()
+        element('total').textContent = ''
+        element('selection').hidden = true
+        element('overview').hidden = true
+        element('revision').hidden = true
+        element('updated').textContent = ''
+        message(reloadList ? 'Loading repositories…' : 'Reading Git status…')
+        try {
+            if (reloadList) {
+                const list: Repository[] = await getJSON('/api/repositories', signal)
+                if (signal.aborted) return
+                if (!Array.isArray(list)) throw new Error('Unexpected repository list.')
+                // A refresh should keep the active root visible even if it just went offline.
+                const current = list.find(({ id }) => id === picker.value)
+                entries = list
+                picker.replaceChildren(
+                    ...entries.map(
+                        ({ name, id, path, available }) =>
+                            new Option(`${name}${available ? '' : ' (unavailable)'} — ${path}`, id)
+                    )
+                )
+                picker.value = current?.id ?? chooseRepository(entries, preferred)?.id ?? ''
+            }
+            const selected = entries.find(({ id }) => id === picker.value)
+            element('repository').hidden = !selected
+            if (!selected) {
+                message(
+                    'No tracked repositories',
+                    'Run januslens track in a Git working tree, then refresh.'
+                )
+                return
+            }
+            const { name, path, id, available } = selected
+            element('name').textContent = name
+            element('path').textContent = path
+            preferred = id
+            savePreference('repository', id)
+            if (!available) {
+                message(
+                    'Repository unavailable',
+                    'Check the saved path and permissions, then refresh.'
+                )
+                return
+            }
+            repoId = id
+            expanded = expandedFolders(id)
+            message('Reading Git status…')
+            const status: Status = await getJSON(
+                `/api/repositories/${encodeURIComponent(id)}/status`,
+                signal
+            )
+            if (signal.aborted) return
+            if (status.id !== id || !Array.isArray(status.files)) {
+                throw new Error('Unexpected repository status.')
+            }
+            showStatus(status)
+        } catch (error) {
+            if (signal.aborted) return
+            const detail = error instanceof Error ? error.message : 'Check the server connection.'
+            message('Could not load repository data', `${detail} Try refreshing.`)
+        } finally {
+            if (!signal.aborted) {
+                refresh.disabled = false
+                if (repoId) {
+                    element('selection').hidden = false
+                    select(readPreference(`selected.${repoId}`) ?? '')
+                    ensureTree()
+                }
+                if (!element('message').hidden) {
+                    const notice = element('notice').textContent
+                    if (!repoId) tree.append(label('note', notice))
+                    element('files').append(label('note', notice))
+                }
+            }
+        }
+    }
+
+    picker.addEventListener('change', () => load(false))
+    refresh.addEventListener('click', () => load(true))
+    load(true)
+}
+
+if (typeof document !== 'undefined') startViewer()

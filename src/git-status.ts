@@ -56,6 +56,59 @@ export function parseStatus(output: string) {
     return { branch: detached ? null : branch, head: unborn ? null : head, detached, unborn, files }
 }
 
+const gitArgs = (root: string) => [
+    '--no-optional-locks',
+    '-C',
+    root,
+    '--git-dir=.git',
+    '--work-tree=.',
+    '-c',
+    'core.fsmonitor=false',
+    '-c',
+    `core.hooksPath=${devNull}`
+]
+
+const gitOptions = () => ({
+    env: {
+        ...gitEnvironment(),
+        // A config-only override would hide filters that the status command still uses.
+        GIT_CONFIG: undefined,
+        GIT_TERMINAL_PROMPT: '0',
+        GIT_ALLOW_PROTOCOL: '',
+        GIT_NO_LAZY_FETCH: '1'
+    },
+    windowsHide: true,
+    timeout: 15000,
+    maxBuffer: 16 * 1024 * 1024
+})
+
+/**
+ * Check only the listed paths, including dotfiles and names containing newlines.
+ *
+ * @param root - Configured working tree.
+ * @param paths - Direct children of one directory, relative to the root.
+ * @returns Paths matched by Git's ignore rules.
+ */
+export async function ignoredPaths(root: string, paths: string[]): Promise<Set<string>> {
+    if (!paths.length) return new Set()
+    const check = execute('git', [...gitArgs(root), 'check-ignore', '--stdin', '-z'], gitOptions())
+    // Git can close stdin early on error. Let the command report the failure.
+    // Prefix literal names so a leading colon cannot introduce Git pathspec syntax.
+    check.child.stdin?.on('error', () => {}).end(`./${paths.join('\0./')}\0`)
+    try {
+        const { stdout } = await check
+        return new Set(
+            stdout
+                .split('\0')
+                .filter(Boolean)
+                .map((path) => path.slice(2))
+        )
+    } catch (error) {
+        if ((error as { code?: number }).code === 1) return new Set()
+        throw error
+    }
+}
+
 /**
  * Inspect only the selected working tree, without walking up to a parent repository.
  *
@@ -63,20 +116,8 @@ export function parseStatus(output: string) {
  * @returns Fresh Git status for this request.
  */
 export async function repositoryStatus(root: string) {
-    const args = ['--no-optional-locks', '-C', root, '--git-dir=.git', '--work-tree=.']
-    const options = {
-        env: {
-            ...gitEnvironment(),
-            // A config-only override would hide filters that the status command still uses.
-            GIT_CONFIG: undefined,
-            GIT_TERMINAL_PROMPT: '0',
-            GIT_ALLOW_PROTOCOL: '',
-            GIT_NO_LAZY_FETCH: '1'
-        },
-        windowsHide: true,
-        timeout: 15000,
-        maxBuffer: 16 * 1024 * 1024
-    }
+    const args = gitArgs(root)
+    const options = gitOptions()
     // Status can run a clean filter when comparing a working file with the index.
     const { stdout: keys } = await execute(
         'git',
@@ -93,10 +134,6 @@ export async function repositoryStatus(root: string) {
         'git',
         [
             ...args,
-            '-c',
-            'core.fsmonitor=false',
-            '-c',
-            `core.hooksPath=${devNull}`,
             'status',
             '--porcelain=v2',
             '--branch',

@@ -2,10 +2,12 @@ import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
 import type { Server } from 'node:http'
+import { stripTypeScriptTypes } from 'node:module'
 import type { AddressInfo } from 'node:net'
 import express from 'express'
 import metadata from '../package.json' with { type: 'json' }
 import { configPath, initializeConfig, readConfig } from './config.ts'
+import { listDirectory } from './directory.ts'
 import { repositoryStatus } from './git-status.ts'
 import { describeRepository } from './repository.ts'
 import { endpoint, queryStatus, type Status } from './status.ts'
@@ -13,7 +15,7 @@ import { endpoint, queryStatus, type Status } from './status.ts'
 const repositoryId = (path: string) => createHash('sha256').update(path).digest('base64url')
 
 /**
- * Start the status page on the configured listener without changing the working directory.
+ * Serve the repository viewer on the configured listener without changing the working directory.
  *
  * @param file - Per-user configuration path, initialized on first use.
  * @returns The listening HTTP server. The caller can close it with `server.close()`.
@@ -27,10 +29,21 @@ export async function startServer(file = configPath()): Promise<Server> {
         metadata.version
     )
     const logo = readFileSync(new URL('../docs/januslens.svg', import.meta.url))
+    const css = readFileSync(new URL('../public/viewer.css', import.meta.url))
+    // Source launches also work before the first build. Packages serve tsc's output.
+    const source = import.meta.filename.endsWith('.ts')
+    const script = readFileSync(
+        new URL(source ? './viewer.ts' : './viewer.js', import.meta.url),
+        'utf8'
+    )
     const app = express()
     app.disable('x-powered-by')
     app.get('/', (_request, response) => response.type('html').send(page))
     app.get('/januslens.svg', (_request, response) => response.type('image/svg+xml').send(logo))
+    app.get('/viewer.css', (_request, response) => response.type('css').send(css))
+    app.get('/viewer.js', (_request, response) => {
+        response.type('js').send(source ? stripTypeScriptTypes(script) : script)
+    })
     app.get('/api/status', (_request, response) => {
         response.json({
             name: 'januslens',
@@ -39,7 +52,12 @@ export async function startServer(file = configPath()): Promise<Server> {
             uptime: Math.floor(process.uptime())
         } satisfies Status)
     })
-    app.get(['/api/repositories', '/api/repositories/:id/status'], async (request, response) => {
+    const routes = [
+        '/api/repositories',
+        '/api/repositories/:id/status',
+        '/api/repositories/:treeId/tree'
+    ]
+    app.get(routes, async (request, response) => {
         response.set('Cache-Control', 'no-store')
         let settings
         try {
@@ -51,7 +69,7 @@ export async function startServer(file = configPath()): Promise<Server> {
         }
 
         const { tracked } = settings.config
-        const { id } = request.params
+        const id = request.params.treeId ?? request.params.id
         if (!id) {
             return response.json(
                 tracked.map((path) => ({ id: repositoryId(path), ...describeRepository(path) }))
@@ -62,6 +80,16 @@ export async function startServer(file = configPath()): Promise<Server> {
         const repository = describeRepository(root)
         if (!repository.available) {
             return response.status(409).json({ error: 'Tracked repository is unavailable.' })
+        }
+        if (request.params.treeId) {
+            try {
+                return response.json(await listDirectory(root, request.query.path))
+            } catch (error) {
+                if (error instanceof RangeError) {
+                    return response.status(400).json({ error: 'Invalid repository directory.' })
+                }
+                return response.status(404).json({ error: 'Directory is missing or inaccessible.' })
+            }
         }
         try {
             const status = await repositoryStatus(root)

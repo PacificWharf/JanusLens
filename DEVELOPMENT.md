@@ -62,10 +62,10 @@ Docker, a database server or an authentication framework.
 
 The CLI supports repository tracking, command discovery, argument validation, version reporting,
 configuration display and host and port updates. The configuration service initializes, reads,
-validates and atomically replaces settings. Express serves a status page and on-demand repository
-status in the foreground or through detached `start`. The CLI can inspect, stop and restart servers.
-Browser editing, log storage and monitoring remain planned. Add the remaining libraries only in the
-work items that use them.
+validates and atomically replaces settings. Express serves the mobile repository status viewer and
+its API in the foreground or through detached `start`. The CLI can inspect, stop and restart
+servers. Browser editing, log storage and monitoring remain planned. Add the remaining libraries
+only in the work items that use them.
 
 ## Installation and command line
 
@@ -159,8 +159,12 @@ HTTP server after the `listening` event. Its caller owns shutdown via `server.cl
 The defaults are `0.0.0.0:9448`. The foreground command reports the bound address and PID. Both
 entry points report configuration, asset and binding failures on stderr with exit code 1.
 
-- `GET /` serves a dark status page with the package version.
-- `GET /januslens.svg` serves the logo. Both assets resolve relative to the module.
+- `GET /` serves the [repository viewer](#repository-status-viewer-implemented) with the package
+  version. The logo, stylesheet and browser module use `/januslens.svg`, `/viewer.css` and
+  `/viewer.js`. Only these application assets are served, resolved relative to the server module.
+- The existing TypeScript build compiles `src/viewer.ts` to `dist/viewer.js`. Use type-only imports
+  for server types so the browser module runs without a bundler. For direct source launches, Node
+  strips the types before serving the module. Restart after changing assets.
 - `GET /api/status` returns the application name, version, PID and process uptime in whole seconds.
   These fields are public on the configured listener. Keep configuration and repository data out of
   this response. Process termination is available only through the operating system.
@@ -346,7 +350,7 @@ abandoned lock recovery and external editor conflict detection until actual use 
 
 ### Repository status API (implemented)
 
-Both read-only endpoints reread the validated configuration on every request and send
+All repository endpoints reread the validated configuration on every request and send
 `Cache-Control: no-store`. No Git commands run on a timer or in response to configuration edits.
 
 - `GET /api/repositories` returns an array in saved order. Each entry has an `id`, `name`, absolute
@@ -377,6 +381,25 @@ Disable hooks, filesystem monitors and Git transports. Filter-dependent files ma
 from a developer's local status. Skip upstream distance calculations and changes inside submodule
 working trees. Submodule commit changes remain visible.
 
+### Directory listings (implemented)
+
+`GET /api/repositories/:id/tree` lists the root. The optional `path` query parameter selects a
+slash-separated repository-relative directory. Return `entries` with `name`, `directory`, `link` and
+`ignored`. Sort directories first, then files, alphabetically within each group. Unknown repository
+IDs return 404. Reject invalid paths with 400 and report missing or inaccessible directories
+with 404.
+
+- [Read one directory](src/directory.ts) from the filesystem, including hidden, unchanged, untracked
+  and ignored entries. Never enumerate descendants to populate a closed folder. Exclude `.git` at
+  every level, including worktree metadata files. Validate each path component, reject absolute
+  paths and traversal, verify the physical path and never descend through symlinks.
+- Pass the direct child paths to `git check-ignore --stdin -z` in one batch. If Git cannot determine
+  ignore status, return the filesystem entries with `ignoreAvailable: false` and show a warning.
+  Changing the ignored-file preference never restricts the API.
+- The browser merges each level with the existing status response. A deletion can supply a missing
+  leaf and missing parents. Mark changed ancestors without walking the filesystem. Directory
+  expansion never triggers a new repository-wide status scan.
+
 ### Further inspection requirements
 
 Support multiple tracked working trees. A reviewer can switch repositories without mixing their
@@ -390,9 +413,9 @@ meaningful. Represent missing baselines and detached or unborn branches honestly
 
 Use native Git with machine-readable output where available. Preserve filename boundaries, including
 whitespace, newlines, unusual characters and leading dashes. Prefer NUL-delimited path records where
-supported. Respect Git ignore behavior for untracked content. Enforce the same access rules for tree
-listings, direct reads, comparisons and local Markdown resources. See
-[Trust and safety](#trust-and-safety).
+supported. Respect ignore rules in Git status. The filesystem explorer includes ignored paths.
+Enforce the same containment and metadata rules for tree listings, direct reads, comparisons and
+local Markdown resources. See [Trust and safety](#trust-and-safety).
 
 ### Comparison modes
 
@@ -494,6 +517,41 @@ content and annotations. No long-term history or cross-device synchronization is
 
 ## Mobile review interface
 
+### Repository status viewer (implemented)
+
+The [viewer](src/viewer.ts) uses the [status API](#repository-status-api-implemented) on initial
+load, repository selection and manual refresh. **Refresh** fetches the list again before checking
+the selected root. There is no background refresh. Cancel superseded requests and discard late
+responses. Clear the previous status during a switch or error.
+
+- Use the native selector and include paths to distinguish same-named roots. Remember the selected
+  ID in `januslens.repository` in localStorage. Fall back to memory when storage is blocked.
+- On load, open the remembered repository if available, then prefer the first available root. Keep
+  unavailable roots selectable. Preserve the current selection on refresh while it remains tracked,
+  including if it becomes unavailable.
+- Show the path, branch, abbreviated HEAD and one row per file. Label detached HEAD and branches
+  with no commits. Show the original path on renames and the specific change for each state. A file
+  can contribute to both staged and unstaged counts while counting once toward the total.
+- Distinguish loading, an empty list, an unavailable repository, a clean tree and a failed request.
+  Use text nodes for repository values and error messages. Keep labels readable without color. Wrap
+  long names and paths, stacking the change and state labels on small screens.
+
+### Sidebar navigation (implemented)
+
+Use **Explorer** for the on-demand directory tree and **Changes** for the existing status list. In
+Explorer, keep unchanged names neutral. Use yellow `M`, green `A` or `U`, red struck-through `D`,
+blue `R`, red `!` and muted `I` for modified, added, untracked, deleted, renamed, conflicted and
+ignored paths respectively. Identify staged changes explicitly and keep both markers on mixed files.
+Show a subtle dot next to changed directories.
+
+File selection updates the name and relative path only. Preserve expanded folders and the list's
+scroll position. Remember the expansion set and selected path per repository ID in localStorage.
+Save the mode, ignored-file preference (initially visible), desktop width and visibility per browser
+origin. The resizable desktop sidebar and main pane scroll independently. Below 48 rem use a drawer
+with a close button, outside dismissal, Escape and automatic dismissal on selection.
+
+### Review workspace requirements
+
 Use a dark, high-contrast interface with readable typography and touch targets sized for mobile
 interaction. Preserve scroll position and avoid disruptive reordering or jumps as data arrives. Keep
 essential controls usable on a narrow screen without relying on hover.
@@ -519,17 +577,21 @@ automatic external resource loads by default, including indirect requests from r
 Sanitization alone does not establish that a resource is safe to fetch.
 
 Where local resources are supported, resolve them relative to the Markdown file within the same
-tracked repository. Enforce containment, ignore rules and metadata exclusions on the resolved
-target. A blocked or missing resource must never trigger an unrestricted filesystem or network
-fetch.
+tracked repository. Enforce containment and metadata exclusions on the resolved target. A blocked or
+missing resource must never trigger an unrestricted filesystem or network fetch.
 
 ## Trust and safety
 
 **The initial release assumes a trusted local network.** The default `0.0.0.0:9448` binds all IPv4
 interfaces. There is no authentication, account system or role-based authorization. Anyone who can
-reach the server can inspect exposed repositories and modify application configuration, including
-tracking additional repositories accessible to the server's operating-system user. A configured list
-limits individual reads but cannot protect another repository from a client able to add it.
+reach the server can list the configured repositories and their directories. The planned browser
+configuration API will also allow adding other repositories accessible to the server's
+operating-system user.
+
+**Git-ignored files are intentionally accessible.** This includes hidden files, `AGENTS.md` and
+files that may contain secrets. The current API exposes names and paths. Content retrieval remains
+pending. Git ignore rules and **Show ignored files** provide no confidentiality or access control.
+Use only trusted networks and consider the sensitivity of every file before tracking a repository.
 
 Make that exposure clear to operators. Users control network reachability and are responsible for
 securing any external access. Never configure port forwarding, UPnP, tunnels or public exposure
@@ -540,8 +602,7 @@ automatically. Apply the following protections even on a trusted network.
   origins for the relevant HTTP and WebSocket flows while allowing legitimate LAN access.
 - Restrict inspection to currently configured roots. Validate tracking targets as Git working trees.
   Reject traversal, absolute path escapes and indirect escapes through links or equivalent platform
-  mechanisms. Never expose arbitrary Git metadata or ignored secrets via the file browser or
-  alternate content routes. Tracked source may itself contain sensitive information.
+  mechanisms. Never expose Git's internal files through the browser or alternate content routes.
 - Select supported Git operations in the application. Pass arguments directly to child processes
   without shell interpolation. Distinguish options, revisions and literal paths. Never accept an
   arbitrary command or execute repository code, hooks, external diff tools or other untrusted
@@ -607,9 +668,9 @@ implementation details can follow the conventions above.
 - **Review semantics.** Specify checkpoint behavior for deletions, binaries and historical views,
   bulk eligibility for partially displayed files, note lifecycle, storage limits and quota failures.
   Preserve the displayed-version guarantee in every case.
-- **Browser and protocol.** Select the browser build layout, asset packaging, diff computation, HTTP
-  and WebSocket contracts, debounce and reconnect timing, and the host and origin policy for
-  legitimate LAN names. Account for browser storage being scoped to the origin when the URL changes.
+- **Browser and protocol.** Select diff computation, remaining HTTP and WebSocket contracts,
+  debounce and reconnect timing, and the host and origin policy for legitimate LAN names. Account
+  for browser storage being scoped to the origin when the URL changes.
 - **Release.** Set supported Git and browser versions, cross-platform validation targets and the
   build-before-pack workflow.
 

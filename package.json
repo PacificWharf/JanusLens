@@ -11,6 +11,7 @@
         "dist",
         "docs/januslens.svg",
         "public/index.html",
+        "public/viewer.css",
         "scripts/postinstall.js"
     ],
     "engines": {

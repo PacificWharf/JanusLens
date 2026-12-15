@@ -10,8 +10,8 @@ A [Pacific Wharf project](https://github.com/PacificWharf/JanusLens) · [MIT lic
 [Technical specification](DEVELOPMENT.md) · [Roadmap](ROADMAP.md)
 
 > **Development status** — The CLI manages servers, listener settings and tracked repositories. The
-> server provides a status page and read-only JSON endpoints for server and repository status.
-> Repository monitoring, logs and the review workspace are planned.
+> browser lets you explore folders, select files and inspect Git status on demand. Live monitoring,
+> file contents, diffs, review checkpoints and logs are planned.
 
 ## Try the CLI today
 
@@ -65,8 +65,8 @@ workflow applies to edits made by a person, an editor or any coding agent.
 
 ### Planned review tools
 
-- Switch between live repositories, browse files and history, and inspect staged, unstaged and
-  untracked changes. Compare selected commits or inspect the latest commit.
+- Receive live updates, read files and history, compare selected commits or inspect the latest
+  commit.
 - Read unified diffs on a phone or switch to side-by-side views on a larger display. Expand context,
   adjust type size and wrapping, and move between changed files without losing your place.
 - Filter reviewed files, leave personal notes and see which files changed again. Clear a checkpoint
@@ -94,15 +94,18 @@ repository has moved or been deleted, pass its saved root path to `untrack`. Wit
 `untrack` uses the current repository. Repeating either operation on the same working tree is
 harmless.
 
-Tracking changes only the [configuration](#configuration). Repository files stay untouched. Live
-monitoring and the browser review workspace are still planned.
+Tracking changes only the [configuration](#configuration). Repository files stay untouched. Use
+**Refresh** in the browser to pick up tracking changes.
 
 ## Run the server
 
 > **Trusted networks only.** The default `0.0.0.0:9448` listens on every IPv4 interface without
 > authentication. Anyone who can reach the server can see its name, version, PID and uptime, plus
-> tracked repository names, absolute paths, branches, commit IDs and changed filenames. For access
-> from this machine only, run `node src/cli.ts config --host 127.0.0.1` before starting.
+> tracked repository names, absolute paths, branches, commit IDs and directory listings. **Hidden
+> and Git-ignored files are intentionally accessible**, including `AGENTS.md`, `.env` and other
+> files that may contain secrets. This version lists names and paths only. The **Show ignored
+> files** switch changes what you see. It offers no access control. For local access only, run
+> `node src/cli.ts config --host 127.0.0.1` before starting.
 
 With the CLI linked, run `januslens start` from any directory. From a checkout with dependencies
 installed, use `node src/cli.ts start` or, after building, `node dist/cli.js start`.
@@ -116,7 +119,35 @@ one. Earlier instances keep their original listening address and port. If the po
 JanusLens checks `/api/status` and reports the existing JanusLens server or a port conflict. It
 never picks another port automatically.
 
-### Inspect changed files
+### Explore a repository
+
+Open [JanusLens](http://127.0.0.1:9448/) on the server machine or use its LAN address from a phone
+on your trusted network. Choose a repository by name. The viewer remembers your selection in this
+browser and opens the first available repository if the saved one is unavailable.
+
+Open the sidebar with the button beside the logo. On desktop, drag its right edge to resize it or
+focus the divider and use the arrow keys. On a phone, select a file, tap outside the drawer or use
+the close button to dismiss it.
+
+- **Explorer** lists folders first. Expand one to load its direct children. Hidden and ignored files
+  are visible by default. A dot marks folders with changes. Git metadata stays hidden.
+- **Changes** lists files reported by Git. Select a file in either view to see its name and
+  repository-relative path. File contents are still planned.
+
+Explorer marks modified (`M`), added (`A`), untracked (`U`), deleted (`D`), renamed (`R`),
+conflicted (`!`) and ignored (`I`) entries. Deleted paths remain visible with a strikethrough. A
+**Staged** label marks index changes. A separate **Unstaged** marker shows any subsequent edit.
+
+The overview shows the absolute path, branch and abbreviated HEAD commit. Each changed file appears
+once. If you stage a change and then edit the file again, the row shows both changes and counts
+toward both **Staged** and **Unstaged**. Renames include the previous path. Untracked files and
+merge conflicts have their own labels and counts.
+
+Use **Refresh** to reload the repository list and check the selected working tree again. There is no
+automatic polling. If no repositories are tracked, run `januslens track` in a Git working tree, then
+refresh.
+
+### Read-only JSON endpoints
 
 Open [the repository list](http://127.0.0.1:9448/api/repositories) on the server machine using the
 default port. `GET /api/repositories` lists each saved root with its `id`, `name`, absolute `path`
@@ -127,9 +158,12 @@ as JSON. Each file has separate staged and unstaged changes, untracked and confl
 original path for a rename. See the
 [response fields](DEVELOPMENT.md#repository-status-api-implemented).
 
-Refresh to see new changes. Both endpoints read the current configuration, so tracking or untracking
-takes effect on the next request. Only the status request runs Git. Neither endpoint returns file
-contents or diffs.
+`GET /api/repositories/:id/tree` lists the root. Add `?path=src/cli` to list a particular directory
+relative to it. The response includes ignored entries regardless of browser preferences. Symbolic
+links appear as leaves. The explorer never follows them.
+
+All three endpoints read the current configuration, so tracking or untracking takes effect on the
+next request. None returns file contents or diffs.
 
 ### Manage running servers
 
@@ -267,15 +301,18 @@ The configuration service validates changes and skips saves when the effective s
 unchanged. A save preserves extra properties and replaces the file in one step. Simultaneous edits
 can still overwrite one another.
 
-### Planned settings and browser storage
+### Browser storage and planned settings
 
 The browser will offer the same settings as the CLI and JSON file. Once live configuration updates
 are implemented, tracking changes will take effect immediately. Host or port changes may require a
 restart.
 
-Each reviewing browser keeps checkpoints, including reviewed file content, and annotations in
-IndexedDB. Preferences live in localStorage. These stay on that device across normal restarts.
-Clearing site data can erase them. There is no server-side review account or synchronization.
+The viewer uses localStorage for this site's selected repository, sidebar mode, desktop width and
+visibility, and ignored-file preference. Expanded folders and the selected file are saved separately
+for each repository. The viewer still works with storage disabled, but preferences may be lost.
+Planned checkpoints, including reviewed file content, and annotations will use IndexedDB on that
+device. Clearing site data can erase them. There is no server-side review account or
+synchronization.
 
 ## Possible future work
 

@@ -84,7 +84,7 @@ describe('detached start', () => {
         const original = readFileSync(file, 'utf8')
         const result = await start()
         const response = await fetch(`http://${host}:${port}/`)
-        expect(await response.text()).toContain('Server running')
+        expect(await response.text()).toContain('aria-label="Select repository"')
         const instance = await queryStatus(host, port)
         expect(instance?.name).toBe('januslens')
         expect(result).toEqual({
