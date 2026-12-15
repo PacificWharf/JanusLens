@@ -15,12 +15,12 @@ export async function start(): Promise<Result> {
             cwd: dirname(configPath()),
             detached: true,
             windowsHide: true,
-            execArgv: [],
+            execArgv: ['--title=januslens'],
             stdio: ['ignore', 'ignore', 'ignore', 'ipc']
         })
         const { promise, resolve, reject } = Promise.withResolvers<Result>()
         const timeout = setTimeout(() => {
-            // Only the child we just spawned can be terminated here, never a recorded PID.
+            // Only terminate our own unconfirmed child.
             child.kill()
             reject(new Error('Timed out waiting for server readiness.'))
         }, 15000)

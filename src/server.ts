@@ -1,14 +1,11 @@
 import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
 import type { Server } from 'node:http'
-import { setTimeout as delay } from 'node:timers/promises'
+import type { AddressInfo } from 'node:net'
 import express from 'express'
 import metadata from '../package.json' with { type: 'json' }
 import { configPath, initializeConfig, readConfig } from './config.ts'
-import { findInstance, registerInstance } from './instance.ts'
-
-const endpoint = (host: string, port: number) =>
-    host.includes(':') ? `[${host}]:${port}` : `${host}:${port}`
+import { endpoint, queryStatus, type Status } from './status.ts'
 
 /**
  * Start the status page on the configured listener without changing the working directory.
@@ -29,6 +26,14 @@ export async function startServer(file = configPath()): Promise<Server> {
     app.disable('x-powered-by')
     app.get('/', (_request, response) => response.type('html').send(page))
     app.get('/januslens.svg', (_request, response) => response.type('image/svg+xml').send(logo))
+    app.get('/api/status', (_request, response) => {
+        response.json({
+            name: 'januslens',
+            version: metadata.version,
+            pid: process.pid,
+            uptime: Math.floor(process.uptime())
+        } satisfies Status)
+    })
 
     try {
         const server = app.listen(port, host)
@@ -42,37 +47,35 @@ export async function startServer(file = configPath()): Promise<Server> {
     }
 }
 
-const running = async () => {
-    const existing = await findInstance()
-    if (!existing) return undefined
-    const { address, port, pid } = existing
-    return `JanusLens is already running on ${endpoint(address, port)} (PID ${pid}).`
-}
-
 /**
- * Share instance discovery and readiness between the foreground and detached entry points.
+ * Bind first and check the conflicting listener only if the OS rejects the bind.
  *
  * @returns A description of the verified listener for the invoking terminal.
  */
 async function launch(): Promise<string> {
-    const existing = await running()
-    if (existing) return existing
-    let server: Server | undefined
+    let server: Server
     try {
         server = await startServer()
-        const { address, port, pid } = await registerInstance(server)
-        return `JanusLens listening on ${endpoint(address, port)} (PID ${pid}).`
     } catch (error) {
-        server?.close()
-        // A concurrent start may have bound the port just before publishing its record.
-        const { cause } = error as Error
-        if ((cause as NodeJS.ErrnoException)?.code === 'EADDRINUSE') {
-            await delay(50)
-            const winner = await running()
-            if (winner) return winner
+        const cause = (error as Error).cause as NodeJS.ErrnoException & AddressInfo
+        if (cause?.code === 'EADDRINUSE') {
+            const { address, port } = cause
+            const existing = await queryStatus(address, port)
+            if (existing) {
+                return `JanusLens is already running on ${endpoint(address, port)} (PID ${existing.pid}).`
+            }
         }
         throw error
     }
+    process.title = 'januslens'
+    const shutdown = () => {
+        server.close()
+        setTimeout(() => server.closeAllConnections(), 3000).unref()
+    }
+    process.once('SIGINT', shutdown)
+    process.once('SIGTERM', shutdown)
+    const { address, port } = server.address() as AddressInfo
+    return `JanusLens listening on ${endpoint(address, port)} (PID ${process.pid}).`
 }
 
 if (import.meta.main) {

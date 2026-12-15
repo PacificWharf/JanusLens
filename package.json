@@ -22,7 +22,7 @@
     },
     "scripts": {
         "build": "tsc && node --eval \"require('node:fs').chmodSync('dist/cli.js', 0o755)\"",
-        "dev": "node src/server.ts",
+        "dev": "node --title=januslens src/server.ts",
         "format": "prettier --write .",
         "format:check": "prettier --check .",
         "lint": "eslint . --max-warnings=0",

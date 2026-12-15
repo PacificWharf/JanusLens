@@ -62,9 +62,9 @@ Docker, a database server or an authentication framework.
 
 The CLI supports command discovery, argument validation, version reporting, configuration display
 and host and port updates. The configuration service initializes, reads, validates and atomically
-replaces settings. Express serves a status page in the foreground or through detached `start`. Stop,
-restart, status, browser editing, tracking, log storage and monitoring remain planned. Add the
-remaining libraries only in the work items that use them.
+replaces settings. Express serves a status page in the foreground or through detached `start`. The
+CLI can inspect, stop and restart servers. Browser editing, tracking, log storage and monitoring
+remain planned. Add the remaining libraries only in the work items that use them.
 
 ## Installation and command line
 
@@ -79,9 +79,9 @@ checkout.
 | -------------------------------- | -------------------------------------------------------------------------- | ------------ |
 | `januslens`                      | Display the main help menu.                                                | Implemented  |
 | `januslens start`                | Start a detached server using persisted settings.                          | Implemented  |
-| `januslens stop`                 | Shut down the running server gracefully.                                   | Planned      |
-| `januslens restart`              | Stop and start the server.                                                 | Planned      |
-| `januslens status`               | Report server state.                                                       | Planned      |
+| `januslens stop`                 | Signal every matching server and wait for exit.                            | Implemented  |
+| `januslens restart`              | Stop all matching servers, then start one with current settings.           | Implemented  |
+| `januslens status`               | Report all discovered servers, their listeners and HTTP status.            | Implemented  |
 | `januslens track [path]`         | Add the containing Git working tree.                                       | Planned      |
 | `januslens untrack [path]`       | Remove the containing working tree from configuration.                     | Planned      |
 | `januslens list`                 | List configured repositories.                                              | Planned      |
@@ -140,68 +140,73 @@ stopped. Untracking never modifies or deletes repository files.
 
 ## Foreground development server (implemented)
 
-Run `npm run dev` from the checkout or `node dist/server.js` after building. Direct execution of
-[the server module](src/server.ts) runs in the foreground until interrupted with Ctrl+C. Importing
-it does not open a listener. Both launch modes check for an existing instance. The programmatic
-`startServer` function leaves instance registration to its caller.
+Run `npm run dev` or `node --title=januslens dist/server.js` after building. Both launch modes use
+[the server module](src/server.ts). Importing it has no startup side effects. The programmatic
+`startServer(file?)` initializes missing settings, validates the configuration and resolves with the
+HTTP server after the `listening` event. Its caller owns shutdown via `server.close()`.
 
-`startServer(file?)` initializes missing settings and reads the validated configuration before
-binding Express to the configured host and port. The defaults are `0.0.0.0:9448`. The promise
-resolves with the Node HTTP server after the `listening` event. Call `server.close()` to stop it.
-The foreground entry point prints the bound address on readiness. Configuration, asset and binding
-failures go to stderr with exit code 1. An occupied port fails without a retry.
+The defaults are `0.0.0.0:9448`. The foreground command reports the bound address and PID. Both
+entry points report configuration, asset and binding failures on stderr with exit code 1.
 
-`GET /` returns a dark status page with the package version. `GET /januslens.svg` serves the
-existing logo. Both assets resolve relative to the module and are included in the npm package. These
-two routes expose no configuration or repository data. The page indicates a successful request and
-does not poll for changes. Restart the development server to pick up new settings.
+- `GET /` serves a dark status page with the package version.
+- `GET /januslens.svg` serves the logo. Both assets resolve relative to the module.
+- `GET /api/status` returns the application name, version, PID and process uptime in whole seconds.
+  These fields are public on the configured listener. Keep configuration and repository data out of
+  this response. Process termination is available only through the operating system.
 
 ## Background server lifecycle
 
-Support Linux, Windows and macOS without an external process manager.
+### Startup (implemented)
 
-### Detached startup and identity (implemented)
+[`januslens start`](src/cli/start.ts) uses Node's detached `fork` with ignored terminal streams and
+a temporary IPC channel for one startup report. It resolves the server relative to the CLI module,
+runs it from the configuration directory and waits for listener readiness. The CLI disconnects IPC
+and unreferences the child. Host policies that terminate all processes at logout can still end
+background work. After 15 seconds without confirmation, the CLI terminates only its unconfirmed
+child and reports failure.
 
-[`januslens start`](src/cli/start.ts) uses Node's `fork` with a detached process, ignored terminal
-streams and a private IPC channel for one startup report. It resolves the server relative to the CLI
-module and runs it from the configuration directory. The CLI waits for the Express listener and
-instance registration before printing the bound address and PID. It disconnects IPC and unreferences
-the child so the server can outlive the terminal or SSH connection. Host policies that terminate all
-processes at logout can still end the session's background work.
+Each launch reads current settings and tries the requested address and port. Other ports can run
+independently. Only on `EADDRINUSE` does startup [query the conflicting listener](src/status.ts). A
+JanusLens response produces an already-running message and exit code 0. Otherwise report the
+conflict without falling back to another port. Probe wildcard binds through the corresponding
+loopback address. Limit each probe to one second and a small JSON response. Do not follow redirects.
 
-Startup errors go directly to stderr with exit code 1. If no report arrives within 15 seconds, the
-CLI terminates only its own unconfirmed child. There is no persistent log. A registration failure
-closes the HTTP listener. An occupied HTTP port never triggers a fallback port.
+### Discovery and status (implemented)
 
-[Instance discovery](src/instance.ts) uses `runtime/instance.json` under the directory containing
-`config.json`. The server publishes this separate record once by atomic replacement. It contains the
-PID, a random per-launch UUID, the bound HTTP address and port, and a separate OS-assigned identity
-port. On Unix, new runtime directories request mode `0700` and records `0600`.
+Use [OS process and socket tables](src/cli/processes.ts) for all running instances. Keep the
+`januslens` process title. The CLI and development script also supply Node's `--title=januslens`
+argument so the server command is recognizable where the executable remains `node.exe`.
 
-The identity socket binds only to `127.0.0.1`. It sends a greeting with the live instance details
-and closes. It accepts no commands. The CLI sends no data to a possibly stale port. A matching
-greeting within one second identifies the running instance even if saved settings changed. Repeated
-starts report that instance. When simultaneous launches compete for the same HTTP port, the losing
-process rechecks identity before reporting a conflict. Stale records can remain after exit and are
-replaced on successful startup. No process receives a signal based on a saved PID. There is no
-management route on the HTTP listener.
+- Linux and macOS use `ps` with full command lines, including detached processes, and numeric `lsof`
+  TCP listener records filtered by PID.
+- Windows uses PowerShell's `Get-CimInstance Win32_Process` for Node command lines and
+  `Get-NetTCPConnection` for listening addresses and owning PIDs. Prefer the provided launch
+  commands. A relative `node dist/server.js` invocation without the title argument can be
+  indistinguishable from an unrelated Node application.
 
-### Remaining lifecycle commands (planned)
+`status` checks each discovered process independently of saved configuration. Query its listeners
+for `/api/status` and report the matching PID's version and uptime. Include processes with no
+visible listening port or no valid response. OS permissions can restrict discovery.
 
-- `status` reports the current server state without changing it.
-- `stop` requests graceful shutdown. Stopping an already stopped instance is harmless. `restart`
-  completes shutdown before starting a fresh instance with saved settings.
-- Confirm the identity of the JanusLens instance before shutdown or restart. A PID alone is
-  insufficient. Stale runtime records and reused process IDs must never lead to termination of an
-  unrelated process. When identity cannot be verified, report the uncertainty and leave that process
-  alone.
+### Shutdown and restart (implemented)
+
+[`stop`](src/cli/lifecycle.ts) excludes the invoking CLI and sends `SIGTERM` to every match via
+`process.kill()`, including foreground servers and unresponsive processes. Matching by title or
+server command accepts the possibility of stopping an unrelated same-named process. No HTTP response
+is required. Empty results and processes that already exited are harmless.
+
+On Linux and macOS, SIGTERM and SIGINT close the listener, giving active HTTP requests up to three
+seconds to finish. Windows can terminate immediately. Poll the selected PIDs with signal 0 for up to
+five seconds. Report permission failures and timeouts. `restart` calls `stop` and only after
+successful completion calls `start` once with current settings.
 
 ## In-memory diagnostics (planned)
 
-Keep one circular buffer in the running server. Retain at most **1,000 entries and 1 MiB (1,048,576
-bytes)**. Evict oldest entries as needed to satisfy both limits. Discard all history on termination,
-including restart. Use no dedicated logging dependency, automatic disk persistence, log files,
-rotation or logging settings.
+Use the existing Express listener for HTTP log retrieval and WebSocket monitoring. Keep one circular
+buffer in each running server. Retain at most **1,000 entries and 1 MiB (1,048,576 bytes)**. Evict
+oldest entries as needed to satisfy both limits. Discard all history on termination, including
+restart. Use no dedicated logging dependency, automatic disk persistence, log files, rotation or
+logging settings.
 
 - Use `INFO`, `WARN` and `ERROR`. Deduplicate and rate-limit repetitive errors.
 - Exclude routine filesystem events, Git status refreshes, HTTP requests and WebSocket messages.
@@ -495,10 +500,10 @@ automatically. Apply the following protections even on a trusted network.
   helpers during inspection.
 - Treat filenames, commit messages, diffs, source, annotations and Markdown as data throughout the
   rendering pipeline. Keep private code and credentials out of external requests and diagnostics.
-- Limit intentional server-side writes to application configuration and local instance metadata.
-  Inspection must leave repository content, staging and history alone. This is an initial scope
-  restriction. Avoid building either a speculative write API or a permanent architectural barrier to
-  separately approved Git management.
+- Limit intentional server-side writes to application configuration. Inspection must leave
+  repository content, staging and history alone. This is an initial scope restriction. Avoid
+  building either a speculative write API or a permanent architectural barrier to separately
+  approved Git management.
 
 ## Development and testing conventions
 
@@ -541,11 +546,9 @@ Resolve consequential choices with the maintainer before implementing the affect
 implementation details can follow the conventions above.
 
 - **Settings.** Decide what to do with a tracked root that disappears.
-- **Process control.** Decide how to request and confirm graceful shutdown locally across platforms.
-  The identity greeting is for discovery only. Define access to control and diagnostics separately
-  from browser repository access.
-- **Diagnostics.** Define entry formatting and byte accounting, handling of a single oversized
-  message, error deduplication and rate limits, and monitor behavior on unexpected disconnection.
+- **Diagnostics.** Decide how to select servers for logs and monitoring when several are running.
+  Define entry formatting and byte accounting, handling of a single oversized message, error
+  deduplication and rate limits, and monitor behavior on unexpected disconnection.
 - **Git comparisons.** Define parent selection for merges, presentation of conflicts and missing
   baselines, handling of oversized or non-text files, and exact content comparison across
   line-ending conversions and Git filters.

@@ -199,20 +199,28 @@ review interface remains pending. See [4.6](#46-background-server-control) for l
 Follow the [lifecycle contract](DEVELOPMENT.md#background-server-lifecycle) without an external
 process manager.
 
-- [ ] **4.6.1** Instance identification is in place for startup. Implement public `status` and test
-      absent, running, stale and reused-PID cases without sending termination signals.
-- [x] **4.6.2** Implement detached `start`. Wait for readiness, report startup failures directly to
-      the caller and verify repeated starts cannot create duplicates.
-- [ ] **4.6.3** Implement graceful `stop`. Repeated stops are harmless. Test that stale state or a
-      reused PID cannot stop an unrelated process.
-- [ ] **4.6.4** Implement `restart`. Verify shutdown completes before a new start and that failures
-      reach the caller.
+- [x] **4.6.1** Discover server processes and listening ports through the OS. Report every instance
+      with `status`, including absent or unresponsive HTTP listeners.
+- [x] **4.6.2** Confirm detached startup over temporary IPC. Support simultaneous servers on
+      different ports. Check `/api/status` on conflicts and report unrelated occupied ports.
+- [x] **4.6.3** Send SIGTERM to all matching servers, excluding the CLI. Wait for exit, handle
+      repeated stops and report permission errors or timeouts.
+- [x] **4.6.4** Restart only after all selected processes exit. Start one server with current
+      settings and propagate failures.
 
-**Verification of 4.6.2 passed on Linux.** Isolated tests cover readiness after CLI exit, repeated
-and simultaneous starts, foreground discovery, stale records, configuration errors and unrelated
-port conflicts. The linked compiled CLI started outside the checkout. Its server answered HTTP after
-the invoking pseudo-terminal closed. Native Windows, macOS and SSH disconnect checks remain in
-8.3.3.
+**Linux verification passed.** The compiled CLI started IPv4 and IPv6 servers on separate ports,
+reported both, restarted them as one and handled repeated stops. Process discovery was restricted to
+the test PIDs. Tests cover foreground shutdown, unavailable endpoints, permission failures and
+timeouts.
+
+**Manual Linux verification of 4.6.1–4.6.4 passed.** The maintainer discovered and stopped a legacy
+instance, confirmed detached startup and detected a duplicate start on the same port. `status` found
+both servers on ports 9448 and 9000 independently of the saved port and retrieved their status
+through Express. `restart` used the current configuration and consolidated both servers into one.
+The maintainer used `pgrep` to identify the processes and confirmed that `stop` left none running,
+then restored the configured port to 9448.
+
+Native macOS, Windows and SSH disconnect verification remain in 8.3.3.
 
 ### 4.7 In-memory server diagnostics
 
@@ -226,6 +234,8 @@ the invoking pseudo-terminal closed. Native Windows, macOS and SSH disconnect ch
       rotation or logging settings are introduced.
 
 ### 4.8 CLI diagnostics
+
+Use the application listener for Express log retrieval and WebSocket monitoring.
 
 - [ ] **4.8.1** Implement `logs`, `logs <count>` and `logs all`. Test the default of 20, empty
       history, requests exceeding retention and stdout redirection.

@@ -1,6 +1,7 @@
 import metadata from '../../package.json' with { type: 'json' }
 import { configCommand } from './config.ts'
 import { commandHelp, mainHelp } from './help.ts'
+import { restart, status, stop } from './lifecycle.ts'
 import { start } from './start.ts'
 
 export type Result = { code: 0 | 1 | 2; message: string; verbatim?: boolean }
@@ -26,24 +27,29 @@ const groups: CommandGroup[] = [
                 name: 'start',
                 summary: 'Start the server in the background.',
                 details:
-                    'Use saved settings from any directory. Wait for startup confirmation.\nClosing the terminal or SSH session leaves the server running.\nStarting an already running server reports its address and PID.',
+                    'Use saved settings from any directory. Wait for startup confirmation.\nServers on other ports keep running. If JanusLens is already serving\nthis address and port, report its PID.',
                 run: start
             },
             {
                 name: 'stop',
-                summary: 'Shut down the server gracefully.',
+                summary: 'Stop all JanusLens servers.',
                 details:
-                    'Stopping an already stopped server is harmless. Shutdown clears the log buffer.'
+                    'Send SIGTERM to every matching process, including foreground servers.\nWait for exit. Stopping an already stopped server is harmless.',
+                run: stop
             },
             {
                 name: 'restart',
-                summary: 'Stop and start the server.',
-                details: 'Start a new instance with saved settings after shutdown completes.'
+                summary: 'Stop all servers and start one.',
+                details:
+                    'Wait for all matching servers to exit, then start one with saved settings.',
+                run: restart
             },
             {
                 name: 'status',
-                summary: 'Report the server status.',
-                details: 'Check whether JanusLens is running without starting or stopping it.'
+                summary: 'Report all JanusLens servers.',
+                details:
+                    'List running processes, listening addresses and HTTP status across all ports.',
+                run: status
             }
         ]
     },

@@ -1,0 +1,90 @@
+import { setTimeout as delay } from 'node:timers/promises'
+import { endpoint, queryStatus } from '../status.ts'
+import type { Result } from './commands.ts'
+import { discover, listeners } from './processes.ts'
+import { start } from './start.ts'
+
+/**
+ * Report every server, including processes without a responsive HTTP listener.
+ *
+ * @returns One line per process, or a discovery diagnostic.
+ */
+export async function status(): Promise<Result> {
+    let pids: number[] = []
+    try {
+        pids = discover()
+        if (!pids.length) return { code: 0, message: 'JanusLens is not running.' }
+        const sockets = listeners(pids)
+        const lines = await Promise.all(
+            pids.map(async (pid) => {
+                const ports = sockets.filter((socket) => socket.pid === pid)
+                const label = `JanusLens (PID ${pid})`
+                if (!ports.length) return `${label}: no visible TCP listener.`
+                const replies = await Promise.all(
+                    ports.map(({ address, port }) => queryStatus(address, port))
+                )
+                const index = replies.findIndex((reply) => reply?.pid === pid)
+                const info = replies[index]
+                if (!info) {
+                    const targets = ports.map(({ address, port }) => endpoint(address, port))
+                    return `${label} on ${targets.join(', ')}: /api/status not responding.`
+                }
+                const { address, port } = ports[index]
+                return `${label} on ${endpoint(address, port)}: running, v${info.version}, uptime ${info.uptime}s.`
+            })
+        )
+        return { code: 0, message: lines.join('\n') }
+    } catch (error) {
+        const targets = pids.length ? ` (PIDs: ${pids.join(', ')})` : ''
+        return {
+            code: 1,
+            message: `Cannot inspect JanusLens servers${targets}: ${(error as Error).message}`
+        }
+    }
+}
+
+/**
+ * Signal all discovered servers, then wait for those processes to exit.
+ *
+ * @returns A failure if any process cannot be stopped or its termination cannot be confirmed.
+ */
+export async function stop(): Promise<Result> {
+    try {
+        const pids = discover()
+        if (!pids.length) return { code: 0, message: 'JanusLens is already stopped.' }
+        const failures: string[] = []
+        const pending = new Set<number>()
+        const signal = (pid: number, value: 'SIGTERM' | 0) => {
+            try {
+                process.kill(pid, value)
+                pending.add(pid)
+            } catch (error) {
+                pending.delete(pid)
+                if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
+                    failures.push(`PID ${pid}: ${(error as Error).message}`)
+                }
+            }
+        }
+        for (const pid of pids) signal(pid, 'SIGTERM')
+        const deadline = Date.now() + 5000
+        while (pending.size && Date.now() < deadline) {
+            await delay(50)
+            for (const pid of pending) signal(pid, 0)
+        }
+        for (const pid of pending) failures.push(`PID ${pid}: timed out waiting for exit`)
+        if (failures.length) throw new Error(failures.join('\n'))
+        return { code: 0, message: `Stopped JanusLens (PIDs: ${pids.join(', ')}).` }
+    } catch (error) {
+        return { code: 1, message: `Cannot stop JanusLens: ${(error as Error).message}` }
+    }
+}
+
+/**
+ * Stop all instances before launching one server using the current settings.
+ *
+ * @returns The startup result, or the shutdown error if stopping failed.
+ */
+export async function restart(): Promise<Result> {
+    const stopped = await stop()
+    return stopped.code === 0 ? start() : stopped
+}

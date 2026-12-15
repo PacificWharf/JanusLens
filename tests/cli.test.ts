@@ -72,7 +72,7 @@ describe('command discovery', () => {
         expect(code).toBe(0)
         expect(message).toContain(`Usage: januslens ${name}`)
         expect(message.includes('not yet implemented')).toBe(
-            !['help', 'version', 'config', 'start'].includes(name)
+            !['help', 'version', 'config', 'start', 'status', 'stop', 'restart'].includes(name)
         )
     })
 
@@ -97,9 +97,6 @@ describe('command discovery', () => {
 
 describe('argument validation', () => {
     test.each([
-        ['stop'],
-        ['restart'],
-        ['status'],
         ['track'],
         ['track', 'folder with spaces'],
         ['untrack'],
@@ -173,7 +170,7 @@ describe('CLI process outside the project', () => {
     const run = (args: string[], cwd = sandbox.path) =>
         spawnSync(process.execPath, args, { cwd, env, encoding: 'utf8' })
 
-    test.each([[], ['help', 'logs'], ['version'], ['stop'], ['--version'], ['logs', 'bad']])(
+    test.each([[], ['help', 'logs'], ['version'], ['list'], ['--version'], ['logs', 'bad']])(
         'routes output and sets the exit code for case %#',
         async (...args) => {
             const result = run([entry, ...args])

@@ -9,7 +9,6 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
 import metadata from '../package.json' with { type: 'json' }
 import { configPath } from '../src/config.ts'
-import { findInstance, registerInstance } from '../src/instance.ts'
 import { startServer } from '../src/server.ts'
 
 describe('Express development server', () => {
@@ -64,7 +63,9 @@ describe('Express development server', () => {
     test('resolves only when ready and serves the dark status page and local logo', async () => {
         const port = await reservePort()
         await listener?.[Symbol.asyncDispose]()
+        const originalTitle = process.title
         listener = await startServer(file)
+        expect(process.title).toBe(originalTitle)
         expect(listener.listening).toBe(true)
         expect(listener.address()).toMatchObject({ address: host, port })
         const base = `http://${host}:${port}`
@@ -86,6 +87,14 @@ describe('Express development server', () => {
         expect(await logo.text()).toBe(
             readFileSync(new URL('../docs/januslens.svg', import.meta.url), 'utf8')
         )
+        const status = await fetch(`${base}/api/status`)
+        expect(status.status).toBe(200)
+        expect(await status.json()).toEqual({
+            name: 'januslens',
+            version: metadata.version,
+            pid: process.pid,
+            uptime: expect.any(Number)
+        })
         const other = await fetch(`${base}/package.json`)
         expect(other.status).toBe(404)
         await other.text()
@@ -118,24 +127,6 @@ describe('Express development server', () => {
         expect(result.stdout).toBe('')
         expect(result.stderr).toBe(`JanusLens startup failed: ${message}\n`)
         expect(listener?.listening).toBe(true)
-    })
-
-    test('requires the live launch ID even when PID and both ports match', async () => {
-        await reservePort()
-        await listener?.[Symbol.asyncDispose]()
-        listener = await startServer(file)
-        const record = join(dirname(file), 'runtime', 'instance.json')
-        const instance = await registerInstance(listener, file)
-        expect(await findInstance(file)).toEqual(instance)
-        writeFileSync(
-            record,
-            JSON.stringify({ ...instance, id: '00000000-0000-4000-8000-000000000000' })
-        )
-        expect(await findInstance(file)).toBeUndefined()
-        writeFileSync(record, JSON.stringify(instance))
-        await listener[Symbol.asyncDispose]()
-        listener = undefined
-        expect(await findInstance(file)).toBeUndefined()
     })
 
     test('programmatic shutdown releases the configured port', async () => {

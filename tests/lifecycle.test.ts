@@ -1,0 +1,184 @@
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { beforeEach, expect, jest, test } from '@jest/globals'
+
+// Never enumerate real processes or launch a replacement from lifecycle unit tests.
+const execute = jest.fn<() => string>()
+const start = jest.fn(async () => ({ code: 0, message: 'Started' }))
+jest.unstable_mockModule('node:child_process', () => ({ execFileSync: execute }))
+jest.unstable_mockModule('../src/cli/start.ts', () => ({ start }))
+const { serverPids, discover, listeners } = await import('../src/cli/processes.ts')
+const { dispatch } = await import('../src/cli/dispatch.ts')
+const exited = Object.assign(new Error('Exited'), { code: 'ESRCH' })
+const first = process.pid + 10
+const second = first + 1
+
+beforeEach(() => {
+    execute.mockReset()
+    jest.spyOn(process, 'kill').mockImplementation((_pid, signal) => {
+        if (signal === 0) throw exited
+        return true
+    })
+})
+
+test('matches exact titles and server commands, excluding the CLI, wrappers and other Node apps', () => {
+    expect(
+        serverPids(`
+        ${process.pid} januslens
+        0 januslens
+        ${first} januslens
+        ${first} januslens
+        ${second} januslens (node)
+        72 januslens-helper
+        73 node /other/dist/server.js
+        74 node /work/JanusLens/dist/cli.js track src/server.ts
+        75 /bin/sh -c node --title=januslens src/server.ts
+        76 [januslens] <defunct>
+    `)
+    ).toEqual([first, second])
+})
+
+test('Windows matches Node server command lines with spaces and maps listening addresses by PID', () => {
+    execute.mockReturnValueOnce(String.raw`${first} "C:\Program Files\nodejs\node.exe" --title=januslens "C:\a b\dist\server.js"
+${second} node.exe C:\work\JanusLens\src\server.ts
+123 node.exe C:\work\JanusLens\dist\cli.js stop
+124 node.exe C:\work\unrelated\dist\server.js`)
+    execute.mockReturnValueOnce(`${first} 0.0.0.0 9448\r\n${second} ::1 9449\r\n124 127.0.0.1 8000`)
+    const pids = discover('win32')
+    expect(pids).toEqual([first, second])
+    expect(listeners(pids, 'win32')).toEqual([
+        { pid: first, address: '0.0.0.0', port: 9448 },
+        { pid: second, address: '::1', port: 9449 }
+    ])
+})
+
+test('macOS and Linux parse numeric IPv6, wildcard and multiple listener fields', () => {
+    execute.mockReturnValueOnce(
+        `p${first}\ntIPv4\nn*:2222\ntIPv6\nn[::1]:3333\np${second}\ntIPv6\nn*:4444\n`
+    )
+    expect(listeners([first, second], 'darwin')).toEqual([
+        { pid: first, address: '0.0.0.0', port: 2222 },
+        { pid: first, address: '::1', port: 3333 },
+        { pid: second, address: '::', port: 4444 }
+    ])
+})
+
+test('lsof can return a partial list when another server has no listener', () => {
+    execute.mockImplementationOnce(() => {
+        throw Object.assign(new Error('partial result'), {
+            status: 1,
+            stdout: `p${first}\ntIPv4\nn127.0.0.1:9448\n`
+        })
+    })
+    expect(listeners([first, second], 'linux')).toEqual([
+        { pid: first, address: '127.0.0.1', port: 9448 }
+    ])
+})
+
+test('status lists responsive, unresponsive and listenerless processes without signaling', async () => {
+    const server = createServer((_request, response) => {
+        response.end(
+            JSON.stringify({ name: 'januslens', pid: first, version: '1.2.3', uptime: 42 })
+        )
+    }).listen(0, '127.0.0.1')
+    const silent = createServer((_request, response) => response.write('{')).listen(0, '127.0.0.1')
+    try {
+        await Promise.all([once(server, 'listening'), once(silent, 'listening')])
+        const { port } = server.address() as AddressInfo
+        const { port: other } = silent.address() as AddressInfo
+        execute.mockReturnValueOnce(
+            `${first} januslens\n${second} januslens\n${second + 1} januslens`
+        )
+        execute.mockReturnValueOnce(
+            process.platform === 'win32'
+                ? `${first} 0.0.0.0 ${port}\n${second} 127.0.0.1 ${other}`
+                : `p${first}\ntIPv4\nn*:${port}\np${second}\ntIPv4\nn127.0.0.1:${other}`
+        )
+        const result = await dispatch(['status'])
+        expect(result.code).toBe(0)
+        expect(result.message).toContain(
+            `PID ${first}) on 0.0.0.0:${port}: running, v1.2.3, uptime 42s`
+        )
+        expect(result.message).toContain(
+            `PID ${second}) on 127.0.0.1:${other}: /api/status not responding`
+        )
+        expect(result.message).toContain(`PID ${second + 1}): no visible TCP listener`)
+        expect(process.kill).not.toHaveBeenCalled()
+    } finally {
+        await server[Symbol.asyncDispose]()
+        await silent[Symbol.asyncDispose]()
+    }
+})
+
+test('empty status and repeated stop are harmless', async () => {
+    execute.mockReturnValue('')
+    expect((await dispatch(['status'])).message).toContain('not running')
+    expect((await dispatch(['stop'])).code).toBe(0)
+    expect(process.kill).not.toHaveBeenCalled()
+})
+
+test('a missing socket utility still reports the discovered PIDs', async () => {
+    execute.mockReturnValueOnce(`${first} januslens`).mockImplementationOnce(() => {
+        throw new Error('socket lookup unavailable')
+    })
+    const result = await dispatch(['status'])
+    expect(result.code).toBe(1)
+    expect(result.message).toContain(String(first))
+    expect(result.message).toContain('socket lookup unavailable')
+})
+
+test('restart sends SIGTERM to every match and awaits all exits before starting once', async () => {
+    execute.mockReturnValue(`${first} januslens\n${second} januslens\n${process.pid} januslens`)
+    const kill = jest.mocked(process.kill)
+    kill.mockReturnValueOnce(true).mockReturnValueOnce(true).mockReturnValueOnce(true)
+    expect(await dispatch(['restart'])).toEqual({ code: 0, message: 'Started' })
+    expect(kill.mock.calls).toEqual([
+        [first, 'SIGTERM'],
+        [second, 'SIGTERM'],
+        [first, 0],
+        [second, 0],
+        [first, 0]
+    ])
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(start.mock.invocationCallOrder[0]).toBeGreaterThan(kill.mock.invocationCallOrder[4])
+})
+
+test('a permission failure still lets other servers stop and prevents restart', async () => {
+    execute.mockReturnValue(`${first} januslens\n${second} januslens`)
+    jest.mocked(process.kill).mockImplementationOnce(() => {
+        throw new Error('Permission denied')
+    })
+    const result = await dispatch(['restart'])
+    expect(result.code).toBe(1)
+    expect(result.message).toContain('Permission denied')
+    expect(process.kill).toHaveBeenCalledWith(second, 'SIGTERM')
+    expect(start).not.toHaveBeenCalled()
+})
+
+test('restart declines to launch while a process is still running', async () => {
+    execute.mockReturnValue(`${first} januslens`)
+    jest.mocked(process.kill).mockReturnValue(true)
+    jest.useFakeTimers()
+    try {
+        const result = dispatch(['restart'])
+        await jest.advanceTimersByTimeAsync(5100)
+        expect((await result).code).toBe(1)
+        expect(start).not.toHaveBeenCalled()
+    } finally {
+        jest.useRealTimers()
+    }
+})
+
+test('discovery failures are reported instead of claiming no servers are running', async () => {
+    execute.mockImplementation(() => {
+        throw new Error('process list unavailable')
+    })
+    for (const name of ['status', 'stop', 'restart']) {
+        const result = await dispatch([name])
+        expect(result.code).toBe(1)
+        expect(result.message).toContain('process list unavailable')
+    }
+    expect(process.kill).not.toHaveBeenCalled()
+    expect(start).not.toHaveBeenCalled()
+})
