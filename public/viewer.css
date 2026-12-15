@@ -70,7 +70,24 @@ h1 {
     align-items: center;
     gap: 0.5rem;
 }
+.brand {
+    flex: 1;
+    min-width: 0;
+}
+.brand:has(#header-branch:not(:empty)) h1 {
+    flex: none;
+    max-width: max(62%, 100% - 20rem);
+}
+.brand .branch {
+    color: var(--muted);
+    font: 0.8125rem var(--mono);
+    gap: 0.25rem;
+}
+.brand .branch:has(#header-branch:empty) {
+    display: none;
+}
 #connection {
+    flex: none;
     font-size: 0.75rem;
     color: var(--muted);
     gap: 0.35rem;
@@ -92,6 +109,14 @@ h1 {
     #connection {
         font-size: 0;
         gap: 0;
+    }
+}
+@media (max-width: 22rem) {
+    h1 {
+        font-size: 1rem;
+    }
+    .brand .branch svg {
+        display: none;
     }
 }
 button {
@@ -856,6 +881,8 @@ button[aria-current="true"] {
 #context .branch:has(#sidebar-branch:empty) {
     display: none;
 }
+h1,
+#header-branch,
 #sidebar-name,
 #sidebar-branch,
 #language {

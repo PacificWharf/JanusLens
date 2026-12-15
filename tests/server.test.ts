@@ -308,6 +308,10 @@ describe('Express development server', () => {
                 }
                 const run = async () => {
                     await wait(() => find('#files [data-file]') && find('#sidebar').inert)
+                    if (find('header h1').textContent !== 'workspace' ||
+                        find('#header-branch').textContent !== 'main · No commits yet' ||
+                        frame.contentDocument.title !== 'workspace — JanusLens')
+                        throw Error('Incorrect repository header or title')
                     find('#toggle').click()
                     if (!find('#sidebar-branch').offsetWidth || find('#sidebar-branch').textContent !== 'main')
                         throw Error('Missing sidebar branch')
@@ -315,6 +319,8 @@ describe('Express development server', () => {
                     find('#files [data-file]').click()
                     const trail = find('#breadcrumb')
                     await wait(() => find('#code .line') && trail.scrollLeft > 0)
+                    if (frame.contentDocument.title !== 'sample.ts — workspace — JanusLens')
+                        throw Error('Incorrect file title')
                     if (find('#code').style.fontSize !== '14px') throw Error('Unexpected default code size')
                     if (!find('#sidebar').inert || trail.textContent.trim() !== '${directory}/sample.ts' ||
                         trail.scrollWidth - trail.clientWidth - trail.scrollLeft > 1 ||
@@ -363,6 +369,9 @@ describe('Express development server', () => {
                         throw Error('Incorrect repository details')
                     list.querySelector('button:last-child strong').click()
                     await wait(() => find('#sidebar-name').textContent === 'other')
+                    if (find('header h1').textContent !== 'other' ||
+                        frame.contentDocument.title !== 'other — JanusLens')
+                        throw Error('Stale title after repository switch')
                     if (find('#settings').open) throw Error('Settings stayed open')
                     finish('passed')
                 }
@@ -958,6 +967,7 @@ describe('Express development server', () => {
         expect(response.headers.get('content-type')).toContain('text/html')
         const page = await response.text()
         expect(page).toContain('<h1>JanusLens</h1>')
+        expect(page).toContain('<title>JanusLens</title>')
         expect(page).toContain(`v${metadata.version}`)
         expect(page).toContain('aria-label="Select repository"')
         expect(page).toContain('id="refresh"')

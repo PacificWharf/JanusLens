@@ -167,11 +167,12 @@ index, commits and branches update the sidebar, open folders and review indicato
 the source, Markdown or comparison you're reading changes, **New changes available** lets you choose
 when to refresh. Until then, **Mark reviewed** still saves the version on screen.
 
-The dot beside JanusLens shows the connection state. Green means connected, amber means reconnecting
-and red means disconnected. Wider screens also show the label. After an interruption or a return
-from the background, JanusLens reconnects and checks for missed changes. **Settings → Refresh**
-works whenever HTTP is reachable, even if the WebSocket is down. It reloads the repository list, Git
-status, open folders and active document.
+The header shows the repository's directory name and current branch. The browser tab also shows the
+selected filename. The dot in the header shows the connection state. Green means connected, amber
+means reconnecting and red means disconnected. Wider screens also show the label. After an
+interruption or a return from the background, JanusLens reconnects and checks for missed changes.
+**Settings → Refresh** works whenever HTTP is reachable, even if the WebSocket is down. It reloads
+the repository list, Git status, open folders and active document.
 
 JanusLens watches ignored files such as `AGENTS.md`. It skips `node_modules`, `dist`, `coverage`,
 `.next` and `.cache` to reduce filesystem activity. You can still browse those directories. Use

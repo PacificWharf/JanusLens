@@ -647,9 +647,14 @@ previous status during a switch or error.
 
 ### Sidebar navigation (implemented)
 
-Keep the sidebar toggle, logo, name, connection state and Settings gear in the header. On narrow
-screens keep the connection dot beside the name and the status text available to assistive
-technology. Show the active repository name and branch above the sidebar tabs.
+Keep the sidebar toggle, logo, connection state and Settings gear in a single-line header. Use the
+repository's directory name and current branch from the existing viewer state. Show Detached HEAD or
+the unborn branch name with No commits yet as appropriate. On narrow screens keep the connection dot
+and accessible status text. Truncate the branch before the repository name. Keep the repository and
+branch above the sidebar tabs too.
+
+With no repository selected, use JanusLens for the heading and browser title. Otherwise use
+`repository — JanusLens` for the title or `filename — repository — JanusLens` with a file selected.
 
 Open Settings as a right-side modal drawer. Keep focus inside and support Escape, outside dismissal
 and a close button. Repository selection and manual refresh close the drawer. The font size and

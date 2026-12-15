@@ -1057,11 +1057,20 @@ const startViewer = async () => {
     mark.addEventListener('click', () => changeReview(false))
     clear.addEventListener('click', () => changeReview(true))
 
+    const heading = document.querySelector('header h1') as HTMLElement
+    const headerBranch = element('header-branch')
+    const updateTitle = (path = '') => {
+        const filename = path.slice(path.lastIndexOf('/') + 1)
+        document.title = [filename, element('name').textContent, 'JanusLens']
+            .filter(Boolean)
+            .join(' — ')
+    }
     const select = (path: string, position?: ScrollToOptions, opening = true) => {
         document.body.classList.toggle('reading', !!path)
         element('file-message').hidden = true
         pane.hidden = true
         selection = path
+        updateTitle(path)
         const icon = element('file-icon')
         icon.replaceChildren()
         if (path) {
@@ -1220,9 +1229,12 @@ const startViewer = async () => {
     const showStatus = (status: Status, replaceFiles = true) => {
         const { head, branch, files } = status
         statusFiles = files
-        element('branch').textContent = branch ?? 'Detached HEAD'
-        element('sidebar-branch').textContent = branch ?? 'Detached HEAD'
-        element('sidebar-branch').title = branch ?? 'Detached HEAD'
+        const branchName = branch ?? 'Detached HEAD'
+        headerBranch.textContent = status.unborn ? `${branchName} · No commits yet` : branchName
+        headerBranch.title = headerBranch.textContent
+        element('branch').textContent = branchName
+        element('sidebar-branch').textContent = branchName
+        element('sidebar-branch').title = branchName
         element('head').textContent = head ? head.slice(0, 9) : 'No commits yet'
         element('head').title = head ?? ''
         element('revision').hidden = false
@@ -1319,6 +1331,7 @@ const startViewer = async () => {
         element('overview').hidden = true
         element('revision').hidden = true
         element('context').hidden = true
+        headerBranch.textContent = ''
         element('sidebar-branch').textContent = ''
         element('updated').textContent = ''
         message(reloadList ? 'Loading repositories…' : 'Reading Git status…')
@@ -1330,6 +1343,9 @@ const startViewer = async () => {
                 showRepositories(list)
             }
             const selected = entries.find(({ id }) => id === picker.value)
+            heading.textContent = selected?.name ?? 'JanusLens'
+            heading.title = selected?.name ?? ''
+            if (!selected?.available || selected.id !== previous) updateTitle()
             element('repository').hidden = !selected
             element('no-repository').hidden = !!selected
             if (!selected) {
