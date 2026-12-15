@@ -10,7 +10,7 @@ A [Pacific Wharf project](https://github.com/PacificWharf/JanusLens) · [MIT lic
 [Technical specification](DEVELOPMENT.md) · [Roadmap](ROADMAP.md)
 
 > **Development status** — The CLI manages servers, listener settings and tracked repositories. The
-> browser lets you explore folders, read source files and inspect Git status on demand. Live
+> browser lets you explore folders, read source, preview Markdown and inspect Git status. Live
 > monitoring, diffs, review checkpoints and logs are planned.
 
 ## Try the CLI today
@@ -71,8 +71,7 @@ workflow applies to edits made by a person, an editor or any coding agent.
 - Filter reviewed files, leave personal notes and see which files changed again. Clear a checkpoint
   to return to Git `HEAD`. A commit that records the exact reviewed content clears the redundant
   checkpoint automatically. Unrelated commits and different content leave it intact.
-- Switch between a Markdown diff, raw source and a sanitized preview. External resources stay
-  blocked by default. The entire interface uses dark mode.
+- Compare Markdown changes in a diff alongside the existing source and rendered views.
 
 ## Track repositories
 
@@ -158,7 +157,22 @@ binary files. Deleted files remain listed until Git stops reporting the deletion
 locally. Unsupported languages and large text use plain text. Files over 50,000 lines within the
 size limit can still be copied in full.
 
-### Read-only JSON endpoints
+### Read Markdown
+
+Markdown files open in **Rendered** by default. Switch to **Source** for the original text and line
+numbers. JanusLens remembers the view in this browser. Switching uses the same loaded file, and
+**Copy entire file** always copies the Markdown source. Use **Refresh** to load edits from disk.
+
+The dark preview supports GitHub Flavored Markdown, including tables, strikethrough, read-only task
+lists and syntax highlighting for labeled code fences. Scroll wide tables and code blocks sideways.
+Relative file links open in this workspace. HTTP and HTTPS links open in a new tab when you follow
+them.
+
+Images may come from the same repository, including ignored directories. JanusLens blocks remote
+images and shows a placeholder for blocked, missing or unsupported images. Local images share the 1
+MiB file limit. Supported formats are PNG, JPEG, GIF, WebP and SVG.
+
+### Read-only repository endpoints
 
 Open [the repository list](http://127.0.0.1:9448/api/repositories) on the server machine using the
 default port. `GET /api/repositories` lists each saved root with its `id`, `name`, absolute `path`
@@ -174,7 +188,8 @@ relative to it. The response includes ignored entries regardless of browser pref
 links appear as leaves. The explorer never follows them.
 
 `GET /api/repositories/:id/file?path=src/cli.ts` returns the relative `path`, original text
-`content` and Git `ignored` flag. URL-encode the relative path when building a request. All
+`content` and Git `ignored` flag. `GET /api/repositories/:id/image?path=docs/januslens.svg` returns
+image bytes for supported files. URL-encode the repository-relative path for either request. All
 repository endpoints read the current configuration, so tracking or untracking takes effect on the
 next request.
 
@@ -321,11 +336,11 @@ are implemented, tracking changes will take effect immediately. Host or port cha
 restart.
 
 The viewer uses localStorage for this site's selected repository, sidebar mode, desktop width and
-visibility, ignored-file preference, code size and wrapping. Expanded folders and the selected file
-are saved separately for each repository. The viewer still works with storage disabled, but
-preferences may be lost. Planned checkpoints, including reviewed file content, and annotations will
-use IndexedDB on that device. Clearing site data can erase them. There is no server-side review
-account or synchronization.
+visibility, ignored-file preference, Markdown view, code size and wrapping. Expanded folders and the
+selected file are saved separately for each repository. The viewer still works with storage
+disabled, but preferences may be lost. Planned checkpoints, including reviewed file content, and
+annotations will use IndexedDB on that device. Clearing site data can erase them. There is no
+server-side review account or synchronization.
 
 ## Possible future work
 

@@ -314,7 +314,8 @@ const setupSidebar = (onOpen: () => void) => {
 }
 
 const startViewer = async () => {
-    const { renderSource, copySource } = await import('./source.js')
+    const { renderSource, copySource, highlightFence } = await import('./source.js')
+    const { isMarkdown, renderMarkdown } = await import('./markdown.js')
     const picker = element('repositories') as HTMLSelectElement
     const refresh = element('refresh') as HTMLButtonElement
     let entries: Repository[] = []
@@ -333,6 +334,9 @@ const startViewer = async () => {
     let restoreTree = 0
     const pane = element('source')
     const code = element('code')
+    const article = element('markdown')
+    const modes = element('markdown-modes')
+    let rendered = readPreference('markdown') !== 'source'
     const copy = element('copy') as HTMLButtonElement
     const smaller = element('smaller') as HTMLButtonElement
     const larger = element('larger') as HTMLButtonElement
@@ -383,6 +387,47 @@ const startViewer = async () => {
         pane.hidden = !!text
     }
 
+    const displayFile = (position?: ScrollToOptions) => {
+        const preview = !modes.hidden && rendered
+        element('raw').hidden = preview
+        article.hidden = !preview
+        element('view-rendered').setAttribute('aria-pressed', String(preview))
+        element('view-source').setAttribute('aria-pressed', String(!preview))
+        element('language').hidden = !modes.hidden
+        for (const control of [smaller, larger, element('font-size'), wrap])
+            control.hidden = preview
+        if (!original.length) {
+            fileMessage('This file is empty.')
+            return
+        }
+        if (preview && !article.hasChildNodes()) {
+            try {
+                article.append(
+                    renderMarkdown(original, selection, repoId, openFile, highlightFence)
+                )
+            } catch {
+                fileMessage('Cannot render this document. Switch to Source to read it.')
+                return
+            }
+        } else if (!preview && !code.hasChildNodes()) {
+            if ((original.match(/\r\n?|\n/g)?.length ?? 0) >= 50000) {
+                fileMessage('Too many lines to display. You can still copy the entire file.')
+                return
+            }
+            element('language').textContent = renderSource(code, selection, original)
+        }
+        fileMessage('')
+        pane.scrollTo(position ?? { top: 0, left: 0 })
+    }
+    const switchView = (preview: boolean) => {
+        if (rendered === preview) return
+        rendered = preview
+        savePreference('markdown', preview ? 'rendered' : 'source')
+        displayFile()
+    }
+    element('view-rendered').addEventListener('click', () => switchView(true))
+    element('view-source').addEventListener('click', () => switchView(false))
+
     const loadFile = async (path: string, position?: ScrollToOptions) => {
         fileRequest?.abort()
         fileRequest = new AbortController()
@@ -392,6 +437,8 @@ const startViewer = async () => {
         element('feedback').textContent = ''
         element('language').textContent = ''
         code.replaceChildren()
+        article.replaceChildren()
+        modes.hidden = true
         const status = element('file-status')
         const changes = statusFiles.filter((file) => file.path === path).flatMap(fileChanges)
         status.replaceChildren(
@@ -422,17 +469,8 @@ const startViewer = async () => {
             }
             original = data.content
             copy.disabled = false
-            if (!original.length) {
-                fileMessage('This file is empty.')
-                return
-            }
-            if ((original.match(/\r\n?|\n/g)?.length ?? 0) >= 50000) {
-                fileMessage('Too many lines to display. You can still copy the entire file.')
-                return
-            }
-            element('language').textContent = renderSource(code, path, original)
-            fileMessage('')
-            pane.scrollTo(position ?? { top: 0, left: 0 })
+            modes.hidden = !isMarkdown(path)
+            displayFile(position)
         } catch (error) {
             if (!signal.aborted)
                 fileMessage(error instanceof Error ? error.message : 'Unable to load this file.')
@@ -536,13 +574,19 @@ const startViewer = async () => {
         }
     }
     const closeDrawer = setupSidebar(ensureTree)
+    /**
+     * Keep document links and sidebar selections in the same workspace.
+     *
+     * @param path - Repository-relative file to open.
+     */
+    function openFile(path: string) {
+        select(path)
+        savePreference(`selected.${repoId}`, path)
+        closeDrawer()
+    }
     sidebar.addEventListener('click', (event) => {
         const path = (event.target as HTMLElement).closest<HTMLElement>('[data-file]')?.dataset.file
-        if (path) {
-            select(path)
-            savePreference(`selected.${repoId}`, path)
-            closeDrawer()
-        }
+        if (path) openFile(path)
     })
     const switchMode = (mode: string) => {
         for (const panel of ['explorer', 'changes']) {
@@ -606,6 +650,7 @@ const startViewer = async () => {
         fileRequest?.abort()
         original = ''
         code.replaceChildren()
+        article.replaceChildren()
         pane.hidden = true
         element('file-message').hidden = true
         active = new AbortController()

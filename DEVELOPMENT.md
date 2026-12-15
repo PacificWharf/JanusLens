@@ -62,10 +62,10 @@ Docker, a database server or an authentication framework.
 
 The CLI supports repository tracking, command discovery, argument validation, version reporting,
 configuration display and host and port updates. The configuration service initializes, reads,
-validates and atomically replaces settings. Express serves the repository and source viewer and its
-API in the foreground or through detached `start`. The CLI can inspect, stop and restart servers.
-Browser editing, log storage and monitoring remain planned. Add the remaining libraries only in the
-work items that use them.
+validates and atomically replaces settings. Express serves the repository, source and Markdown
+viewer and its API in the foreground or through detached `start`. The CLI can inspect, stop and
+restart servers. Browser editing, log storage and monitoring remain planned. Add the remaining
+libraries only in the work items that use them.
 
 ## Installation and command line
 
@@ -161,11 +161,12 @@ entry points report configuration, asset and binding failures on stderr with exi
 
 - `GET /` serves the [repository viewer](#repository-status-viewer-implemented) with the package
   version. Serve only the named assets `/januslens.svg`, `/viewer.css`, `/viewer.js`, `/source.js`
-  and `/highlight.js`. Resolve the common Highlight.js browser build from the installed
-  `@highlightjs/cdn-assets` package. No CDN or browser bundler is required.
-- TypeScript compiles `src/viewer.ts` and `src/source.ts` to modules in `dist/`. Use type-only
-  imports for server types. For direct source launches, Node strips types before serving the
-  modules. Restart after changing assets.
+  and `/markdown.js`. Serve `/highlight.js`, `/marked.js` and `/purify.js` from the installed
+  `@highlightjs/cdn-assets`, `marked` and `dompurify` packages. No CDN or browser bundler is
+  required.
+- TypeScript compiles `src/viewer.ts`, `src/source.ts` and `src/markdown.ts` to modules in `dist/`.
+  Use type-only imports for server types. For direct source launches, Node strips types before
+  serving the modules. Restart after changing assets.
 - `GET /api/status` returns the application name, version, PID and process uptime in whole seconds.
   These fields are public on the configured listener. Keep configuration and repository data out of
   this response. Process termination is available only through the operating system.
@@ -578,9 +579,9 @@ earlier file requests on selection, refresh or repository change and ignore thei
   extension. Use plain text for unknown languages, highlighting failures or text above 200,000
   UTF-16 code units. Above 50,000 logical lines, offer whole-file copy without building the rows.
 - Never insert source or generated markup into the page as HTML. Parse the highlighting output
-  separately, verify the text matches, then construct text nodes and token spans. Treat Markdown and
-  HTML as source. Use one gutter number per logical line. Keep indentation and blank lines
-  selectable and normalize line endings only for display.
+  separately, verify the text matches, then construct text nodes and token spans. The Source view
+  treats Markdown and HTML as text. Use one gutter number per logical line. Keep indentation and
+  blank lines selectable and normalize line endings only for display.
 - Wrap below 48 rem by default. Otherwise allow horizontal scrolling inside the code pane. Remember
   explicit wrapping and code size (12–24 px, initially 14 px) in `januslens.wrap` and
   `januslens.fontSize` in localStorage. Never store source text as a preference.
@@ -605,17 +606,33 @@ essential controls usable on a narrow screen without relying on hover.
 Keep presentation preferences in localStorage. Rendered text and copied source must remain faithful
 to the file. A view change must never mark content reviewed.
 
-### Markdown
+### Markdown (implemented)
 
-The initial release must support switching among diff, raw source and rendered Markdown. Parse with
-Marked and sanitize the resulting HTML with DOMPurify before display. Treat rendered output,
-highlighted code, links and embedded content as untrusted. Prevent JavaScript execution and block
-automatic external resource loads by default, including indirect requests from rendered markup.
-Sanitization alone does not establish that a resource is safe to fetch.
+Offer **Rendered** and **Source** for `.md`, `.markdown`, `.mdown`, `.mkd` and `.mkdn` files,
+case-insensitively. Default to Rendered and remember an explicit choice in `januslens.markdown`.
+Build each view from the same loaded text. Keep both only for the current selection, discard them on
+refresh or navigation and copy the original text in either mode. Keep wrapping, font size and line
+numbers in Source. Diff and review state integration remain planned.
 
-Where local resources are supported, resolve them relative to the Markdown file within the same
-tracked repository. Enforce containment and metadata exclusions on the resolved target. A blocked or
-missing resource must never trigger an unrestricted filesystem or network fetch.
+- [Render Markdown](src/markdown.ts) with Marked's GitHub Flavored Markdown support. Use
+  proportional body text, disabled task checkboxes, and monospaced inline and block code. Scroll
+  wide tables and code blocks inside the document. Apply the existing Highlight.js renderer to
+  labeled fences. Unknown languages remain text.
+- Parse into inert template content. Sanitize with DOMPurify before mounting any nodes, allowing
+  only document elements and selected attributes. Drop scripts, styles, embeds, event handlers, IDs
+  and resource-loading attributes. Remove author classes after reading fence languages. On rendering
+  failure, offer Source. Never fall back to displaying unsanitized markup.
+- Allow HTTP and HTTPS links in new tabs with `noopener noreferrer`. Handle simple same-document
+  heading fragments inside the article. Resolve relative file links against the Markdown directory
+  and use the workspace selection handler. Cross-file links open the file without navigating to a
+  fragment. Reject absolute paths, other schemes, Git metadata and references that escape the root.
+- Rebuild local image URLs only through `GET /api/repositories/:id/image?path=...`. This endpoint
+  uses the same configured root, physical path checks and 1 MiB read limit as source files. Accept
+  PNG, JPEG, GIF and WebP signatures or an SVG root in a `.svg` file. Unsupported types return 415.
+  Return image bytes with a fixed MIME type, sniffing disabled, same-origin resource policy,
+  attachment disposition and a sandboxed CSP blocking script and subresource loading. Never inline
+  repository SVG markup. Replace blocked or failed images with text. Never fetch external images,
+  including through a server proxy.
 
 ## Trust and safety
 
@@ -673,6 +690,9 @@ npm lockfile for reproducible installs.
   developer repositories, settings and credentials alone. Verify both source execution and compiled
   artifacts. A simulated disconnect or mocked platform does not establish physical device or OS
   compatibility.
+- Set `JANUSLENS_CHROMIUM` to a local Chromium executable before `npm test` to include the browser
+  integration test for Markdown. It runs headlessly with a disposable profile, an isolated
+  repository and a loopback listener. The default suite needs no browser installation.
 
 | Check                  | Purpose                                                                              |
 | ---------------------- | ------------------------------------------------------------------------------------ |

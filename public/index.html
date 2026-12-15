@@ -12,6 +12,8 @@
         <link rel="icon" href="/januslens.svg" />
         <link rel="stylesheet" href="/viewer.css" />
         <script src="/highlight.js" defer></script>
+        <script src="/marked.js" defer></script>
+        <script src="/purify.js" defer></script>
         <script type="module" src="/viewer.js"></script>
     </head>
     <body>
@@ -128,6 +130,10 @@
                     <p id="file-path"></p>
                     <span id="file-status"></span>
                     <div id="tools" role="group" aria-label="Source controls">
+                        <div id="markdown-modes" role="group" aria-label="Markdown view" hidden>
+                            <button id="view-rendered" aria-pressed="true">Rendered</button>
+                            <button id="view-source" aria-pressed="false">Source</button>
+                        </div>
                         <span id="language"></span>
                         <button
                             id="smaller"
@@ -173,7 +179,8 @@
                 </section>
                 <p id="file-message" role="status" hidden></p>
                 <div id="source" tabindex="0" role="region" aria-label="File contents" hidden>
-                    <pre><code id="code"></code></pre>
+                    <pre id="raw"><code id="code"></code></pre>
+                    <article id="markdown" hidden></article>
                 </div>
                 <div id="message" role="status" aria-live="polite">
                     <strong id="notice">Loading repositories…</strong>

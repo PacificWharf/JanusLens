@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import {
     chmodSync,
@@ -14,7 +14,9 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
+import type { Express } from 'express'
 import metadata from '../package.json' with { type: 'json' }
 import { configPath } from '../src/config.ts'
 import { startServer } from '../src/server.ts'
@@ -73,6 +75,132 @@ describe('Express development server', () => {
         const url = await serveRepositories([root])
         const [entry] = await repositories(url)
         return `${url}/${entry.id}/file`
+    }
+
+    test('serves ignored images as bounded, sandboxed resources under the current root', async () => {
+        const root = emptyRepository(join(sandbox.path, 'project'))
+        mkdirSync(join(root, 'images'))
+        writeFileSync(join(root, '.gitignore'), 'images/\n')
+        const svg = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="5"/></svg>'
+        writeFileSync(join(root, 'images', 'a #.svg'), svg)
+        const url = await serveRepositories([root])
+        const [entry] = await repositories(url)
+        const endpoint = `${url}/${entry.id}/image?path=images%2Fa%20%23.svg`
+        const response = await fetch(endpoint)
+        expect(response.status).toBe(200)
+        expect(response.headers.get('content-type')).toContain('image/svg+xml')
+        expect(response.headers.get('content-security-policy')).toContain(
+            "sandbox; default-src 'none'"
+        )
+        expect(response.headers.get('content-disposition')).toBe('attachment')
+        expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+        expect(response.headers.get('cache-control')).toBe('no-store')
+        expect(await response.text()).toBe(svg)
+        writeFileSync(file, '{}')
+        expect((await fetch(endpoint)).status).toBe(404)
+    })
+
+    test('rejects unsafe, missing, mislabelled and oversized image references', async () => {
+        const root = emptyRepository(join(sandbox.path, 'project'))
+        const outside = join(sandbox.path, 'private')
+        mkdirSync(outside)
+        writeFileSync(join(outside, 'a.gif'), 'GIF89a')
+        symlinkSync(outside, join(root, 'link'), 'junction')
+        writeFileSync(join(root, 'fake.png'), '<html>not an image</html>')
+        writeFileSync(join(root, 'huge.png'), Buffer.alloc(1024 * 1024 + 1))
+        const url = await serveRepositories([root])
+        const [entry] = await repositories(url)
+        const image = (path: string) =>
+            fetch(`${url}/${entry.id}/image?path=${encodeURIComponent(path)}`)
+        for (const path of ['.git/HEAD', '../private/a.gif', 'link/a.gif', '/invalid', '']) {
+            expect((await image(path)).status).toBe(400)
+        }
+        expect((await image('missing.gif')).status).toBe(404)
+        expect((await image('fake.png')).status).toBe(415)
+        expect((await image('huge.png')).status).toBe(413)
+    })
+
+    // Exercise real DOMPurify and browser parsing when a Chromium executable is provided.
+    const chromium = process.env.JANUSLENS_CHROMIUM
+    if (chromium) {
+        test('renders sanitized GFM, switches locally and opens relative links in the workspace', async () => {
+            const root = emptyRepository(join(sandbox.path, 'project'))
+            const source = [
+                '# Guide',
+                '',
+                '- [x] ready',
+                '',
+                '| Item |',
+                '| --- |',
+                '| **one** |',
+                '',
+                '```ts',
+                'const x = 1',
+                '```',
+                '',
+                '[open](next.txt)',
+                '![tracking](https://example.invalid/image)',
+                '[bad](javascript:alert(1))',
+                '',
+                '<iframe src="/unexpected"></iframe><img src="/unexpected" onerror="localStorage.bad=1">',
+                '<script>localStorage.bad=1</script>'
+            ].join('\n')
+            writeFileSync(join(root, 'guide.md'), source)
+            writeFileSync(join(root, 'next.txt'), 'second')
+            const base = new URL(await serveRepositories([root])).origin
+            const requests: string[] = []
+            listener!.on('request', (request) => requests.push(request.url ?? ''))
+            // Keep the driver outside the workspace and off production servers.
+            const app = listener!.listeners('request')[0] as Express
+            app.get('/test', (_request, response) =>
+                response.send(`
+                <iframe src="/" width="1024"></iframe>
+                <script>
+                let opened = false
+                const check = setInterval(() => {
+                    const doc = frames[0].document
+                    const find = selector => doc.querySelector(selector)
+                    if (!find('#file-name')) return
+                    if (find('#code').textContent === 'second') {
+                        clearInterval(check)
+                        document.body.textContent = find('#markdown-modes').hidden && !localStorage.bad ? 'passed' : 'failed'
+                    } else if (find('#markdown h1')) {
+                        const article = find('#markdown')
+                        if (article.hidden || !find('#markdown table strong') ||
+                            !find('#markdown input:checked:disabled') || !find('#markdown pre .hljs-keyword') ||
+                            !find('#markdown .image-note') || find('#markdown :is(iframe,script,img,[onerror])') ||
+                            article.querySelectorAll('a[href]').length !== 1) throw Error('Unsafe or incomplete preview')
+                        find('#view-source').click()
+                        if (!article.hidden || !find('#code').textContent.startsWith('# Guide') ||
+                            localStorage['januslens.markdown'] !== 'source') throw Error('Missing source')
+                        find('#view-rendered').click()
+                        if (!article.hidden) find('#markdown a').click()
+                    } else if (!opened && find('[data-file="guide.md"]')) {
+                        opened = true
+                        find('[data-file="guide.md"]').click()
+                    }
+                }, 50)
+                </script>`)
+            )
+            const { stdout } = await promisify(execFile)(
+                chromium,
+                [
+                    '--headless',
+                    '--disable-background-networking',
+                    '--no-first-run',
+                    `--user-data-dir=${join(sandbox.path, 'browser')}`,
+                    '--virtual-time-budget=4000',
+                    '--dump-dom',
+                    `${base}/test`
+                ],
+                { timeout: 10000 }
+            )
+            expect(stdout).toContain('<body>passed</body>')
+            expect(requests.filter((url) => url.endsWith('/file?path=guide.md'))).toHaveLength(1)
+            expect(requests.some((url) => url.includes('/image?') || url === '/unexpected')).toBe(
+                false
+            )
+        }, 15000)
     }
 
     test('reads the current text verbatim and checks tracking on every file request', async () => {
@@ -452,6 +580,11 @@ describe('Express development server', () => {
         expect(page).not.toMatch(/https?:\/\//i)
         expect(page).toContain('src="/viewer.js"')
         expect(page).toContain('src="/highlight.js"')
+        for (const asset of ['marked', 'purify', 'markdown']) {
+            const resource = await fetch(`${base}/${asset}.js`)
+            expect(resource.status).toBe(200)
+            expect(resource.headers.get('content-type')).toContain('javascript')
+        }
         expect((await fetch(`${base}/highlight.js`)).headers.get('content-type')).toContain(
             'javascript'
         )

@@ -308,6 +308,9 @@ lines, selection and whole-file copy, saved preferences and refresh with an expa
 file responses were discarded after file and repository switches. HTML fixtures stayed inert in both
 highlighted and plain-text views.
 
+**Manual mobile verification passed.** The maintainer verified highlighting, line numbers, wrapping,
+file selection and repository switching and approved the source viewer.
+
 ### 5.3 Diff viewer
 
 - [ ] **5.3.1** Select Git comparisons, read unified diffs and navigate to the previous or next
@@ -366,17 +369,23 @@ Use the [review examples](DEVELOPMENT.md#acceptance-example) to test the followi
 
 ### 7.1 Markdown views
 
-- [ ] **7.1.1** Parse Markdown with Marked and sanitize with DOMPurify before display. Verify
+- [x] **7.1.1** Parse Markdown with Marked and sanitize with DOMPurify before display. Verify
       hostile markup and links cannot execute JavaScript.
-- [ ] **7.1.2** Switch between diff, raw source and rendered preview while retaining the displayed
-      version and review state.
+- [x] **7.1.2.1** Switch between Source and Rendered without fetching the file again. Remember the
+      preference, highlight labeled fences and copy the original Markdown from either view.
+- [ ] **7.1.2.2** Integrate the diff view and preserve the displayed version and review state across
+      all three presentations.
 
 ### 7.2 Markdown resources
 
-- [ ] **7.2.1** Verify embedded content cannot automatically load external resources by default,
+- [x] **7.2.1** Verify embedded content cannot automatically load external resources by default,
       including indirect requests.
-- [ ] **7.2.2** Resolve supported local resources within the tracked root. Test missing files,
+- [x] **7.2.2** Resolve supported local resources within the tracked root. Test missing files,
       ignored paths, Git metadata and attempts to escape the repository.
+
+Linux Chromium checks of the [Markdown viewer](DEVELOPMENT.md#markdown-implemented) covered 320, 390
+and 1366 CSS pixel viewports, wide tables and code, local links and images, blocked requests,
+malicious markup, refresh, preference restoration and copying the original line endings.
 
 ### 7.3 Personal annotations
 

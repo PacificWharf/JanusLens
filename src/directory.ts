@@ -13,7 +13,7 @@ export interface DirectoryEntry {
 const metadata = (name: string) =>
     /^\.git[. ]*$/i.test(name) || (process.platform === 'win32' && /^git~\d+$/i.test(name))
 
-// Both routes walk physical components, including the final file or folder.
+// All repository reads walk physical components, including the final file or folder.
 const resolveEntry = async (root: string, path: unknown, file = false) => {
     if (typeof path !== 'string' || path.includes('\0') || win32.isAbsolute(path)) {
         throw new RangeError('Invalid repository path.')
@@ -72,14 +72,7 @@ export async function listDirectory(root: string, input: unknown = '') {
 
 const limit = 1024 * 1024
 
-/**
- * Read a single UTF-8 working-tree file without normalizing its BOM or line endings.
- *
- * @param root - Physical root selected from the current configuration.
- * @param input - Requested repository-relative file path.
- * @returns Exact text or an explicit unsupported-file result.
- */
-export async function readSource(root: string, input: unknown) {
+const readFileBytes = async (root: string, input: unknown) => {
     const { location, stats, path } = await resolveEntry(root, input, true)
     const flags = constants.O_RDONLY + (constants.O_NOFOLLOW ?? 0) + (constants.O_NONBLOCK ?? 0)
     const handle = await open(location, flags)
@@ -98,22 +91,61 @@ export async function readSource(root: string, input: unknown) {
         }
         const bytes = Buffer.concat(chunks)
         if (bytes.length > limit) return oversized
-        const unsupported = {
-            status: 415,
-            error: 'Binary or non-UTF-8 file. Only UTF-8 text is supported.'
-        }
-        if (bytes.some((byte) => byte < 9 || (byte > 13 && byte < 32))) return unsupported
-        let content
-        try {
-            content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
-        } catch {
-            return unsupported
-        }
-        const ignored = await ignoredPaths(root, [path])
-            .then((paths) => paths.has(path))
-            .catch(() => null)
-        return { path, content, ignored }
+        return { path, bytes }
     } finally {
         await handle.close()
     }
+}
+
+/**
+ * Read a single UTF-8 working-tree file without normalizing its BOM or line endings.
+ *
+ * @param root - Physical root selected from the current configuration.
+ * @param input - Requested repository-relative file path.
+ * @returns Exact text or an explicit unsupported-file result.
+ */
+export async function readSource(root: string, input: unknown) {
+    const result = await readFileBytes(root, input)
+    if ('error' in result) return result
+    const { path, bytes } = result
+    const unsupported = {
+        status: 415,
+        error: 'Binary or non-UTF-8 file. Only UTF-8 text is supported.'
+    }
+    if (bytes.some((byte) => byte < 9 || (byte > 13 && byte < 32))) return unsupported
+    let content
+    try {
+        content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+    } catch {
+        return unsupported
+    }
+    const ignored = await ignoredPaths(root, [path])
+        .then((paths) => paths.has(path))
+        .catch(() => null)
+    return { path, content, ignored }
+}
+
+/**
+ * Identify supported local images by signature. SVG is served only as a sandboxed image.
+ *
+ * @param root - Physical working-tree root.
+ * @param input - Repository-relative image path.
+ * @returns Bounded image bytes and MIME type, or an explicit file error.
+ */
+export async function readImage(root: string, input: unknown) {
+    const result = await readFileBytes(root, input)
+    if ('error' in result) return result
+    const { bytes, path } = result
+    const header = bytes.toString('latin1', 0, 12)
+    if (header.startsWith('\x89PNG\r\n\x1a\n')) return { bytes, type: 'image/png' }
+    if (header.startsWith('\xff\xd8\xff')) return { bytes, type: 'image/jpeg' }
+    if (/^GIF8[79]a/.test(header)) return { bytes, type: 'image/gif' }
+    if (header.startsWith('RIFF') && header.endsWith('WEBP')) return { bytes, type: 'image/webp' }
+    if (
+        /\.svg$/i.test(path) &&
+        /^\s*(?:<\?xml[^>]*>\s*)?<svg[\s>]/.test(bytes.toString('utf8', 0, 1024))
+    ) {
+        return { bytes, type: 'image/svg+xml' }
+    }
+    return { status: 415, error: 'Unsupported image format.' }
 }

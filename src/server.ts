@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net'
 import express from 'express'
 import metadata from '../package.json' with { type: 'json' }
 import { configPath, initializeConfig, readConfig } from './config.ts'
-import { listDirectory, readSource } from './directory.ts'
+import { listDirectory, readImage, readSource } from './directory.ts'
 import { repositoryStatus } from './git-status.ts'
 import { describeRepository } from './repository.ts'
 import { endpoint, queryStatus, type Status } from './status.ts'
@@ -32,16 +32,23 @@ export async function startServer(file = configPath()): Promise<Server> {
     const css = readFileSync(new URL('../public/viewer.css', import.meta.url))
     // Source launches also work before the first build. Packages serve tsc's output.
     const source = import.meta.filename.endsWith('.ts')
-    const highlight = readFileSync(
-        new URL(import.meta.resolve('@highlightjs/cdn-assets/highlight.min.js'))
-    )
     const app = express()
     app.disable('x-powered-by')
-    app.get('/', (_request, response) => response.type('html').send(page))
+    app.get('/', (_request, response) =>
+        response.set('X-DNS-Prefetch-Control', 'off').type('html').send(page)
+    )
     app.get('/januslens.svg', (_request, response) => response.type('image/svg+xml').send(logo))
     app.get('/viewer.css', (_request, response) => response.type('css').send(css))
-    app.get('/highlight.js', (_request, response) => response.type('js').send(highlight))
-    for (const name of ['viewer', 'source']) {
+    const libraries = {
+        highlight: new URL(import.meta.resolve('@highlightjs/cdn-assets/highlight.min.js')),
+        marked: new URL('./marked.umd.js', import.meta.resolve('marked')),
+        purify: new URL(import.meta.resolve('dompurify/purify.min.js'))
+    }
+    for (const [name, url] of Object.entries(libraries)) {
+        const script = readFileSync(url)
+        app.get(`/${name}.js`, (_request, response) => response.type('js').send(script))
+    }
+    for (const name of ['viewer', 'source', 'markdown']) {
         const script = readFileSync(
             new URL(`./${name}.${source ? 'ts' : 'js'}`, import.meta.url),
             'utf8'
@@ -62,7 +69,8 @@ export async function startServer(file = configPath()): Promise<Server> {
         '/api/repositories',
         '/api/repositories/:id/status',
         '/api/repositories/:treeId/tree',
-        '/api/repositories/:fileId/file'
+        '/api/repositories/:fileId/file',
+        '/api/repositories/:imageId/image'
     ]
     app.get(routes, async (request, response) => {
         response.set('Cache-Control', 'no-store')
@@ -76,7 +84,8 @@ export async function startServer(file = configPath()): Promise<Server> {
         }
 
         const { tracked } = settings.config
-        const id = request.params.fileId ?? request.params.treeId ?? request.params.id
+        const { imageId, fileId, treeId } = request.params
+        const id = imageId ?? fileId ?? treeId ?? request.params.id
         if (!id) {
             return response.json(
                 tracked.map((path) => ({ id: repositoryId(path), ...describeRepository(path) }))
@@ -88,13 +97,19 @@ export async function startServer(file = configPath()): Promise<Server> {
         if (!repository.available) {
             return response.status(409).json({ error: 'Tracked repository is unavailable.' })
         }
-        if (request.params.fileId) {
+        if (fileId || imageId) {
             response.set('X-Content-Type-Options', 'nosniff')
-            response.set('Content-Security-Policy', "default-src 'none'")
+            response.set('Content-Security-Policy', "sandbox; default-src 'none'")
             try {
-                const result = await readSource(root, request.query.path)
+                const read = imageId ? readImage : readSource
+                const result = await read(root, request.query.path)
                 if ('error' in result)
                     return response.status(result.status).json({ error: result.error })
+                if ('bytes' in result) {
+                    response.set('Content-Disposition', 'attachment')
+                    response.set('Cross-Origin-Resource-Policy', 'same-origin')
+                    return response.type(result.type).send(result.bytes)
+                }
                 return response.json(result)
             } catch (error) {
                 const { code } = error as NodeJS.ErrnoException
@@ -116,7 +131,7 @@ export async function startServer(file = configPath()): Promise<Server> {
                 return response.status(500).json({ error: 'Unable to read this file.' })
             }
         }
-        if (request.params.treeId) {
+        if (treeId) {
             try {
                 return response.json(await listDirectory(root, request.query.path))
             } catch (error) {

@@ -956,7 +956,7 @@ button[aria-current="true"] {
     outline: 1px solid var(--accent);
     outline-offset: -1px;
 }
-#source pre {
+#raw {
     margin: 0;
     padding: 0.75rem 0 1.5rem;
 }
@@ -1036,4 +1036,159 @@ button[aria-current="true"] {
 .hljs-symbol,
 .hljs-selector-class {
     color: #f2d28b;
+}
+
+/* Markdown view switch and document typography */
+#markdown-modes {
+    display: flex;
+    margin-right: auto;
+}
+#markdown-modes button {
+    white-space: nowrap;
+    color: var(--muted);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    padding-inline: 0.625rem;
+    border-radius: 0;
+    border-bottom: 2px solid transparent;
+}
+#markdown-modes button[aria-pressed="true"] {
+    color: #eef2fb;
+    border-color: var(--accent);
+}
+@container (max-width: 24rem) {
+    #markdown-modes button {
+        padding-inline: 0.5rem;
+    }
+}
+@container (max-width: 22.5rem) {
+    #tools:has(#markdown-modes:not([hidden])) {
+        margin-inline: -0.625rem;
+    }
+    #markdown-modes button {
+        padding-inline: 0.25rem;
+        font-size: 0.75rem;
+    }
+    #markdown-modes:not([hidden]) ~ #font-size {
+        display: none;
+    }
+    #markdown-modes:not([hidden]) ~ #wrap {
+        margin: 0;
+    }
+}
+#markdown {
+    max-width: 52rem;
+    margin-inline: auto;
+    padding: 1rem clamp(1rem, 3cqw, 2rem) 2rem;
+    color: #dce3f1;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+#markdown :is(h1, h2, h3, h4, h5, h6) {
+    display: block;
+    line-height: 1.25;
+    margin: 1.35em 0 0.55em;
+    color: #f1f5ff;
+    letter-spacing: -0.02em;
+}
+#markdown h1 {
+    font-size: clamp(1.5rem, 5cqw, 2rem);
+}
+#markdown h2 {
+    font-size: 1.35rem;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 0.3em;
+}
+#markdown h3 {
+    font-size: 1.15rem;
+}
+#markdown :is(h4, h5, h6) {
+    font-size: 1rem;
+}
+#markdown :is(h5, h6) {
+    color: var(--muted);
+}
+#markdown :is(p, ol, ul, blockquote, pre, table) {
+    margin: 0 0 1em;
+}
+#markdown > :first-child {
+    margin-top: 0;
+}
+#markdown a[href] {
+    color: var(--accent);
+    text-underline-offset: 0.18em;
+}
+#markdown ul {
+    list-style: disc;
+}
+#markdown :is(ol, ul) {
+    padding-left: 1.5em;
+}
+#markdown li :is(ol, ul) {
+    margin-bottom: 0;
+}
+#markdown li:has(> input:first-child) {
+    list-style: none;
+}
+#markdown input {
+    margin: 0 0.45rem 0 -1.35rem;
+    vertical-align: middle;
+}
+#markdown blockquote {
+    border-left: 3px solid #637dab;
+    color: #b6c5de;
+    padding-left: 0.875rem;
+}
+#markdown hr {
+    margin: 1.5rem 0;
+    border: none;
+    border-top: 1px solid #414b60;
+}
+#markdown code {
+    font-size: 0.9em;
+    padding: 0.1em 0.3em;
+    background: #212835;
+    border-radius: 0.25rem;
+}
+#markdown pre,
+#markdown table {
+    display: block;
+    overflow-x: auto;
+    scrollbar-color: #414b60 transparent;
+    max-width: 100%;
+}
+#markdown pre {
+    background: #171c25;
+    border-radius: 0.375rem;
+    padding: 0.875rem;
+    line-height: 1.5;
+    font-family: var(--mono);
+}
+#markdown pre code {
+    padding: 0;
+    background: none;
+}
+#markdown table {
+    border-collapse: collapse;
+    font-size: 0.9375rem;
+    overflow-wrap: normal;
+}
+#markdown :is(th, td) {
+    padding: 0.375rem 0.625rem;
+    border: 1px solid #354056;
+}
+#markdown th {
+    background: #1c2330;
+}
+#markdown img {
+    max-width: 100%;
+    max-height: 65vh;
+    object-fit: contain;
+    height: auto;
+    vertical-align: middle;
+}
+.image-note {
+    color: var(--muted);
+    font-size: 0.875rem;
+    font-style: italic;
 }

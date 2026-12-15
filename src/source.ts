@@ -72,7 +72,11 @@ export function displayText(text: string) {
     return text.replace(/\r\n?/g, '\n')
 }
 
-const highlight = (text: string, language: string) => {
+const highlight = (
+    text: string,
+    language: string,
+    append: (value: string, className: string) => void
+) => {
     // Limit grammar work for generated files and long minified lines.
     if (!language || text.length > 200000 || typeof hljs === 'undefined') return null
     const grammar = hljs.getLanguage(language)
@@ -82,10 +86,36 @@ const highlight = (text: string, language: string) => {
         // Only consume text and token classes. Never insert parsed nodes into the page.
         const parsed = new DOMParser().parseFromString(`<code>${value}</code>`, 'application/xml')
         if (parsed.documentElement.textContent !== text) return null
-        return { root: parsed.documentElement, name: grammar.name }
+        const walker = document.createTreeWalker(parsed.documentElement, NodeFilter.SHOW_TEXT)
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            append(node.textContent ?? '', node.parentElement?.getAttribute('class') ?? '')
+        }
+        return grammar.name
     } catch {
         return null
     }
+}
+
+const token = (text: string, className: string) => {
+    if (!className) return text
+    const span = document.createElement('span')
+    span.className = className
+    span.textContent = text
+    return span
+}
+
+/**
+ * Color a sanitized Markdown code fence with the same grammars as the source pane.
+ *
+ * @param code - Plain code element within the sanitized document.
+ * @param language - First word of the fence info string.
+ */
+export function highlightFence(code: HTMLElement, language: string) {
+    const fragment = document.createDocumentFragment()
+    const name = highlight(code.textContent, aliases.get(language) ?? language, (value, style) => {
+        fragment.append(token(value, style))
+    })
+    if (name) code.replaceChildren(fragment)
 }
 
 /**
@@ -99,7 +129,6 @@ const highlight = (text: string, language: string) => {
  */
 export function renderSource(code: HTMLElement, path: string, content: string) {
     const text = displayText(content)
-    const result = highlight(text, languageFor(path))
     const fragment = document.createDocumentFragment()
     let number = 0
     const nextLine = () => {
@@ -121,23 +150,14 @@ export function renderSource(code: HTMLElement, path: string, content: string) {
                 line.append('\n')
                 line = nextLine()
             }
-            if (piece && className) {
-                const token = document.createElement('span')
-                token.className = className
-                token.textContent = piece
-                line.append(token)
-            } else if (piece) line.append(piece)
+            if (piece) line.append(token(piece, className))
         }
     }
-    if (result) {
-        const walker = document.createTreeWalker(result.root, NodeFilter.SHOW_TEXT)
-        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-            append(node.textContent ?? '', node.parentElement?.getAttribute('class') ?? '')
-        }
-    } else append(text)
+    const name = highlight(text, languageFor(path), append)
+    if (!name) append(text)
     code.style.setProperty('--digits', String(Math.max(2, String(number).length)))
     code.replaceChildren(fragment)
-    return result?.name ?? 'Plain text'
+    return name ?? 'Plain text'
 }
 
 /**
