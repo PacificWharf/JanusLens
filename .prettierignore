@@ -1,0 +1,20 @@
+node_modules/
+dist/
+coverage/
+*.log
+*.lock
+/package-lock.json
+
+# Local documentation, attachments and runtime data
+/AGENTS.md
+/DEVELOPMENT.md
+/DEPLOYMENT.md
+/.codex-attachments/
+.env
+.env.*
+!.env.example
+/secrets/
+/config/local/
+/backups/
+/audit-reports/
+/runtime/
