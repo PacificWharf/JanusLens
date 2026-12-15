@@ -1,4 +1,5 @@
-import { execFile, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import {
     chmodSync,
@@ -11,16 +12,17 @@ import {
 } from 'node:fs'
 import { createServer, Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
+import { devNull, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
 import type { Express } from 'express'
 import metadata from '../package.json' with { type: 'json' }
 import { configPath } from '../src/config.ts'
 import { startServer } from '../src/server.ts'
 import { emptyRepository } from './repository.ts'
+
+const digest = (text: string) => createHash('sha256').update(text).digest('hex')
 
 describe('Express development server', () => {
     const host = '127.0.0.1'
@@ -140,6 +142,7 @@ describe('Express development server', () => {
             state: 'text',
             before: null,
             after: 'hello\n',
+            contentId: digest('hello\n'),
             modeChanged: false
         })
         expect(await (await fetch(`${requestUrl}&mode=staged`)).json()).toMatchObject({
@@ -163,9 +166,204 @@ describe('Express development server', () => {
         expect((await fetch(requestUrl)).status).toBe(404)
     })
 
-    // Exercise real DOMPurify and browser parsing when a Chromium executable is provided.
+    test('reports bounded working and HEAD identifiers for literal paths without accepting revisions', async () => {
+        const root = emptyRepository(join(sandbox.path, 'versions'))
+        const path = process.platform === 'win32' ? 'x #.ts' : ':(glob)file\n*.ts'
+        const url = await serveRepositories([root])
+        const [entry] = await repositories(url)
+        const endpoint = `${url}/${entry.id}/versions?path=`
+        const read = async (name: string, head = true) => {
+            const response = await fetch(
+                `${endpoint}${encodeURIComponent(name)}${head ? '&head=1' : ''}`
+            )
+            expect(response.status).toBe(200)
+            return response.json()
+        }
+        const options = {
+            cwd: root,
+            env: {
+                ...Object.fromEntries(
+                    Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))
+                ),
+                HOME: sandbox.path,
+                GIT_CONFIG_NOSYSTEM: '1',
+                GIT_CONFIG_GLOBAL: devNull
+            }
+        }
+        const put = (name: string, text: string) => writeFileSync(join(root, name), text)
+        const commit = () => {
+            execFileSync('git', ['add', '-A', '--', '.'], options)
+            execFileSync(
+                'git',
+                [
+                    '-c',
+                    'user.name=JanusLens',
+                    '-c',
+                    'user.email=test@example.invalid',
+                    'commit',
+                    '-m',
+                    'fixture'
+                ],
+                options
+            )
+        }
+        put(path, 'A')
+        put('.gitignore', 'private\n')
+        put('private', 'secret')
+        put('large', 'x'.repeat(1024 * 1024 + 1))
+        expect(await read(path)).toEqual({ path, working: digest('A') })
+        commit()
+        put(path, 'B')
+        const first = await read(path)
+        expect(first).toEqual({
+            path,
+            head: expect.any(String),
+            working: digest('B'),
+            committed: digest('A')
+        })
+        expect(await read(path, false)).toEqual({ path, working: digest('B') })
+        expect(await read('large')).toEqual({ path: 'large', head: first.head })
+        expect(await read('private')).toEqual({
+            path: 'private',
+            working: digest('secret'),
+            head: first.head,
+            committed: null
+        })
+        put('extra', '')
+        expect(await read('extra')).toMatchObject({ working: digest(''), committed: null })
+        commit()
+        put(path, 'C')
+        const next = await read(path)
+        expect(next).toMatchObject({ working: digest('C'), committed: digest('B') })
+        expect(next.head).not.toBe(first.head)
+        expect(await read('absent')).toMatchObject({ working: null, committed: null })
+        symlinkSync(sandbox.path, join(root, 'link'), 'junction')
+        for (const invalid of ['link/private', '../file', '.git/HEAD', '/absolute', '']) {
+            expect((await fetch(`${endpoint}${encodeURIComponent(invalid)}&head=1`)).status).toBe(
+                400
+            )
+        }
+    })
+
+    // Wait for an explicit result. Chromium virtual time can expire before IndexedDB opens.
     const chromium = process.env.JANUSLENS_CHROMIUM
     if (chromium) {
+        const runBrowser = async (base: string, script: string) => {
+            const app = listener!.listeners('request')[0] as Express
+            const result = Promise.withResolvers<string>()
+            app.get('/result', (request, response) => {
+                response.end()
+                result.resolve(String(request.query.value))
+            })
+            app.get('/test', (_request, response) =>
+                response.send(`
+                <iframe src="/" width="1024"></iframe>
+                <script>
+                const finish = value => fetch('/result?value=' + encodeURIComponent(value))
+                window.onerror = message => finish(message)
+                window.onunhandledrejection = event => finish(event.reason)
+                ${script}
+                </script>`)
+            )
+            const browser = spawn(
+                chromium,
+                [
+                    '--headless',
+                    '--disable-background-networking',
+                    '--no-first-run',
+                    `--user-data-dir=${join(sandbox.path, 'browser')}`,
+                    `${base}/test`
+                ],
+                { stdio: 'ignore' }
+            )
+            const closed = once(browser, 'close')
+            const timer = setTimeout(
+                () => result.reject(new Error('Browser did not finish')),
+                10000
+            )
+            try {
+                expect(await Promise.race([result.promise, closed])).toBe('passed')
+            } finally {
+                clearTimeout(timer)
+                browser.kill()
+                await closed
+            }
+        }
+        test('reviews displayed text in IndexedDB across reload, replaces and clears it, and handles rollback', async () => {
+            const root = emptyRepository(join(sandbox.path, 'review'))
+            const path = join(root, 'sample.ts')
+            writeFileSync(path, 'first\r\n')
+            writeFileSync(join(root, '.gitignore'), 'private\n')
+            writeFileSync(join(root, 'private'), '')
+            const base = new URL(await serveRepositories([root])).origin
+            const app = listener!.listeners('request')[0] as Express
+            app.get('/edit-fixture', (_request, response) => {
+                writeFileSync(path, 'second\n')
+                response.end()
+            })
+            await runBrowser(
+                base,
+                `
+                const find = selector => frames[0].document.querySelector(selector)
+                const wait = async ready => {
+                    while (!ready()) await new Promise(resolve => setTimeout(resolve, 25))
+                }
+                const check = (condition, reason) => { if (!condition) throw Error(reason) }
+                const status = value => find('#review-status')?.dataset.review === value &&
+                    !find('#clear-checkpoint').disabled
+                const sample = '[data-file="sample.ts"]'
+                const run = async () => {
+                    const {checkpoints} = await import('/review.js')
+                    await wait(() => find('#tree ' + sample))
+                    const repo = find('#repositories').value
+                    find('#tree ' + sample).click()
+                    await wait(() => !find('#mark-reviewed').disabled)
+                    await fetch('/edit-fixture')
+                    find('#mark-reviewed').click()
+                    await wait(() => status('Changed since review'))
+                    const [saved] = await checkpoints(repo)
+                    check(saved.content === 'first\\r\\n' && saved.timestamp && saved.contentId, 'Wrong snapshot')
+                    check(!(await checkpoints('other')).length, 'Wrong repository')
+                    frames[0].location.reload()
+                    await wait(() => find('#diff .addition'))
+                    check(find('#comparison').value === 'checkpoint' &&
+                        find('#diff .addition').textContent.includes('second') &&
+                        find('#diff .deletion').textContent.includes('first'), 'Wrong comparison')
+                    find('#mark-reviewed').click()
+                    await wait(() => status('Reviewed'))
+                    const records = await checkpoints(repo)
+                    check(records.length === 1 && records[0].content === 'second\\n', 'Wrong replacement')
+                    find('#hide-reviewed').click()
+                    const hidden = () => find('#files ' + sample).parentElement.hidden
+                    check(hidden(), 'Reviewed file still visible')
+                    find('#clear-checkpoint').click()
+                    await wait(() => status('Unreviewed'))
+                    check(!hidden() && !(await checkpoints(repo)).length &&
+                        find('#comparison').value === 'working', 'Clear failed')
+                    find('#view-source').click()
+                    find('#tree [data-file="private"]').click()
+                    await wait(() => find('#file-message').textContent.includes('empty'))
+                    const prototype = frames[0].IDBObjectStore.prototype
+                    const put = prototype.put
+                    prototype.put = function(...args) {
+                        const request = put.apply(this, args)
+                        request.onsuccess = () => this.transaction.abort()
+                        return request
+                    }
+                    find('#mark-reviewed').click()
+                    await wait(() => !find('#storage-error').hidden)
+                    check(status('Unreviewed') && !(await checkpoints(repo)).length, 'Failed write reported saved')
+                    prototype.put = put
+                    find('#mark-reviewed').click()
+                    await wait(() => status('Reviewed'))
+                    check((await checkpoints(repo))[0].content === '', 'Empty ignored file not saved')
+                    finish('passed')
+                }
+                run()
+            `
+            )
+        }, 15000)
+
         test('renders sanitized GFM, switches locally and opens the linked file in Diff', async () => {
             const root = emptyRepository(join(sandbox.path, 'project'))
             const source = [
@@ -194,11 +392,9 @@ describe('Express development server', () => {
             const requests: string[] = []
             listener!.on('request', (request) => requests.push(request.url ?? ''))
             // Keep the driver outside the workspace and off production servers.
-            const app = listener!.listeners('request')[0] as Express
-            app.get('/test', (_request, response) =>
-                response.send(`
-                <iframe src="/" width="1024"></iframe>
-                <script>
+            await runBrowser(
+                base,
+                `
                 let opened = false
                 const check = setInterval(() => {
                     const doc = frames[0].document
@@ -210,7 +406,7 @@ describe('Express development server', () => {
                             find('#comparison').value === 'working' && find('#diff-counts').textContent === '+2−0' &&
                             find('#diff .hljs-keyword') && !find('#diff img') &&
                             doc.querySelectorAll('#diff .gutter').length === 2
-                        document.body.textContent = correct ? 'passed' : 'failed'
+                        finish(correct ? 'passed' : 'failed')
                     } else if (find('#code').textContent.startsWith('const second')) {
                         find('#view-diff').click()
                     } else if (find('#markdown h1')) {
@@ -229,22 +425,8 @@ describe('Express development server', () => {
                         find('[data-file="guide.md"]').click()
                     }
                 }, 50)
-                </script>`)
+                `
             )
-            const { stdout } = await promisify(execFile)(
-                chromium,
-                [
-                    '--headless',
-                    '--disable-background-networking',
-                    '--no-first-run',
-                    `--user-data-dir=${join(sandbox.path, 'browser')}`,
-                    '--virtual-time-budget=4000',
-                    '--dump-dom',
-                    `${base}/test`
-                ],
-                { timeout: 10000 }
-            )
-            expect(stdout).toContain('<body>passed</body>')
             expect(requests.filter((url) => url.endsWith('/file?path=guide.md'))).toHaveLength(1)
             expect(requests.some((url) => url.includes('/image?') || url === '/unexpected')).toBe(
                 false
@@ -266,7 +448,12 @@ describe('Express development server', () => {
         expect(response.headers.get('cache-control')).toBe('no-store')
         expect(response.headers.get('content-type')).toContain('application/json')
         expect(response.headers.get('x-content-type-options')).toBe('nosniff')
-        expect(await response.json()).toEqual({ path, content, ignored: false })
+        expect(await response.json()).toEqual({
+            path,
+            content,
+            contentId: digest(content),
+            ignored: false
+        })
         expect(readFileSync(join(root, path), 'utf8')).toBe(content)
         writeFileSync(join(root, path), '')
         expect(await (await fetch(url)).json()).toMatchObject({ content: '' })
@@ -282,7 +469,12 @@ describe('Express development server', () => {
         for (const path of ['AGENTS.md', 'build/.hidden']) {
             writeFileSync(join(root, path), 'example')
             const response = await fetch(`${endpoint}?path=${path}`)
-            expect(await response.json()).toEqual({ path, content: 'example', ignored: true })
+            expect(await response.json()).toEqual({
+                path,
+                content: 'example',
+                contentId: digest('example'),
+                ignored: true
+            })
         }
     })
 
@@ -629,7 +821,7 @@ describe('Express development server', () => {
         expect(page).not.toMatch(/https?:\/\//i)
         expect(page).toContain('src="/viewer.js"')
         expect(page).toContain('src="/highlight.js"')
-        for (const asset of ['marked', 'purify', 'markdown', 'diff', 'jsdiff']) {
+        for (const asset of ['marked', 'purify', 'markdown', 'diff', 'jsdiff', 'review']) {
             const resource = await fetch(`${base}/${asset}.js`)
             expect(resource.status).toBe(200)
             expect(resource.headers.get('content-type')).toContain('javascript')

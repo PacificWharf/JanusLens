@@ -206,3 +206,38 @@ export async function readBlob(root: string, id: string, limit: number) {
     })
     return stdout
 }
+
+/**
+ * Inspect the exact path at the current tip, even for a clean working tree.
+ * Distinguish an absent file from a blob we cannot safely inspect.
+ *
+ * @param root - Configured working tree.
+ * @param path - Validated repository-relative filename.
+ * @param limit - Maximum bytes to read.
+ * @returns Pinned commit and raw file, or null for an absent path.
+ */
+export async function committedFile(root: string, path: string, limit: number) {
+    const args = gitArgs(root)
+    const options = gitOptions()
+    const { stdout } = await execute(
+        'git',
+        [...args, 'rev-parse', '--verify', '--quiet', 'HEAD'],
+        options
+    )
+    const head = stdout.trim()
+    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)) throw new Error('Invalid HEAD.')
+    const { stdout: entry } = await execute(
+        'git',
+        [...args, '--literal-pathspecs', 'ls-tree', '-z', head, '--', path],
+        options
+    )
+    if (!entry) return { head, bytes: null }
+    const [mode, type, id] = entry.slice(0, entry.indexOf('\t')).split(' ')
+    if (
+        !mode.startsWith('100') ||
+        type !== 'blob' ||
+        entry.slice(entry.indexOf('\t') + 1) !== `${path}\0`
+    )
+        return { head, bytes: undefined }
+    return { head, bytes: await readBlob(root, id, limit) }
+}

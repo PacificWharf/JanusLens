@@ -162,12 +162,12 @@ entry points report configuration, asset and binding failures on stderr with exi
 
 - `GET /` serves the [repository viewer](#repository-status-viewer-implemented) with the package
   version. Serve only the named assets `/januslens.svg`, `/viewer.css`, `/viewer.js`, `/source.js`,
-  `/diff.js` and `/markdown.js`. Serve `/highlight.js`, `/jsdiff.js`, `/marked.js` and `/purify.js`
-  from the installed `@highlightjs/cdn-assets`, `diff`, `marked` and `dompurify` packages. No CDN or
-  browser bundler is required.
-- TypeScript compiles the four viewer modules from `src/` to `dist/`. Use type-only imports for
-  server types. For direct source launches, Node strips types before serving the modules. Restart
-  after changing assets.
+  `/diff.js`, `/review.js` and `/markdown.js`. Serve `/highlight.js`, `/jsdiff.js`, `/marked.js` and
+  `/purify.js` from the installed `@highlightjs/cdn-assets`, `diff`, `marked` and `dompurify`
+  packages. No CDN or browser bundler is required.
+- TypeScript compiles the viewer modules from `src/` to `dist/`. Use type-only imports for server
+  types. For direct source launches, Node strips types before serving the modules. Restart after
+  changing assets.
 - `GET /api/status` returns the application name, version, PID and process uptime in whole seconds.
   These fields are public on the configured listener. Keep configuration and repository data out of
   this response. Process termination is available only through the operating system.
@@ -461,8 +461,9 @@ displays. Both views must agree on content, line numbers and expandable unchange
 ### Git comparisons (implemented)
 
 `GET /api/repositories/:id/diff?path=src/cli.ts&mode=working` accepts a validated relative file path
-and one of `working` (default), `unstaged` or `staged`. History and checkpoint comparisons remain
-planned. [Resolve the versions](src/git-diff.ts) from fresh status for the configured repository.
+and one of `working` (default), `unstaged` or `staged`. History remains planned. The browser handles
+checkpoint comparisons locally. [Resolve the Git versions](src/git-diff.ts) from fresh status for
+the configured repository.
 
 - Detect renames across the whole repository before selecting the exact path. Use the modes and full
   object IDs from porcelain v2 for the relevant sides. Accept no revision or object ID from the
@@ -489,6 +490,42 @@ content identifier, relevant Git baseline information and the review timestamp. 
 reference to a mutable file alone is insufficient. Support uncommitted and untracked files. Preserve
 review data through normal reloads and browser restarts. A second device has its own review state.
 
+### Browser checkpoints (implemented)
+
+[IndexedDB](src/review.ts) stores one record in `januslens.checkpoints` keyed by the configured
+repository ID and exact relative path. Each record contains the original text, SHA-256 content
+identifier, timestamp in milliseconds, Git tip and committed content identifier when available.
+Represent an accepted deletion with null content and identifier. An empty string has its own digest.
+The repository key follows the saved root path across restarts. Separate worktrees get separate
+keys. A branch switch or reuse of a path can bring back a prior checkpoint. Renames leave the
+checkpoint under the original name. No path migration or history search runs.
+
+- Capture the displayed Source text, the original text behind Rendered or the exact Diff target,
+  including the index when reviewing Staged. Enable review for a displayed empty file or a deletion
+  diff. Disable it on failed, binary, oversized or unavailable views. Keep only the latest reviewed
+  version in this browser profile and origin. Never send saved contents or digests to the server.
+- Replace records with a single put. Wait for transaction completion before reporting success. Check
+  the saved timestamp and identifier inside the deletion transaction to avoid clearing a newer
+  review. Report storage errors, retain the prior checkpoint on rollback and keep reading available
+  without IndexedDB. Site data may include sensitive contents of ignored files.
+- The source and text diff responses include the target `contentId`. Compute SHA-256 server-side
+  over the original UTF-8 bytes so ordinary HTTP on the LAN requires no secure-context browser API.
+  `GET /api/repositories/:id/versions?path=...` returns the path and working content digest. With
+  `head=1`, pin the current commit and look up its regular file using literal `git ls-tree -z` and
+  bounded raw blob reads. Return `head` and `committed` when verified. Null distinguishes absence
+  from empty text. Omit unavailable digests. Apply the existing path and 1 MiB limits. This
+  read-only query has no knowledge of a user's checkpoints.
+- At review time check the working and committed identifiers separately from the captured target. On
+  load or manual refresh verify only saved paths, in batches of six. Check committed contents again
+  when the tip differs. Remove a checkpoint only if the inspected tip agrees with status, the
+  verified committed contents differ from the original Git baseline and they match the checkpoint
+  exactly. An unborn branch starts with an absent baseline. Preserve inconclusive results. Raw line
+  endings and filter transformations count as differences.
+- Prefer **Review checkpoint** on opening a changed path. Pass the saved text and current working
+  version to the existing diff renderer, including for ignored files. Preserve explicit Git
+  comparisons on refresh. Keep the selected reading position after a save. Recompute the comparison
+  on refresh or a new selection. Abort superseded reads.
+
 ### What the reviewer accepts
 
 Bind the review action to the underlying file version used to render the view. Preserve that version
@@ -498,12 +535,12 @@ reread the latest disk contents to decide what the user just reviewed.
 
 - **Mark reviewed** saves the displayed version. Reviewing a newer displayed version replaces the
   previous checkpoint. A failed save must not claim success.
-- **Mark all displayed versions reviewed** applies the same rule to each version actually presented.
-  A filename in a list, an undisplayed file or a newer version received in the background does not
-  qualify. Never automatically accept unseen changes.
+- **Mark all displayed versions reviewed** (planned) applies the same rule to each version actually
+  presented. A filename in a list, an undisplayed file or a newer version received in the background
+  does not qualify. Never automatically accept unseen changes.
 - **Clear checkpoint** removes the selected baseline and restores comparison with Git `HEAD`.
-- **Annotate** records a basic personal note in IndexedDB for the relevant repository and file.
-  Line-level anchoring and feedback export are outside this release.
+- **Annotate** (planned) records a basic personal note in IndexedDB for the relevant repository and
+  file. Line-level anchoring and feedback export are outside this release.
 
 ### Review state and Git events
 
@@ -513,9 +550,12 @@ reread the latest disk contents to decide what the user just reviewed.
 | Reviewed             | The current version matches the saved reviewed content.                            |
 | Changed since review | The current version differs. Keep the checkpoint available as the comparison base. |
 
-Offer a filter that hides reviewed files. An edit invalidates the matching status and makes the file
-eligible for review again, even if the user has kept the older diff open. A change notification
-alone cannot establish content equality. Keep Git status visible independently of these states.
+Show ○, ✓ and ↻ respectively in Explorer and Changes. Use ? for an inconclusive check. Remember
+**Hide reviewed files** in `januslens.hideReviewed`. Hide only verified matches in Changes. Include
+changed checkpoint paths outside Git's status list without inflating Git counts. An edit invalidates
+the matching status and makes the file eligible for review again, even if the user has kept the
+older diff open. A change notification alone cannot establish content equality. Keep Git status
+visible independently of these states.
 
 When a commit records the exact reviewed content of that file, automatically clear the redundant
 checkpoint. Compare the committed file with the saved version, accounting for the relevant Git
@@ -650,7 +690,7 @@ Offer **Rendered** and **Source** for `.md`, `.markdown`, `.mdown`, `.mkd` and `
 case-insensitively. Default to Rendered and remember an explicit choice in `januslens.markdown`.
 Build each view from the same loaded text. Keep both only for the current selection, discard them on
 refresh or navigation and copy the original text in either mode. Keep wrapping, font size and line
-numbers in Source. **Diff** compares Markdown text. Review state integration remains planned.
+numbers in Source. **Diff** compares Markdown text. All three views share the file's checkpoint.
 
 - [Render Markdown](src/markdown.ts) with Marked's GitHub Flavored Markdown support. Use
   proportional body text, disabled task checkboxes, and monospaced inline and block code. Scroll
@@ -731,8 +771,9 @@ npm lockfile for reproducible installs.
 - Git comparison tests stage synthetic files, commit a baseline and create conflict entries only
   inside disposable repositories with isolated Git settings.
 - Set `JANUSLENS_CHROMIUM` to a local Chromium executable before `npm test` to include the browser
-  integration test for Markdown and Diff. It runs headlessly with a disposable profile, an isolated
-  repository and a loopback listener. The default suite needs no browser installation.
+  integration tests for Markdown, Diff and IndexedDB review. Each runs headlessly with a disposable
+  profile, an isolated repository and a loopback listener. The default suite needs no browser
+  installation.
 
 | Check                  | Purpose                                                                              |
 | ---------------------- | ------------------------------------------------------------------------------------ |
@@ -757,13 +798,10 @@ implementation details can follow the conventions above.
   Define entry formatting and byte accounting, handling of a single oversized message, error
   deduplication and rate limits, and monitor behavior on unexpected disconnection.
 - **Historical comparisons.** Define parent selection for merges and handling of missing historical
-  baselines. Decide how checkpoint matching should treat line-ending conversions and Git filters.
-- **Repository and file identity.** The current path-based HTTP ID only selects a configured root.
-  Define stable review keys across worktrees, moves, renames, path reuse and branch changes.
-  Determine how to recognize relevant commits after missed events or history changes.
-- **Review semantics.** Specify checkpoint behavior for deletions, binaries and historical views,
-  bulk eligibility for partially displayed files, note lifecycle, storage limits and quota failures.
-  Preserve the displayed-version guarantee in every case.
+  baselines.
+- **Review semantics.** Specify checkpoint behavior for historical views, bulk eligibility for
+  partially displayed files, note lifecycle, storage limits and quota failures. Preserve the
+  displayed-version guarantee in every case.
 - **Browser and protocol.** Select remaining HTTP and WebSocket contracts, debounce and reconnect
   timing, and the host and origin policy for legitimate LAN names. Account for browser storage being
   scoped to the origin when the URL changes.

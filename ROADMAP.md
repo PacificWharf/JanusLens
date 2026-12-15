@@ -343,33 +343,39 @@ Use the [review examples](DEVELOPMENT.md#acceptance-example) to test the followi
 
 ### 6.1 Browser storage and identity
 
-- [ ] **6.1.1** Key checkpoints by stable repository identity and file path. Verify isolation across
+- [x] **6.1.1** Key checkpoints by stable repository identity and file path. Verify isolation across
       repositories and devices.
-- [ ] **6.1.2** Store reconstructable content, content identifier, Git baseline and timestamp in
+- [x] **6.1.2** Store reconstructable content, content identifier, Git baseline and timestamp in
       IndexedDB. Recover uncommitted and untracked versions after reload and browser restart.
-- [ ] **6.1.3** Exercise storage failures. Verify a failed save never reports a successful review.
+- [x] **6.1.3** Exercise storage failures. Verify a failed save never reports a successful review.
 
 ### 6.2 Reviewing a displayed version
 
-- [ ] **6.2.1** Display B, let disk advance to C, then mark the file reviewed. Verify the checkpoint
+- [x] **6.2.1** Display B, let disk advance to C, then mark the file reviewed. Verify the checkpoint
       contains B and refresh compares B with C.
-- [ ] **6.2.2** Review the displayed C to replace B. Clear the checkpoint manually and verify
+- [x] **6.2.2** Review the displayed C to replace B. Clear the checkpoint manually and verify
       comparison returns to `HEAD`.
 - [ ] **6.2.3** Mark all displayed versions reviewed. Confirm unseen files and newer background
       versions remain unreviewed.
 
 ### 6.3 Review indicators and filtering
 
-- [ ] **6.3.1** Show Unreviewed, Reviewed and Changed since review independently of Git status.
-- [ ] **6.3.2** Hide reviewed files. Verify a new edit invalidates Reviewed and brings the file back
+- [x] **6.3.1** Show Unreviewed, Reviewed and Changed since review independently of Git status.
+- [x] **6.3.2** Hide reviewed files. Verify a new edit invalidates Reviewed and brings the file back
       into view.
 
 ### 6.4 Checkpoints after commits
 
-- [ ] **6.4.1** Clear a checkpoint when the commit records the exact reviewed version. Verify newer
+- [x] **6.4.1** Clear a checkpoint when the commit records the exact reviewed version. Verify newer
       working-tree edits remain visible.
-- [ ] **6.4.2** Keep the checkpoint after unrelated commits, differing content or inconclusive
+- [x] **6.4.2** Keep the checkpoint after unrelated commits, differing content or inconclusive
       comparisons. Verify unreviewed differences remain accessible on a clean working tree.
+
+Linux Chromium checks of [browser checkpoints](DEVELOPMENT.md#browser-checkpoints-implemented)
+covered 320, 390 and 1366 px viewports, staged and working versions, filtering, rollback, denied
+storage, delayed responses, separate profiles and repositories, and browser and server restarts.
+Disposable Git repositories covered matching, unrelated and differing commits. Physical devices and
+other browser engines remain part of release validation. Bulk review remains open in 6.2.3.
 
 ## Phase 7 — Markdown rendering, annotations and review tools
 
@@ -381,7 +387,7 @@ Use the [review examples](DEVELOPMENT.md#acceptance-example) to test the followi
       preference, highlight labeled fences and copy the original Markdown from either view.
 - [x] **7.1.2.2** Compare Markdown source in Diff without changing the Source or Rendered
       preference.
-- [ ] **7.1.2.3** Preserve the reviewed version and review state across all three presentations.
+- [x] **7.1.2.3** Preserve the reviewed version and review state across all three presentations.
 
 ### 7.2 Markdown resources
 

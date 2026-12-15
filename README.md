@@ -10,8 +10,8 @@ A [Pacific Wharf project](https://github.com/PacificWharf/JanusLens) · [MIT lic
 [Technical specification](DEVELOPMENT.md) · [Roadmap](ROADMAP.md)
 
 > **Development status** — The CLI manages servers, listener settings and tracked repositories. The
-> browser lets you explore folders, read source, preview Markdown, inspect Git status and compare
-> uncommitted changes. Live monitoring, review checkpoints and logs are planned.
+> browser lets you explore folders, read source, preview Markdown and compare changes against Git or
+> a personal review checkpoint. Live monitoring, annotations and logs are planned.
 
 ## Try the CLI today
 
@@ -55,7 +55,7 @@ commands exit with code 1. Invalid usage exits with code 2. Diagnostics go to st
 
 Imagine an AI coding agent editing a repository on your workstation while you review from your
 phone. You read a 200-line change, then the agent edits three more lines in the same file. A diff
-against the last commit shows the whole session again. JanusLens will let you see just those three
+against the last commit shows the whole session again. JanusLens lets you see just those three
 edits.
 
 Mark the version on your screen as reviewed to save a **checkpoint** in that browser. If a new edit
@@ -63,13 +63,32 @@ arrives while you read, the diff stays in place. Refresh when you're ready and c
 version you actually saw. No intermediate commit or special integration is required. The same
 workflow applies to edits made by a person, an editor or any coding agent.
 
+### Review one file at a time
+
+1. Open a file in Source, Rendered or Diff and choose **Mark reviewed**. The checkpoint holds the
+   exact source you saw, including the Markdown behind a preview. In a staged diff, you accept the
+   staged version. Any further edits on disk stay in the review queue.
+2. Use **Refresh** to check for edits and commits. Open a changed file to see **Review checkpoint**
+   compared with the working file. You can switch to any Git comparison in **Diff**.
+3. Choose **Mark reviewed** again to replace the checkpoint with the displayed target. **Clear**
+   removes it and resets Diff to **Working tree vs. HEAD**.
+
+In Explorer and Changes, **○** means unreviewed, **✓** means the working file matches your
+checkpoint and **↻** means it changed since review. **?** means JanusLens couldn't verify the file.
+Git decorations and counts are independent. Turn on **Hide reviewed files** in Changes to keep
+outstanding work visible. A further edit brings the file back, even if Git is clean. The same
+checkpoint workflow works for untracked and ignored files.
+
+When a new commit records the exact reviewed version, JanusLens clears the redundant checkpoint.
+Later edits remain visible against `HEAD`. Unrelated commits and different committed contents keep
+the checkpoint. Automatic checks examine the current tip on load and refresh. They don't search
+intervening history. Renaming a file leaves its checkpoint at the old path.
+
 ### Planned review tools
 
 - Receive live updates, browse history, compare selected commits or inspect the latest commit.
 - Move directly to the previous or next changed file without losing your place.
-- Filter reviewed files, leave personal notes and see which files changed again. Clear a checkpoint
-  to return to Git `HEAD`. A commit that records the exact reviewed content clears the redundant
-  checkpoint automatically. Unrelated commits and different content leave it intact.
+- Leave personal notes and mark multiple displayed versions reviewed together.
 
 ## Track repositories
 
@@ -165,6 +184,7 @@ the comparison menu to see what each step contributed.
 | **Working tree vs. HEAD** (default) | The net change from the last commit to the file on disk. |
 | **Unstaged**                        | Changes on disk relative to the Git index.               |
 | **Staged**                          | Changes in the Git index relative to the last commit.    |
+| **Review checkpoint** (when saved)  | Edits on disk since the version you reviewed.            |
 
 Green lines are additions and red lines are deletions. Stronger shading marks changed words. The two
 gutters show old and new line numbers. Expand a gap to read more than three lines of context. On
@@ -210,13 +230,14 @@ relative to it. The response includes ignored entries regardless of browser pref
 links appear as leaves. The explorer never follows them.
 
 `GET /api/repositories/:id/file?path=src/cli.ts` returns the relative `path`, original text
-`content` and Git `ignored` flag. `GET /api/repositories/:id/image?path=docs/januslens.svg` returns
-image bytes for supported files.
+`content`, SHA-256 `contentId` and Git `ignored` flag.
+`GET /api/repositories/:id/image?path=docs/januslens.svg` returns image bytes for supported files.
 
 `GET /api/repositories/:id/diff?path=src/cli.ts&mode=working` returns the selected text versions or
-a comparison state. The other modes are `unstaged` and `staged`. URL-encode file paths. All
-repository endpoints read the current configuration, so tracking or untracking takes effect on the
-next request.
+a comparison state. The other Git modes are `unstaged` and `staged`.
+`GET /api/repositories/:id/versions?path=src/cli.ts&head=1` supplies working and committed content
+identifiers. Only the browser compares checkpoints. URL-encode file paths. All repository endpoints
+read the current configuration, so tracking or untracking takes effect on the next request.
 
 ### Manage running servers
 
@@ -362,11 +383,16 @@ are implemented, tracking changes will take effect immediately. Host or port cha
 restart.
 
 The viewer uses localStorage for this site's selected repository, sidebar mode, desktop width and
-visibility, ignored-file preference, Markdown view, code size and wrapping. Expanded folders and the
-selected file are saved separately for each repository. The viewer still works with storage
-disabled, but preferences may be lost. Planned checkpoints, including reviewed file content, and
-annotations will use IndexedDB on that device. Clearing site data can erase them. There is no
-server-side review account or synchronization.
+visibility, ignored and reviewed filters, Markdown view, code size and wrapping. Expanded folders
+and the selected file are saved separately for each repository. The viewer still works with storage
+disabled, but preferences may be lost.
+
+IndexedDB keeps one checkpoint per repository and path in this browser profile for the current site.
+Returning to the same address and port restores reviews across browser and server restarts. Changing
+the scheme, hostname or port opens separate site storage. **Reviewed contents, including ignored
+files that may contain secrets, remain on this device.** The browser never sends saved versions to
+JanusLens. There is no account or synchronization. Clearing site data can erase reviews. Allow
+browser storage and check available space if a save fails.
 
 ## Possible future work
 

@@ -78,6 +78,9 @@
                     <ul id="tree" aria-label="Repository files"></ul>
                 </section>
                 <section id="changes" aria-label="Changed files" hidden>
+                    <label class="filter"
+                        >Hide reviewed files<input type="checkbox" id="hide-reviewed"
+                    /></label>
                     <ul id="files"></ul>
                 </section>
                 <div
@@ -125,6 +128,7 @@
                     <h2 id="heading" aria-live="polite">Changed files <span id="count"></span></h2>
                     <div id="counts"></div>
                 </div>
+                <p id="storage-error" role="alert" hidden></p>
                 <section id="selection" hidden aria-live="polite">
                     <div id="file-icon"></div>
                     <h2 id="file-name" tabindex="-1"></h2>
@@ -179,11 +183,26 @@
                         </button>
                         <span id="feedback" role="status"></span>
                     </div>
+                    <div id="review-bar">
+                        <span id="review-status"></span>
+                        <button id="mark-reviewed" disabled>Mark reviewed</button>
+                        <button
+                            id="clear-checkpoint"
+                            aria-label="Clear checkpoint"
+                            title="Clear checkpoint"
+                            hidden
+                        >
+                            Clear
+                        </button>
+                    </div>
                     <div id="diff-bar" hidden>
                         <select id="comparison" aria-label="Git comparison">
                             <option value="working">Working tree vs. HEAD</option>
                             <option value="unstaged">Unstaged</option>
                             <option value="staged">Staged</option>
+                            <option value="checkpoint" id="checkpoint-option" hidden>
+                                Review checkpoint
+                            </option>
                         </select>
                         <span id="diff-counts"></span>
                         <button id="split" aria-pressed="false" hidden>Side by side</button>

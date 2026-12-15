@@ -2,6 +2,7 @@
 import type { parseStatus } from './git-status.ts'
 import type { DirectoryEntry } from './directory.ts'
 import type { describeRepository } from './repository.ts'
+import type { Checkpoint, Target, Versions } from './review.ts'
 
 type Repository = ReturnType<typeof describeRepository> & { id: string }
 type Status = ReturnType<typeof parseStatus> & Repository
@@ -62,15 +63,21 @@ const label = (className: string, text: string) => {
     return span
 }
 
-const renderFile = (file: FileChange) => {
+const renderFile = (file: FileChange | string) => {
+    const path = typeof file === 'string' ? file : file.path
     const template = element('row') as HTMLTemplateElement
     const row = template.content.firstElementChild!.cloneNode(true) as HTMLElement
     const button = row.querySelector('button')!
-    button.dataset.file = file.path
+    button.dataset.file = path
     const filename = row.querySelector('.filename')!
-    const split = file.path.lastIndexOf('/') + 1
-    filename.querySelector('.directory')!.textContent = file.path.slice(0, split)
-    filename.querySelector('bdi')!.textContent = file.path.slice(split)
+    const split = path.lastIndexOf('/') + 1
+    filename.querySelector('.directory')!.textContent = path.slice(0, split)
+    filename.querySelector('bdi')!.textContent = path.slice(split)
+    if (typeof file === 'string') {
+        row.className = 'personal'
+        button.append(label('note', 'Review'))
+        return row
+    }
     if (file.originalPath) filename.after(label('original', `from ${file.originalPath}`))
 
     for (const { state, change } of fileChanges(file)) {
@@ -84,11 +91,14 @@ const renderFile = (file: FileChange) => {
     return row
 }
 
-const getJSON = async (url: string, signal: AbortSignal) => {
+const getJSON = async (url: string, signal?: AbortSignal) => {
     const response = await fetch(url, { signal })
     const data = await response.json().catch(() => null)
     if (!data) throw new Error(`Invalid server response (HTTP ${response.status}).`)
-    if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`)
+    if (!response.ok)
+        throw Object.assign(new Error(data.error || `Request failed (${response.status}).`), {
+            missing: response.status === 404 && data.missing === true
+        })
     return data
 }
 
@@ -317,6 +327,8 @@ const startViewer = async () => {
     const { renderSource, copySource, highlightFence, sourceLines } = await import('./source.js')
     const { isMarkdown, renderMarkdown } = await import('./markdown.js')
     const { prepareDiff } = await import('./diff.js')
+    const { checkpoints, saveCheckpoint, clearCheckpoint, incorporated, reviewState } =
+        await import('./review.js')
     const picker = element('repositories') as HTMLSelectElement
     const refresh = element('refresh') as HTMLButtonElement
     let entries: Repository[] = []
@@ -332,6 +344,7 @@ const startViewer = async () => {
     let selection = ''
     let fileRequest: AbortController | undefined
     let original = ''
+    let sourceId = ''
     let restoreTree = 0
     const pane = element('source')
     const code = element('code')
@@ -342,6 +355,143 @@ const startViewer = async () => {
     const diffCounts = element('diff-counts')
     const splitButton = element('split')
     let comparing = false
+    const reviews = new Map<string, Checkpoint>()
+    const working = new Map<string, string | null | undefined>()
+    const hideReviewed = element('hide-reviewed') as HTMLInputElement
+    hideReviewed.checked = readPreference('hideReviewed') === 'true'
+    const mark = element('mark-reviewed') as HTMLButtonElement
+    const clear = element('clear-checkpoint') as HTMLButtonElement
+    let currentHead: string | null | undefined
+    let target: Target | undefined
+    let storageAvailable = false
+    let saving: Promise<void> | undefined
+    const stateOf = (path: string) => reviewState(reviews.get(path), working.get(path))
+    const storageError = (text: string) => {
+        element('storage-error').textContent = text
+        element('storage-error').hidden = !text
+    }
+    const versions = async (
+        path: string,
+        includeHead: boolean,
+        signal?: AbortSignal
+    ): Promise<Versions> => {
+        const query = new URLSearchParams({ path })
+        if (includeHead) query.set('head', '1')
+        const data = await getJSON(`/api/repositories/${repoId}/versions?${query}`, signal).catch(
+            () => null
+        )
+        return data?.path === path ? data : {}
+    }
+    const verifyReviews = async (signal: AbortSignal) => {
+        const head = currentHead
+        await saving
+        if (signal.aborted) return
+        const saved = await checkpoints(repoId)
+        if (signal.aborted) return
+        storageAvailable = true
+        // Bound simultaneous requests even when many files have been reviewed.
+        for (let index = 0; index < saved.length && !signal.aborted; index += 6) {
+            await Promise.all(
+                saved.slice(index, index + 6).map(async (checkpoint) => {
+                    const { path } = checkpoint
+                    const current = await versions(path, !!head && head !== checkpoint.head, signal)
+                    if (signal.aborted) return
+                    if (current.head === head && incorporated(checkpoint, current)) {
+                        try {
+                            await clearCheckpoint(checkpoint)
+                            return
+                        } catch {
+                            if (signal.aborted) return
+                            storageError(
+                                'Could not remove a committed checkpoint. Refresh to retry.'
+                            )
+                        }
+                    }
+                    reviews.set(path, checkpoint)
+                    working.set(path, current.working)
+                })
+            )
+        }
+    }
+    const decorate = (button: HTMLElement) => {
+        const path = button.dataset.file!
+        const state = stateOf(path)
+        const marker =
+            button.querySelector<HTMLElement>('.review-symbol') ?? label('review-symbol', '')
+        marker.textContent = {
+            Unreviewed: '○',
+            Reviewed: '✓',
+            'Changed since review': '↻',
+            'Unable to verify': '?'
+        }[state]
+        marker.dataset.review = state
+        marker.title = state
+        marker.setAttribute('aria-label', state)
+        marker.hidden = !storageAvailable
+        if (!marker.parentElement) (button.querySelector('.file') ?? button).append(marker)
+        if (button.classList.contains('change-row'))
+            button.parentElement!.hidden = hideReviewed.checked && state === 'Reviewed'
+    }
+    const updateSidebar = () => {
+        const list = element('files')
+        const scroll = list.scrollTop
+        list.querySelectorAll('.personal').forEach((row) => row.remove())
+        // A differing commit can leave a clean Git tree with work still to review.
+        const gitPaths = new Set(statusFiles.map((file) => file.path))
+        for (const path of reviews.keys()) {
+            if (
+                !gitPaths.has(path) &&
+                (stateOf(path) !== 'Reviewed' || working.get(path) === null)
+            ) {
+                const row = renderFile(path)
+                row.querySelector('button')!.setAttribute(
+                    'aria-current',
+                    String(selection === path)
+                )
+                list.append(row)
+            }
+        }
+        sidebar.querySelectorAll<HTMLElement>('[data-file]').forEach(decorate)
+        if (list.querySelector('li') && !list.querySelector('li:not([hidden])'))
+            list.append(label('personal note', 'All changed files reviewed.'))
+        else if (!list.children.length) list.append(label('personal note', 'Working tree clean'))
+        list.scrollTop = scroll
+    }
+    hideReviewed.addEventListener('change', () => {
+        savePreference('hideReviewed', String(hideReviewed.checked))
+        updateSidebar()
+    })
+    const updateReview = () => {
+        const saved = reviews.get(selection)
+        const status = element('review-status')
+        const state = stateOf(selection)
+        status.textContent = storageAvailable ? state : 'Review unavailable'
+        status.dataset.review = state
+        if (saved) {
+            const date = new Date(saved.timestamp)
+            const time = document.createElement('time')
+            time.dateTime = date.toISOString()
+            time.title = date.toLocaleString()
+            time.textContent = date.toLocaleString(undefined, {
+                month: 'short',
+                day: 'numeric',
+                hour: 'numeric',
+                minute: '2-digit'
+            })
+            status.append(time)
+        }
+        const option = element('checkpoint-option') as HTMLOptionElement
+        option.hidden = !saved
+        option.disabled = !saved
+        clear.hidden = !saved
+        clear.disabled = !!saving
+        mark.title =
+            comparing && comparison.value === 'staged'
+                ? 'Review the displayed staged version'
+                : 'Review the displayed version'
+        mark.disabled =
+            !!saving || !target || !storageAvailable || saved?.contentId === target.contentId
+    }
     let split = false
     let wide = false
     let drawDiff: ((sideBySide: boolean) => void) | undefined
@@ -428,11 +578,11 @@ const startViewer = async () => {
             control.hidden = preview
     }
     const displayFile = (position?: ScrollToOptions) => {
+        target = undefined
+        updateReview()
         if (!original.length) {
             fileMessage('This file is empty.')
-            return
-        }
-        if (!article.hidden && !article.hasChildNodes()) {
+        } else if (!article.hidden && !article.hasChildNodes()) {
             try {
                 article.append(
                     renderMarkdown(original, selection, repoId, openFile, highlightFence)
@@ -448,8 +598,35 @@ const startViewer = async () => {
             }
             element('language').textContent = renderSource(code, selection, original)
         }
-        fileMessage('')
+        target = { content: original, contentId: sourceId }
+        updateReview()
+        if (original.length) fileMessage('')
         pane.scrollTo(position ?? { top: 0, left: 0 })
+    }
+    const displayDiff = (
+        path: string,
+        before: string | null,
+        after: Target,
+        position?: ScrollToOptions
+    ) => {
+        const result = prepareDiff(diff, path, before ?? '', after.content ?? '', sourceLines)
+        diffCounts.append(
+            label('plus', `+${result.additions}`),
+            label('minus', `−${result.deletions}`)
+        )
+        if (!result.additions && !result.deletions) {
+            let summary = 'Only line endings changed.'
+            if (before === null) summary = 'Empty file added.'
+            if (after.content === null) summary = 'Empty file deleted.'
+            if (before === after.content) summary = 'No changes since review.'
+            fileMessage(summary)
+        } else {
+            drawDiff = result.render
+            layoutDiff()
+            fileMessage('')
+            pane.scrollTo(position ?? { top: 0, left: 0 })
+        }
+        target = after
     }
     const loadDiff = async (path: string, signal: AbortSignal, position?: ScrollToOptions) => {
         fileMessage('Comparing versions…')
@@ -487,28 +664,18 @@ const startViewer = async () => {
         ) {
             throw new Error('Unexpected file versions.')
         }
-        const result = prepareDiff(diff, path, data.before ?? '', data.after ?? '', sourceLines)
-        diffCounts.append(
-            label('plus', `+${result.additions}`),
-            label('minus', `−${result.deletions}`)
-        )
-        if (!result.additions && !result.deletions) {
-            let summary = 'Only line endings changed.'
-            if (data.before === null) summary = 'Empty file added.'
-            if (data.after === null) summary = 'Empty file deleted.'
-            fileMessage(summary)
-            return
-        }
-        drawDiff = result.render
-        layoutDiff()
-        fileMessage('')
-        pane.scrollTo(position ?? { top: 0, left: 0 })
+        if (data.mode !== 'staged' && reviews.has(path)) working.set(path, data.contentId)
+        displayDiff(path, data.before, { content: data.after, contentId: data.contentId }, position)
     }
 
-    const loadFile = async (path: string, position?: ScrollToOptions) => {
+    const loadFile = async (path: string, position?: ScrollToOptions, opening = false) => {
         fileRequest?.abort()
         fileRequest = new AbortController()
         const { signal } = fileRequest
+        const saved = reviews.get(path)
+        if (comparison.value === 'checkpoint' && !saved) comparison.value = 'working'
+        target = undefined
+        updateReview()
         original = ''
         copy.disabled = true
         element('feedback').textContent = ''
@@ -537,29 +704,63 @@ const startViewer = async () => {
         )
         fileMessage('Loading file…')
         try {
-            if (comparing) {
+            const prefer = opening && !!saved
+            if (comparing && comparison.value !== 'checkpoint' && !prefer) {
                 await loadDiff(path, signal, position)
                 return
             }
             const data = await getJSON(
                 `/api/repositories/${encodeURIComponent(repoId)}/file?path=${encodeURIComponent(path)}`,
                 signal
-            )
+            ).catch((error) => {
+                if (saved && !signal.aborted) working.set(path, error.missing ? null : undefined)
+                if (saved && error.missing && (prefer || comparing))
+                    return { path, content: null, contentId: null }
+                throw error
+            })
             if (signal.aborted) return
-            if (data.path !== path || typeof data.content !== 'string')
+            if (data.path !== path || (data.content !== null && typeof data.content !== 'string'))
                 throw new Error('Unexpected file response.')
+            if (saved) {
+                working.set(path, data.contentId)
+                if (prefer && (data.content !== saved.content || data.content === null)) {
+                    comparing = true
+                    comparison.value = 'checkpoint'
+                    showControls()
+                }
+                if (comparing && comparison.value !== 'checkpoint') {
+                    await loadDiff(path, signal, position)
+                    return
+                }
+            }
             if (!changes.length) {
                 let state = data.ignored ? 'Ignored' : 'Unchanged'
+                if (data.content === null) state = 'Missing'
                 if (data.ignored === null || element('revision').hidden)
                     state = 'Status unavailable'
                 status.textContent = state
             }
+            if (comparing && saved) {
+                displayDiff(
+                    path,
+                    saved.content,
+                    { content: data.content, contentId: data.contentId },
+                    position
+                )
+                return
+            }
             original = data.content
+            sourceId = data.contentId
             copy.disabled = false
             displayFile(position)
         } catch (error) {
             if (!signal.aborted)
                 fileMessage(error instanceof Error ? error.message : 'Unable to load this file.')
+        } finally {
+            if (!signal.aborted) {
+                updateReview()
+                if (reviews.has(path)) updateSidebar()
+            }
         }
     }
 
@@ -585,7 +786,63 @@ const startViewer = async () => {
     })
     comparison.addEventListener('change', () => loadFile(selection))
 
-    const select = (path: string, position?: ScrollToOptions) => {
+    const changeReview = (remove: boolean) => {
+        const path = selection
+        const repository = repoId
+        const snapshot = target
+        const previous = reviews.get(path)
+        const { signal } = active!
+        const baseline = currentHead
+        if (saving || !storageAvailable) return
+        storageError('')
+        const change = async () => {
+            if (remove && previous) {
+                await clearCheckpoint(previous)
+                if (signal.aborted) return
+                reviews.delete(path)
+                working.delete(path)
+                if (path === selection) {
+                    comparison.value = 'working'
+                    if (comparing || !target) loadFile(path)
+                }
+            } else if (snapshot) {
+                // Only the displayed target supplies content. Newer disk bytes can
+                // change the status but cannot become the accepted version.
+                const timestamp = Date.now()
+                const current = await versions(path, !!baseline)
+                const checkpoint: Checkpoint = {
+                    ...snapshot,
+                    repository,
+                    path,
+                    timestamp,
+                    head: current.head ?? baseline,
+                    baseline: baseline === null ? null : current.committed
+                }
+                await saveCheckpoint(checkpoint)
+                if (signal.aborted) return
+                reviews.set(path, checkpoint)
+                working.set(path, current.working)
+            }
+            updateSidebar()
+        }
+        saving = change()
+            .catch(() => {
+                storageError(
+                    remove
+                        ? 'Could not clear checkpoint. Refresh and retry.'
+                        : 'Checkpoint not saved. Check browser storage permissions and free space.'
+                )
+            })
+            .finally(() => {
+                saving = undefined
+                updateReview()
+            })
+        updateReview()
+    }
+    mark.addEventListener('click', () => changeReview(false))
+    clear.addEventListener('click', () => changeReview(true))
+
+    const select = (path: string, position?: ScrollToOptions, opening = true) => {
         document.body.classList.toggle('reading', !!path)
         element('file-message').hidden = true
         pane.hidden = true
@@ -598,7 +855,7 @@ const startViewer = async () => {
         icon.replaceChildren()
         if (path) {
             icon.append(fileIcon(path))
-            loadFile(path, position)
+            loadFile(path, position, opening)
         }
         for (const button of sidebar.querySelectorAll<HTMLElement>('[data-file]')) {
             button.setAttribute('aria-current', String(button.dataset.file === path))
@@ -656,7 +913,10 @@ const startViewer = async () => {
                 item.append(button)
                 list.append(item)
                 if (entry.directory) folderToggle(button, entry)
-                else button.setAttribute('aria-current', String(entry.path === selection))
+                else {
+                    button.setAttribute('aria-current', String(entry.path === selection))
+                    decorate(button)
+                }
             }
             if (!list.childElementCount) list.append(label('note', 'Empty directory'))
         } catch {
@@ -740,11 +1000,9 @@ const startViewer = async () => {
         )
         const rows = document.createDocumentFragment()
         for (const file of files) rows.append(renderFile(file))
-        if (!files.length) {
-            rows.append(label('note', 'Working tree clean'))
-            element('counts').append(label('state staged', 'Working tree clean'))
-        }
+        if (!files.length) element('counts').append(label('state staged', 'Working tree clean'))
         element('files').replaceChildren(rows)
+        updateSidebar()
         element('overview').hidden = false
         element('updated').textContent = `Updated ${new Date().toLocaleTimeString()}`
         message('')
@@ -752,6 +1010,7 @@ const startViewer = async () => {
 
     const load = async (reloadList: boolean) => {
         const previous = repoId
+        const reviewedTarget = target && reviews.get(selection)?.contentId === target.contentId
         const scroll = { tree: tree.scrollTop, files: element('files').scrollTop }
         const position = { top: pane.scrollTop, left: pane.scrollLeft }
         active?.abort()
@@ -768,6 +1027,11 @@ const startViewer = async () => {
         refresh.disabled = true
         repoId = ''
         statusFiles = []
+        currentHead = undefined
+        storageAvailable = false
+        reviews.clear()
+        working.clear()
+        storageError('')
         tree.replaceChildren()
         element('files').replaceChildren()
         element('total').textContent = ''
@@ -816,14 +1080,23 @@ const startViewer = async () => {
             repoId = id
             if (id !== previous) expanded = expandedFolders(id)
             message('Reading Git status…')
-            const status: Status = await getJSON(
-                `/api/repositories/${encodeURIComponent(id)}/status`,
-                signal
-            )
-            if (signal.aborted) return
-            if (status.id !== id || !Array.isArray(status.files)) {
-                throw new Error('Unexpected repository status.')
+            let status: Status
+            try {
+                status = await getJSON(`/api/repositories/${encodeURIComponent(id)}/status`, signal)
+                if (signal.aborted) return
+                if (status.id !== id || !Array.isArray(status.files)) {
+                    throw new Error('Unexpected repository status.')
+                }
+                currentHead = status.head
+            } finally {
+                await verifyReviews(signal).catch(() => {
+                    if (!signal.aborted)
+                        storageError(
+                            'Cannot read IndexedDB. Allow browser storage and refresh to use checkpoints.'
+                        )
+                })
             }
+            if (signal.aborted) return
             showStatus(status)
         } catch (error) {
             if (signal.aborted) return
@@ -837,7 +1110,7 @@ const startViewer = async () => {
                     restoreTree = same ? scroll.tree : 0
                     element('files').scrollTop = same ? scroll.files : 0
                     element('selection').hidden = false
-                    if (same) select(selection, position)
+                    if (same) select(selection, position, reviewedTarget && !comparing)
                     else select(readPreference(`selected.${repoId}`) ?? '')
                     ensureTree()
                 } else document.body.classList.remove('reading')

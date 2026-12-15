@@ -410,7 +410,7 @@ main,
     font-size: 0.8125rem;
     cursor: pointer;
 }
-#ignored {
+.filter input {
     appearance: none;
     background: #485166;
     border-radius: 20px;
@@ -419,7 +419,7 @@ main,
     margin: 0;
     cursor: pointer;
 }
-#ignored::after {
+.filter input::after {
     content: "";
     display: block;
     width: 12px;
@@ -428,10 +428,10 @@ main,
     border-radius: 50%;
     background: white;
 }
-#ignored:checked {
+.filter input:checked {
     background: var(--accent);
 }
-#ignored:checked::after {
+.filter input:checked::after {
     transform: translateX(14px);
     background: #132342;
 }
@@ -765,6 +765,7 @@ button[aria-current="true"] {
 
 /* Compact workspace while a file is open. */
 #tools,
+#review-bar,
 #file-status,
 .reading #path,
 .reading #overview,
@@ -1206,6 +1207,59 @@ button[aria-current="true"] {
     font-style: italic;
 }
 
+/* Personal review status stays separate from Git colors and change letters. */
+.reading #review-bar {
+    display: flex;
+    align-items: center;
+    grid-column: 1/-1;
+    border-top: 1px solid var(--line);
+    font-size: 0.8125rem;
+    color: var(--muted);
+}
+#review-status {
+    margin-right: auto;
+}
+#review-status time {
+    display: block;
+    font-size: 0.6875rem;
+    color: var(--muted);
+}
+#review-bar button {
+    padding: 0 0.5rem;
+    color: var(--accent);
+    white-space: nowrap;
+}
+#review-bar button:disabled {
+    cursor: default;
+    color: var(--muted);
+}
+#storage-error {
+    color: #ffb8aa;
+    padding: 0.375rem 0.875rem;
+    font-size: 0.8125rem;
+}
+.review-symbol {
+    font-size: 0.875rem;
+    line-height: 1.4;
+    color: #8492ab;
+    flex: none;
+}
+[data-review="Reviewed"] {
+    color: #82dfc4;
+}
+[data-review="Changed since review"] {
+    color: #ffc677;
+}
+@container (min-width: 42rem) {
+    #review-status time {
+        display: inline;
+        margin-left: 0.65rem;
+        font-size: inherit;
+    }
+    .reading #selection:has(#review-bar) {
+        padding-bottom: 0;
+    }
+}
 /* Comparison toolbar and line grids */
 #diff-bar {
     grid-column: 1/-1;

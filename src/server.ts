@@ -7,13 +7,40 @@ import type { AddressInfo } from 'node:net'
 import express from 'express'
 import metadata from '../package.json' with { type: 'json' }
 import { configPath, initializeConfig, readConfig } from './config.ts'
-import { listDirectory, readImage, readSource } from './directory.ts'
+import {
+    fileLimit,
+    listDirectory,
+    readFileBytes,
+    readImage,
+    readSource,
+    repositoryPath
+} from './directory.ts'
 import { compareFile } from './git-diff.ts'
-import { repositoryStatus } from './git-status.ts'
+import { committedFile, repositoryStatus } from './git-status.ts'
 import { describeRepository } from './repository.ts'
 import { endpoint, queryStatus, type Status } from './status.ts'
 
 const repositoryId = (path: string) => createHash('sha256').update(path).digest('base64url')
+// Web Crypto is unavailable on many phones over plain HTTP on a LAN.
+const contentId = (value: string | Buffer | null) =>
+    value === null ? null : createHash('sha256').update(value).digest('hex')
+
+const fileVersions = async (root: string, input: unknown, includeHead: boolean) => {
+    const path = repositoryPath(input)
+    const file = await readFileBytes(root, path).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return null
+        throw error
+    })
+    const working = file && ('bytes' in file ? contentId(file.bytes) : undefined)
+    if (!includeHead) return { path, working }
+    const tip = await committedFile(root, path, fileLimit).catch(() => undefined)
+    return {
+        path,
+        working,
+        head: tip?.head,
+        committed: tip?.bytes === undefined ? undefined : contentId(tip.bytes)
+    }
+}
 
 /**
  * Serve the repository viewer on the configured listener without changing the working directory.
@@ -50,7 +77,7 @@ export async function startServer(file = configPath()): Promise<Server> {
         const script = readFileSync(url)
         app.get(`/${name}.js`, (_request, response) => response.type('js').send(script))
     }
-    for (const name of ['viewer', 'source', 'markdown', 'diff']) {
+    for (const name of ['viewer', 'source', 'markdown', 'diff', 'review']) {
         const script = readFileSync(
             new URL(`./${name}.${source ? 'ts' : 'js'}`, import.meta.url),
             'utf8'
@@ -71,6 +98,7 @@ export async function startServer(file = configPath()): Promise<Server> {
         '/api/repositories',
         '/api/repositories/:id/status',
         '/api/repositories/:treeId/tree',
+        '/api/repositories/:versionId/versions',
         '/api/repositories/:diffId/diff',
         '/api/repositories/:fileId/file',
         '/api/repositories/:imageId/image'
@@ -87,8 +115,8 @@ export async function startServer(file = configPath()): Promise<Server> {
         }
 
         const { tracked } = settings.config
-        const { imageId, fileId, treeId, diffId } = request.params
-        const id = diffId ?? imageId ?? fileId ?? treeId ?? request.params.id
+        const { imageId, fileId, treeId, diffId, versionId } = request.params
+        const id = versionId ?? diffId ?? imageId ?? fileId ?? treeId ?? request.params.id
         if (!id) {
             return response.json(
                 tracked.map((path) => ({ id: repositoryId(path), ...describeRepository(path) }))
@@ -100,15 +128,22 @@ export async function startServer(file = configPath()): Promise<Server> {
         if (!repository.available) {
             return response.status(409).json({ error: 'Tracked repository is unavailable.' })
         }
-        if (fileId || imageId || diffId) {
+        if (fileId || imageId || diffId || versionId) {
             response.set('X-Content-Type-Options', 'nosniff')
             response.set('Content-Security-Policy', "sandbox; default-src 'none'")
             try {
+                if (versionId) {
+                    return response.json(
+                        await fileVersions(root, request.query.path, request.query.head === '1')
+                    )
+                }
                 if (diffId) {
                     const diff = await compareFile(root, request.query.path, request.query.mode)
                     if ('error' in diff)
                         return response.status(diff.status).json({ error: diff.error })
-                    return response.json(diff)
+                    return response.json(
+                        'after' in diff ? { ...diff, contentId: contentId(diff.after) } : diff
+                    )
                 }
                 const read = imageId ? readImage : readSource
                 const result = await read(root, request.query.path)
@@ -119,7 +154,7 @@ export async function startServer(file = configPath()): Promise<Server> {
                     response.set('Cross-Origin-Resource-Policy', 'same-origin')
                     return response.type(result.type).send(result.bytes)
                 }
-                return response.json(result)
+                return response.json({ ...result, contentId: contentId(result.content) })
             } catch (error) {
                 const { code } = error as NodeJS.ErrnoException
                 if (error instanceof RangeError || code === 'ELOOP') {
@@ -137,9 +172,10 @@ export async function startServer(file = configPath()): Promise<Server> {
                         .json({ error: 'Git was not found on the server PATH.' })
                 }
                 if (code === 'ENOENT' || code === 'ENOTDIR') {
-                    return response
-                        .status(404)
-                        .json({ error: 'File not found. It may have been moved or deleted.' })
+                    return response.status(404).json({
+                        error: 'File not found. It may have been moved or deleted.',
+                        missing: code === 'ENOENT'
+                    })
                 }
                 if (code === 'EACCES' || code === 'EPERM') {
                     return response
