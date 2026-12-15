@@ -9,10 +9,9 @@ A live, local-first code review workspace for iterative development.
 A [Pacific Wharf project](https://github.com/PacificWharf/JanusLens) · [MIT license](LICENSE) ·
 [Technical specification](DEVELOPMENT.md) · [Roadmap](ROADMAP.md)
 
-> **Development status** — The CLI displays the saved configuration, prints its path, updates the
-> host and port, displays help and reports its version. A foreground development server serves a
-> status page. Background server commands, repository monitoring, diagnostics and the review
-> workspace are planned.
+> **Development status** — The CLI starts the server in the background, manages host and port
+> settings, displays help and reports its version. The server provides a status page and logo. Stop,
+> restart, status, repository monitoring, diagnostics and the review workspace are planned.
 
 ## Try the CLI today
 
@@ -31,18 +30,19 @@ node src/cli.ts version
 With development dependencies installed, `npm run build` produces `dist/cli.js`. Try
 `node dist/cli.js help` for the same menu. No server or tracked repository is needed.
 
-| Command                          | Available now                                |
-| -------------------------------- | -------------------------------------------- |
-| `januslens` or `januslens help`  | Show the main menu.                          |
-| `januslens help <command>`       | Explain any command, including planned ones. |
-| `januslens config`               | Print the saved configuration JSON.          |
-| `januslens config --path`        | Print only the absolute configuration path.  |
-| `januslens config --host <host>` | Save a listening address or hostname.        |
-| `januslens config --port <port>` | Save a listening port.                       |
-| `januslens version`              | Print the package version.                   |
+| Command                          | Available now                                    |
+| -------------------------------- | ------------------------------------------------ |
+| `januslens` or `januslens help`  | Show the main menu.                              |
+| `januslens help <command>`       | Explain any command, including planned ones.     |
+| `januslens start`                | Start the server and report its address and PID. |
+| `januslens config`               | Print the saved configuration JSON.              |
+| `januslens config --path`        | Print only the absolute configuration path.      |
+| `januslens config --host <host>` | Save a listening address or hostname.            |
+| `januslens config --port <port>` | Save a listening port.                           |
+| `januslens version`              | Print the package version.                       |
 
 Use `help` and `version` as commands. The flags `--help` and `--version` are unsupported. Successful
-commands write to standard output and exit with code 0. Initialization failures and unavailable
+commands write to standard output and exit with code 0. Operational failures and unavailable
 commands exit with code 1. Invalid usage exits with code 2. Diagnostics go to standard error.
 
 ## What changed since I last looked?
@@ -69,23 +69,43 @@ workflow applies to edits made by a person, an editor or any coding agent.
 - Switch between a Markdown diff, raw source and a sanitized preview. External resources stay
   blocked by default. The entire interface uses dark mode.
 
-## Run the development server
+## Run the server
 
 > **Trusted networks only.** The default `0.0.0.0:9448` listens on every IPv4 interface without
 > authentication. The development server exposes only a status page and the JanusLens logo. For
 > access from this machine only, run `node src/cli.ts config --host 127.0.0.1` before starting.
 
-From the checkout with development dependencies installed, run the server in the foreground.
+With the CLI linked, run `januslens start` from any directory. From a checkout with dependencies
+installed, use `node src/cli.ts start` or, after building, `node dist/cli.js start`.
+
+The command waits for the listener, prints its address and process ID (PID), then returns control to
+the terminal. The detached process runs independently of the terminal or SSH connection. An occupied
+port produces an error without switching ports. Repeating `start` reports the existing instance,
+even after a settings change. New host and port settings apply on the next launch.
+
+With the defaults, open [http://127.0.0.1:9448/](http://127.0.0.1:9448/) on the same machine. The
+dark page shows the version and confirms that the server answered the request.
+
+### Stop a background server manually
+
+Until `januslens stop` is available, use the PID printed at startup. The record in
+`runtime/instance.json` beside `config.json` can outlive the server. **Verify the process before
+terminating it.** Check for Node running the JanusLens `dist/server.js` or `src/server.ts` entry
+point and confirm it owns the expected listener. Substitute the numeric PID below.
+
+- Linux or macOS — inspect `ps -p <PID> -o pid=,args=`, then use `kill -TERM <PID>`.
+- Windows — inspect the command line in Task Manager's Details tab, then use
+  `Stop-Process -Id <PID>` in PowerShell.
+
+### Foreground development
+
+For an interactive server, run the following from the checkout.
 
 ```sh
 npm run dev
 ```
 
-Wait for `JanusLens listening on` and open [http://127.0.0.1:9448/](http://127.0.0.1:9448/) on the
-same machine with the default settings. If you configured another address or port, use those
-settings. The dark page shows the version and confirms that the server answered the request. Press
-Ctrl+C to stop. Restart the command after changing the configuration. If the port is in use, startup
-fails without switching ports.
+Press Ctrl+C to stop the foreground process. Both launch modes recognize the same running instance.
 
 ### Network access for the planned review workspace
 
@@ -116,23 +136,19 @@ januslens start
 For temporary execution, `npx januslens` will show help and `npx januslens start` will start the
 server. The following operations are planned.
 
-| Command                    | Intended behavior                                                           |
-| -------------------------- | --------------------------------------------------------------------------- |
-| `januslens start`          | Start the server in the background from any directory using saved settings. |
-| `januslens stop`           | Shut down gracefully.                                                       |
-| `januslens restart`        | Stop the server and start it again.                                         |
-| `januslens status`         | Report the server's current state.                                          |
-| `januslens track [path]`   | Track the repository containing the current directory or given path.        |
-| `januslens untrack [path]` | Remove that repository from the tracked list without touching its files.    |
-| `januslens list`           | List tracked repositories.                                                  |
-| `januslens logs [count]`   | Show the most recent 20 entries by default, or up to the requested count.   |
-| `januslens logs all`       | Show all retained entries.                                                  |
-| `januslens monitor`        | Follow new log messages over WebSockets.                                    |
+| Command                    | Intended behavior                                                         |
+| -------------------------- | ------------------------------------------------------------------------- |
+| `januslens stop`           | Shut down gracefully.                                                     |
+| `januslens restart`        | Stop the server and start it again.                                       |
+| `januslens status`         | Report the server's current state.                                        |
+| `januslens track [path]`   | Track the repository containing the current directory or given path.      |
+| `januslens untrack [path]` | Remove that repository from the tracked list without touching its files.  |
+| `januslens list`           | List tracked repositories.                                                |
+| `januslens logs [count]`   | Show the most recent 20 entries by default, or up to the requested count. |
+| `januslens logs all`       | Show all retained entries.                                                |
+| `januslens monitor`        | Follow new log messages over WebSockets.                                  |
 
-`start` will return control to the terminal after confirming startup. Failures, including an
-occupied port, will be reported directly without switching ports. The detached server will survive
-closing the terminal or disconnecting SSH, with no external process manager required. Repeated
-starts or stops will be harmless. Stale runtime data or a reused process ID must never cause an
+Repeated stops will be harmless. Stale runtime data or a reused process ID must never cause an
 unrelated process to be stopped.
 
 Tracking and untracking will work with the server stopped. Paths can be relative or absolute and

@@ -62,9 +62,9 @@ Docker, a database server or an authentication framework.
 
 The CLI supports command discovery, argument validation, version reporting, configuration display
 and host and port updates. The configuration service initializes, reads, validates and atomically
-replaces settings. Express serves a development status page. Background lifecycle commands, browser
-editing, tracking, log storage and monitoring remain planned. Add the remaining libraries only in
-the work items that use them.
+replaces settings. Express serves a status page in the foreground or through detached `start`. Stop,
+restart, status, browser editing, tracking, log storage and monitoring remain planned. Add the
+remaining libraries only in the work items that use them.
 
 ## Installation and command line
 
@@ -78,7 +78,7 @@ checkout.
 | Invocation                       | Behavior                                                                   | Availability |
 | -------------------------------- | -------------------------------------------------------------------------- | ------------ |
 | `januslens`                      | Display the main help menu.                                                | Implemented  |
-| `januslens start`                | Start a detached server using persisted settings.                          | Planned      |
+| `januslens start`                | Start a detached server using persisted settings.                          | Implemented  |
 | `januslens stop`                 | Shut down the running server gracefully.                                   | Planned      |
 | `januslens restart`              | Stop and start the server.                                                 | Planned      |
 | `januslens status`               | Report server state.                                                       | Planned      |
@@ -142,7 +142,8 @@ stopped. Untracking never modifies or deletes repository files.
 
 Run `npm run dev` from the checkout or `node dist/server.js` after building. Direct execution of
 [the server module](src/server.ts) runs in the foreground until interrupted with Ctrl+C. Importing
-it does not open a listener. The public `januslens start` command remains planned.
+it does not open a listener. Both launch modes check for an existing instance. The programmatic
+`startServer` function leaves instance registration to its caller.
 
 `startServer(file?)` initializes missing settings and reads the validated configuration before
 binding Express to the configured host and port. The defaults are `0.0.0.0:9448`. The promise
@@ -155,16 +156,39 @@ existing logo. Both assets resolve relative to the module and are included in th
 two routes expose no configuration or repository data. The page indicates a successful request and
 does not poll for changes. Restart the development server to pick up new settings.
 
-## Background server lifecycle (planned)
+## Background server lifecycle
 
 Support Linux, Windows and macOS without an external process manager.
 
-- `start` must work from any directory. Launch a detached process and wait for confirmation that the
-  server is ready before reporting success and releasing the terminal. Report startup failures
-  directly to the invoking CLI on stderr with a nonzero exit code. Identify an occupied port and
-  never silently select another. Closing the terminal or losing SSH must leave the server running.
-- Starting an already running instance must be harmless and must not create a duplicate. `status`
-  reports the current server state without changing it.
+### Detached startup and identity (implemented)
+
+[`januslens start`](src/cli/start.ts) uses Node's `fork` with a detached process, ignored terminal
+streams and a private IPC channel for one startup report. It resolves the server relative to the CLI
+module and runs it from the configuration directory. The CLI waits for the Express listener and
+instance registration before printing the bound address and PID. It disconnects IPC and unreferences
+the child so the server can outlive the terminal or SSH connection. Host policies that terminate all
+processes at logout can still end the session's background work.
+
+Startup errors go directly to stderr with exit code 1. If no report arrives within 15 seconds, the
+CLI terminates only its own unconfirmed child. There is no persistent log. A registration failure
+closes the HTTP listener. An occupied HTTP port never triggers a fallback port.
+
+[Instance discovery](src/instance.ts) uses `runtime/instance.json` under the directory containing
+`config.json`. The server publishes this separate record once by atomic replacement. It contains the
+PID, a random per-launch UUID, the bound HTTP address and port, and a separate OS-assigned identity
+port. On Unix, new runtime directories request mode `0700` and records `0600`.
+
+The identity socket binds only to `127.0.0.1`. It sends a greeting with the live instance details
+and closes. It accepts no commands. The CLI sends no data to a possibly stale port. A matching
+greeting within one second identifies the running instance even if saved settings changed. Repeated
+starts report that instance. When simultaneous launches compete for the same HTTP port, the losing
+process rechecks identity before reporting a conflict. Stale records can remain after exit and are
+replaced on successful startup. No process receives a signal based on a saved PID. There is no
+management route on the HTTP listener.
+
+### Remaining lifecycle commands (planned)
+
+- `status` reports the current server state without changing it.
 - `stop` requests graceful shutdown. Stopping an already stopped instance is harmless. `restart`
   completes shutdown before starting a fresh instance with saved settings.
 - Confirm the identity of the JanusLens instance before shutdown or restart. A PID alone is
@@ -471,10 +495,10 @@ automatically. Apply the following protections even on a trusted network.
   helpers during inspection.
 - Treat filenames, commit messages, diffs, source, annotations and Markdown as data throughout the
   rendering pipeline. Keep private code and credentials out of external requests and diagnostics.
-- Limit intentional server-side writes to application configuration. Inspection must leave
-  repository content, staging and history alone. This is an initial scope restriction. Avoid
-  building either a speculative write API or a permanent architectural barrier to separately
-  approved Git management.
+- Limit intentional server-side writes to application configuration and local instance metadata.
+  Inspection must leave repository content, staging and history alone. This is an initial scope
+  restriction. Avoid building either a speculative write API or a permanent architectural barrier to
+  separately approved Git management.
 
 ## Development and testing conventions
 
@@ -517,9 +541,9 @@ Resolve consequential choices with the maintainer before implementing the affect
 implementation details can follow the conventions above.
 
 - **Settings.** Decide what to do with a tracked root that disappears.
-- **Process control.** Decide how the CLI discovers the running instance, confirms readiness,
-  verifies its identity and requests shutdown across platforms. Define access to the control and
-  diagnostics interfaces separately from browser repository access.
+- **Process control.** Decide how to request and confirm graceful shutdown locally across platforms.
+  The identity greeting is for discovery only. Define access to control and diagnostics separately
+  from browser repository access.
 - **Diagnostics.** Define entry formatting and byte accounting, handling of a single oversized
   message, error deduplication and rate limits, and monitor behavior on unexpected disconnection.
 - **Git comparisons.** Define parent selection for merges, presentation of conflicts and missing

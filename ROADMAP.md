@@ -163,7 +163,7 @@ through `writeConfig`.
 **Verification of 4.1.1 passed on Linux.** Tests intercepted the default `0.0.0.0:9448` bind and
 used real loopback listeners for HTTP requests, port conflicts and shutdown. The compiled server ran
 outside the checkout. Chromium displayed the status page at mobile and desktop widths. The compiled
-review interface and public lifecycle commands remain pending.
+review interface remains pending. See [4.6](#46-background-server-control) for lifecycle commands.
 
 ### 4.2 HTTP access and request validation
 
@@ -196,17 +196,23 @@ review interface and public lifecycle commands remain pending.
 
 ### 4.6 Background server control
 
-Follow the [lifecycle contract](DEVELOPMENT.md#background-server-lifecycle-planned) without an
-external process manager.
+Follow the [lifecycle contract](DEVELOPMENT.md#background-server-lifecycle) without an external
+process manager.
 
-- [ ] **4.6.1** Establish instance identity and implement `status`. Test absent, running, stale and
-      reused-PID cases without sending termination signals.
-- [ ] **4.6.2** Implement detached `start`. Wait for readiness, report startup failures directly to
+- [ ] **4.6.1** Instance identification is in place for startup. Implement public `status` and test
+      absent, running, stale and reused-PID cases without sending termination signals.
+- [x] **4.6.2** Implement detached `start`. Wait for readiness, report startup failures directly to
       the caller and verify repeated starts cannot create duplicates.
 - [ ] **4.6.3** Implement graceful `stop`. Repeated stops are harmless. Test that stale state or a
       reused PID cannot stop an unrelated process.
 - [ ] **4.6.4** Implement `restart`. Verify shutdown completes before a new start and that failures
       reach the caller.
+
+**Verification of 4.6.2 passed on Linux.** Isolated tests cover readiness after CLI exit, repeated
+and simultaneous starts, foreground discovery, stale records, configuration errors and unrelated
+port conflicts. The linked compiled CLI started outside the checkout. Its server answered HTTP after
+the invoking pseudo-terminal closed. Native Windows, macOS and SSH disconnect checks remain in
+8.3.3.
 
 ### 4.7 In-memory server diagnostics
 

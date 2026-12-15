@@ -1,9 +1,11 @@
 import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
 import type { Server } from 'node:http'
+import { setTimeout as delay } from 'node:timers/promises'
 import express from 'express'
 import metadata from '../package.json' with { type: 'json' }
 import { configPath, initializeConfig, readConfig } from './config.ts'
+import { findInstance, registerInstance } from './instance.ts'
 
 const endpoint = (host: string, port: number) =>
     host.includes(':') ? `[${host}]:${port}` : `${host}:${port}`
@@ -40,18 +42,48 @@ export async function startServer(file = configPath()): Promise<Server> {
     }
 }
 
-// Temporary foreground entry point for development.
+const running = async () => {
+    const existing = await findInstance()
+    if (!existing) return undefined
+    const { address, port, pid } = existing
+    return `JanusLens is already running on ${endpoint(address, port)} (PID ${pid}).`
+}
+
+/**
+ * Share instance discovery and readiness between the foreground and detached entry points.
+ *
+ * @returns A description of the verified listener for the invoking terminal.
+ */
+async function launch(): Promise<string> {
+    const existing = await running()
+    if (existing) return existing
+    let server: Server | undefined
+    try {
+        server = await startServer()
+        const { address, port, pid } = await registerInstance(server)
+        return `JanusLens listening on ${endpoint(address, port)} (PID ${pid}).`
+    } catch (error) {
+        server?.close()
+        // A concurrent start may have bound the port just before publishing its record.
+        const { cause } = error as Error
+        if ((cause as NodeJS.ErrnoException)?.code === 'EADDRINUSE') {
+            await delay(50)
+            const winner = await running()
+            if (winner) return winner
+        }
+        throw error
+    }
+}
+
 if (import.meta.main) {
     try {
-        const server = await startServer()
-        const address = server.address()
-        if (address && typeof address !== 'string') {
-            process.stdout.write(
-                `JanusLens listening on ${endpoint(address.address, address.port)}\n`
-            )
-        }
+        const ready = await launch()
+        if (process.send) process.send({ ready })
+        else process.stdout.write(`${ready}\n`)
     } catch (error) {
-        process.stderr.write(`JanusLens startup failed: ${(error as Error).message}\n`)
+        const { message } = error as Error
+        if (process.send) process.send({ error: message })
+        else process.stderr.write(`JanusLens startup failed: ${message}\n`)
         process.exitCode = 1
     }
 }

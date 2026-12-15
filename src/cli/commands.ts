@@ -1,6 +1,7 @@
 import metadata from '../../package.json' with { type: 'json' }
 import { configCommand } from './config.ts'
 import { commandHelp, mainHelp } from './help.ts'
+import { start } from './start.ts'
 
 export type Result = { code: 0 | 1 | 2; message: string; verbatim?: boolean }
 
@@ -9,7 +10,7 @@ export interface Command {
     argument?: 'path' | 'count' | 'command' | 'options'
     summary: string
     details: string
-    run?: (args: readonly string[]) => Result
+    run?: (args: readonly string[]) => Result | Promise<Result>
 }
 
 export interface CommandGroup {
@@ -25,7 +26,8 @@ const groups: CommandGroup[] = [
                 name: 'start',
                 summary: 'Start the server in the background.',
                 details:
-                    'Use saved settings from any directory. Wait for startup confirmation.\nClosing the terminal or SSH session leaves the server running.\nStarting an already running server is harmless.'
+                    'Use saved settings from any directory. Wait for startup confirmation.\nClosing the terminal or SSH session leaves the server running.\nStarting an already running server reports its address and PID.',
+                run: start
             },
             {
                 name: 'stop',

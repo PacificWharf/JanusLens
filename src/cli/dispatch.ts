@@ -7,7 +7,7 @@ import { usage } from './help.ts'
  * @param args - Arguments following the executable name.
  * @returns The process exit code and text for the CLI entry point.
  */
-export function dispatch(args: readonly string[]): Result {
+export async function dispatch(args: readonly string[]): Promise<Result> {
     const [name = 'help', value] = args
     const command = commands.find((candidate) => candidate.name === name)
     if (!command) return unknownCommand(name)

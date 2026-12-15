@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
 import metadata from '../package.json' with { type: 'json' }
 import { configPath } from '../src/config.ts'
+import { findInstance, registerInstance } from '../src/instance.ts'
 import { startServer } from '../src/server.ts'
 
 describe('Express development server', () => {
@@ -117,6 +118,24 @@ describe('Express development server', () => {
         expect(result.stdout).toBe('')
         expect(result.stderr).toBe(`JanusLens startup failed: ${message}\n`)
         expect(listener?.listening).toBe(true)
+    })
+
+    test('requires the live launch ID even when PID and both ports match', async () => {
+        await reservePort()
+        await listener?.[Symbol.asyncDispose]()
+        listener = await startServer(file)
+        const record = join(dirname(file), 'runtime', 'instance.json')
+        const instance = await registerInstance(listener, file)
+        expect(await findInstance(file)).toEqual(instance)
+        writeFileSync(
+            record,
+            JSON.stringify({ ...instance, id: '00000000-0000-4000-8000-000000000000' })
+        )
+        expect(await findInstance(file)).toBeUndefined()
+        writeFileSync(record, JSON.stringify(instance))
+        await listener[Symbol.asyncDispose]()
+        listener = undefined
+        expect(await findInstance(file)).toBeUndefined()
     })
 
     test('programmatic shutdown releases the configured port', async () => {

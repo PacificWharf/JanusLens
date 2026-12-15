@@ -9,7 +9,7 @@ import type { Result } from './cli/commands.ts'
  *
  * @returns A configuration failure or the requested command's result.
  */
-function run(): Result {
+async function run(): Promise<Result> {
     try {
         initializeConfig()
     } catch (error) {
@@ -19,7 +19,7 @@ function run(): Result {
     return dispatch(process.argv.slice(2))
 }
 
-const { code, message, verbatim } = run()
+const { code, message, verbatim } = await run()
 
 if (code === 0) process.stdout.write(verbatim ? message : `${message}\n`)
 else console.error(message)
