@@ -1,6 +1,14 @@
 import type { Command, CommandGroup } from './commands.ts'
 
 const forms = ({ name, argument, summary }: Command) => {
+    if (name === 'config') {
+        return [
+            { syntax: name, summary },
+            { syntax: 'config --path', summary: 'Print the absolute configuration file path.' },
+            { syntax: 'config --host <host>', summary: 'Set the listening address or hostname.' },
+            { syntax: 'config --port <port>', summary: 'Set the listening port.' }
+        ]
+    }
     const syntax = argument ? `${name} [${argument}]` : name
     const rows = [{ syntax, summary }]
     if (name === 'logs') rows.push({ syntax: 'logs all', summary: 'Show all retained entries.' })

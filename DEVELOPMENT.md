@@ -60,10 +60,11 @@ Docker, a database server or an authentication framework.
 | Presentation preferences                   | Browser localStorage, independent of server configuration.                                                               |
 | Server log history                         | Bounded circular buffer in server memory for the lifetime of one process.                                                |
 
-The CLI supports command discovery, argument validation, version reporting and configuration path
-discovery. The configuration service initializes, reads, validates and atomically replaces settings.
-Express and `ws` are dependencies. User-facing editing, server operations, tracking, log storage and
-monitoring remain planned. Add the remaining libraries only in the work items that use them.
+The CLI supports command discovery, argument validation, version reporting, configuration display
+and host and port updates. The configuration service initializes, reads, validates and atomically
+replaces settings. Express and `ws` are dependencies. Browser editing, server operations, tracking,
+log storage and monitoring remain planned. Add the remaining libraries only in the work items that
+use them.
 
 ## Installation and command line
 
@@ -74,22 +75,25 @@ checkout.
 
 ### Command contract
 
-| Invocation                 | Behavior                                                                   | Availability |
-| -------------------------- | -------------------------------------------------------------------------- | ------------ |
-| `januslens`                | Display the main help menu.                                                | Implemented  |
-| `januslens start`          | Start a detached server using persisted settings.                          | Planned      |
-| `januslens stop`           | Shut down the running server gracefully.                                   | Planned      |
-| `januslens restart`        | Stop and start the server.                                                 | Planned      |
-| `januslens status`         | Report server state.                                                       | Planned      |
-| `januslens track [path]`   | Add the containing Git working tree.                                       | Planned      |
-| `januslens untrack [path]` | Remove the containing working tree from configuration.                     | Planned      |
-| `januslens list`           | List configured repositories.                                              | Planned      |
-| `januslens logs [count]`   | Show recent retained messages, defaulting to 20.                           | Planned      |
-| `januslens logs all`       | Print the full retained buffer.                                            | Planned      |
-| `januslens monitor`        | Stream new messages over WebSockets.                                       | Planned      |
-| `januslens config`         | Print only the absolute configuration file path and a newline.             | Implemented  |
-| `januslens version`        | Print the installed package version.                                       | Implemented  |
-| `januslens help [command]` | Display the main menu or describe one command, including planned commands. | Implemented  |
+| Invocation                       | Behavior                                                                   | Availability |
+| -------------------------------- | -------------------------------------------------------------------------- | ------------ |
+| `januslens`                      | Display the main help menu.                                                | Implemented  |
+| `januslens start`                | Start a detached server using persisted settings.                          | Planned      |
+| `januslens stop`                 | Shut down the running server gracefully.                                   | Planned      |
+| `januslens restart`              | Stop and start the server.                                                 | Planned      |
+| `januslens status`               | Report server state.                                                       | Planned      |
+| `januslens track [path]`         | Add the containing Git working tree.                                       | Planned      |
+| `januslens untrack [path]`       | Remove the containing working tree from configuration.                     | Planned      |
+| `januslens list`                 | List configured repositories.                                              | Planned      |
+| `januslens logs [count]`         | Show recent retained messages, defaulting to 20.                           | Planned      |
+| `januslens logs all`             | Print the full retained buffer.                                            | Planned      |
+| `januslens monitor`              | Stream new messages over WebSockets.                                       | Planned      |
+| `januslens config`               | Print the saved configuration text verbatim.                               | Implemented  |
+| `januslens config --path`        | Print only the absolute configuration file path and a newline.             | Implemented  |
+| `januslens config --host <host>` | Save the listener IP address or hostname.                                  | Implemented  |
+| `januslens config --port <port>` | Save the listener port.                                                    | Implemented  |
+| `januslens version`              | Print the installed package version.                                       | Implemented  |
+| `januslens help [command]`       | Display the main menu or describe one command, including planned commands. | Implemented  |
 
 The [entry point](src/cli.ts) passes arguments to the [dispatcher](src/cli/dispatch.ts) and writes
 the result to the appropriate stream. The [command definitions](src/cli/commands.ts) supply command
@@ -110,6 +114,20 @@ future tracking implementation.
 |         0 | Success                                          | Requested information on stdout         |
 |         1 | Operation failed or recognized but unimplemented | Diagnostic on stderr                    |
 |         2 | Invalid command, help topic or arguments         | Diagnostic and usage guidance on stderr |
+
+### Configuration command
+
+The [configuration command](src/cli/config.ts) displays the saved UTF-8 text through
+`readConfigText`. Preserve whitespace, missing defaults, unknown properties and the presence or
+absence of a final newline. `--path` is exclusive and requires no content read. Both display forms
+bypass JSON validation so a user can inspect and repair a broken file.
+
+Accept `--host <host>` and `--port <port>` once each, individually or together in either order.
+Require decimal digits for the port. Validate all arguments before submitting a single partial
+update to `writeConfig`. Report whether the file changed. Reject unknown options, missing or invalid
+values, repeated options and mixed display and update requests with exit code 2. Report failures
+reading, validating or replacing the stored file with exit code 1. Repository tracking remains
+separate from listener settings.
 
 ### Repository management (planned)
 
@@ -213,8 +231,7 @@ Only the three known settings affect the application.
 
 Report missing and unreadable files separately from malformed JSON and invalid settings. Identify
 the file and report all detectable property errors together, with array indexes, expected values and
-the received scalar or container type. A read never initializes or rewrites the file. Keep
-`januslens config` independent of the reader so invalid contents cannot prevent path discovery.
+the received scalar or container type. A read never initializes or rewrites the file.
 
 ### Atomic configuration writes (implemented)
 
@@ -256,9 +273,8 @@ abandoned lock recovery and external editor conflict detection until actual use 
 - `host` and `port` define the listener. `tracked` contains absolute paths to Git working-tree
   roots. Use the directory name as the normal display name. Two roots with the same name remain
   distinct.
-- Support CLI management, a browser configuration interface and direct JSON edits. The specified CLI
-  provides tracking operations and path discovery. Edit host and port through the browser or JSON
-  file.
+- Support repository tracking commands, a browser configuration interface and direct JSON edits
+  alongside the existing CLI host and port setters.
 - Validate input from every source. Report validation and save failures to the caller.
 - Watch the configuration while running, including replacements by an editor. Apply valid additions
   and removals immediately. Update available repositories, watchers and subscriptions, and stop

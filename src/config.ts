@@ -216,7 +216,7 @@ export function parseConfig(text: string, file: string): ParsedConfig {
  * @param file - Configuration file to read.
  * @returns The UTF-8 file contents.
  */
-function readConfigText(file: string): string {
+export function readConfigText(file = configPath()): string {
     try {
         // Do not let replacement characters silently repair invalid bytes on a later write.
         return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(file))

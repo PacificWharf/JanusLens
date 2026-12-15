@@ -1,15 +1,15 @@
 import metadata from '../../package.json' with { type: 'json' }
-import { configPath } from '../config.ts'
+import { configCommand } from './config.ts'
 import { commandHelp, mainHelp } from './help.ts'
 
-export type Result = { code: 0 | 1 | 2; message: string }
+export type Result = { code: 0 | 1 | 2; message: string; verbatim?: boolean }
 
 export interface Command {
     name: string
-    argument?: 'path' | 'count' | 'command'
+    argument?: 'path' | 'count' | 'command' | 'options'
     summary: string
     details: string
-    run?: (argument?: string) => Result
+    run?: (args: readonly string[]) => Result
 }
 
 export interface CommandGroup {
@@ -90,12 +90,7 @@ const groups: CommandGroup[] = [
     {
         title: 'Application management',
         commands: [
-            {
-                name: 'config',
-                summary: 'Show the configuration file location.',
-                details: 'Print only the absolute path to the per-user JSON configuration file.',
-                run: () => ({ code: 0, message: configPath() })
-            },
+            configCommand,
             {
                 name: 'version',
                 summary: 'Show the installed version.',
@@ -107,7 +102,7 @@ const groups: CommandGroup[] = [
                 argument: 'command',
                 summary: 'Show the menu or help for one command.',
                 details: 'Omit the command for the main menu. Example: januslens help track',
-                run: help
+                run: ([topic]) => help(topic)
             }
         ]
     }

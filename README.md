@@ -9,9 +9,8 @@ A live, local-first code review workspace for iterative development.
 A [Pacific Wharf project](https://github.com/PacificWharf/JanusLens) · [MIT license](LICENSE) ·
 [Technical specification](DEVELOPMENT.md) · [Roadmap](ROADMAP.md)
 
-> **Development status** — The CLI initializes settings, prints the file path, displays help,
-> reports its version and checks arguments. The configuration service can read, validate and
-> atomically replace settings. CLI and browser editing, the server, repository monitoring,
+> **Development status** — The CLI displays the saved configuration, prints its path, updates the
+> host and port, displays help and reports its version. The server, repository monitoring,
 > diagnostics and browser workspace are planned.
 
 ## Try the CLI today
@@ -24,18 +23,22 @@ node src/cli.ts
 node src/cli.ts help track
 node src/cli.ts help logs
 node src/cli.ts config
+node src/cli.ts config --path
 node src/cli.ts version
 ```
 
 With development dependencies installed, `npm run build` produces `dist/cli.js`. Try
 `node dist/cli.js help` for the same menu. No server or tracked repository is needed.
 
-| Command                         | Available now                                |
-| ------------------------------- | -------------------------------------------- |
-| `januslens` or `januslens help` | Show the main menu.                          |
-| `januslens help <command>`      | Explain any command, including planned ones. |
-| `januslens config`              | Print only the absolute configuration path.  |
-| `januslens version`             | Print the package version.                   |
+| Command                          | Available now                                |
+| -------------------------------- | -------------------------------------------- |
+| `januslens` or `januslens help`  | Show the main menu.                          |
+| `januslens help <command>`       | Explain any command, including planned ones. |
+| `januslens config`               | Print the saved configuration JSON.          |
+| `januslens config --path`        | Print only the absolute configuration path.  |
+| `januslens config --host <host>` | Save a listening address or hostname.        |
+| `januslens config --port <port>` | Save a listening port.                       |
+| `januslens version`              | Print the package version.                   |
 
 Use `help` and `version` as commands. The flags `--help` and `--version` are unsupported. Successful
 commands write to standard output and exit with code 0. Initialization failures and unavailable
@@ -140,9 +143,23 @@ januslens monitor | tee -a debug.log
 
 ## Configuration
 
-Run `januslens config` from any directory to get the absolute path to your settings file. The
-command prints one line so you can use it in shell commands. It skips validation so you can locate
-and repair the file even when its contents are invalid.
+Run `januslens config` to see the file exactly as saved, including extra properties and original
+formatting. Both display commands work with malformed JSON.
+
+**If a script expects a file path, change `januslens config` to `januslens config --path`.** The
+latter prints only the absolute path followed by a newline.
+
+Set the host and port separately or save both in one atomic update.
+
+```sh
+januslens config --host 127.0.0.1
+januslens config --port 9448
+januslens config --host 127.0.0.1 --port 9448
+```
+
+These commands save settings without starting a server. Use `--path` by itself. If either setting is
+invalid, neither change is saved. If the existing file is invalid, use `januslens config --path` to
+locate it and repair it in your editor.
 
 | Platform | Configuration file                                                                                                        |
 | -------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -178,7 +195,7 @@ syntax without looking up the host, opening a port or accessing the listed paths
 
 The configuration service validates changes and skips saves when the effective settings are
 unchanged. A save preserves extra properties and replaces the file in one step. Simultaneous edits
-can still overwrite one another. No current CLI command edits existing settings.
+can still overwrite one another.
 
 ### Planned settings and browser storage
 

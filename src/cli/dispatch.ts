@@ -16,7 +16,7 @@ export function dispatch(args: readonly string[]): Result {
         code: 2,
         message: `${reason}\n${usage(command)}`
     })
-    if (args.length > (command.argument ? 2 : 1)) {
+    if (command.argument !== 'options' && args.length > (command.argument ? 2 : 1)) {
         return invalid(`Too many arguments for "${name}".`)
     }
     if (value !== undefined) {
@@ -28,5 +28,5 @@ export function dispatch(args: readonly string[]): Result {
         }
     }
     if (!command.run) return { code: 1, message: `"januslens ${name}" is not yet implemented.` }
-    return command.run(value)
+    return command.run(args.slice(1))
 }

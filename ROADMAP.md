@@ -52,7 +52,8 @@ implementing affected behavior. Completing a phase does not authorize the next p
 ### 2.1 Configuration location, initialization and validation
 
 - [x] **2.1.1** Resolve the per-user configuration path on Linux, Windows and macOS. Verify XDG
-      overrides and confirm `januslens config` reports the same location from unrelated directories.
+      overrides and confirm `januslens config --path` reports the same location from unrelated
+      directories.
 - [x] **2.1.2** Create missing settings with the
       [documented defaults](DEVELOPMENT.md#configuration-lifecycle) on first use and when practical
       during global installation. Preserve existing files on repeated runs and upgrades. Report
@@ -61,11 +62,11 @@ implementing affected behavior. Completing a phase does not authorize the next p
       [validate settings](DEVELOPMENT.md#reading-and-validating-settings-implemented). Distinguish
       missing, unreadable and malformed files. Report all invalid properties together. Apply
       defaults and deduplicate identical paths in memory. Preserve unknown properties and leave the
-      file unchanged. Keep `januslens config` usable with invalid settings.
+      file unchanged. Keep `januslens config --path` usable with invalid settings.
 
 **Manual verification of 2.1.1 and 2.1.2 passed on Linux.** The maintainer confirmed that the
-globally linked CLI initialized the configuration, printed the expected path with `januslens config`
-and displayed help and the package version. Native Windows and macOS verification remains pending.
+globally linked CLI initialized the configuration, printed the expected file path and displayed help
+and the package version. Native Windows and macOS verification remains pending.
 
 **Verification of 2.1.3 passed on Linux.** Isolated tests confirmed that reads preserved file
 contents and modification times. The compiled reader reported denied access, and the linked CLI
@@ -100,6 +101,10 @@ through `writeConfig`.
       unavailable operations on stderr with exit code 1 without performing those operations.
 - [x] **2.3.5** Compare source and compiled output streams and exit codes for success, unavailable
       commands and invalid input.
+- [x] **2.3.6** Show the saved file with `config` and its absolute path with `config --path`. Verify
+      both work with malformed JSON and preserve the file.
+- [x] **2.3.7** Save `--host` and `--port` independently or together through one atomic update. Test
+      invalid arguments, unchanged values and preservation of unrelated settings.
 
 ### 2.4 Repository tracking
 

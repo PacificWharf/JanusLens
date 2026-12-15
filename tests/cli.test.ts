@@ -5,6 +5,8 @@ import {
     mkdirSync,
     mkdtempDisposableSync,
     readFileSync,
+    statSync,
+    utimesSync,
     writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -56,6 +58,9 @@ describe('command discovery', () => {
             'logs all',
             'monitor',
             'config',
+            'config --path',
+            'config --host <host>',
+            'config --port <port>',
             'version',
             'help [command]'
         ])
@@ -76,6 +81,13 @@ describe('command discovery', () => {
         expect(message).toContain('20 entries')
         expect(message).toContain('januslens logs all')
         expect(dispatch(['help', 'monitor']).message).toContain('Ctrl+C')
+    })
+
+    test('explains how to show the file, locate it and change both settings together', () => {
+        const { message } = dispatch(['help', 'config'])
+        expect(message).toContain('Show the saved configuration JSON.')
+        expect(message).toContain('januslens config --path')
+        expect(message).toContain('januslens config --host 127.0.0.1 --port 9448')
     })
 
     test('reads the package version', () => {
@@ -175,16 +187,97 @@ describe('CLI process outside the project', () => {
         }
     )
 
-    test('config prints only the absolute path from different working directories', () => {
+    test('config --path prints only the absolute path from different working directories', () => {
         const other = join(sandbox.path, 'another directory')
         mkdirSync(other)
         for (const cwd of [sandbox.path, other]) {
-            expect(run([entry, 'config'], cwd)).toMatchObject({
+            expect(run([entry, 'config', '--path'], cwd)).toMatchObject({
                 status: 0,
                 stdout: `${file}\n`,
                 stderr: ''
             })
         }
+    })
+
+    test('config prints the stored text without defaults, reformatting or extra newlines', () => {
+        mkdirSync(dirname(file), { recursive: true })
+        for (const text of ['{ "extra": true }\r\n', '{"port":8080}', '{"bad":', '']) {
+            writeFileSync(file, text)
+            expect(run([entry, 'config'])).toMatchObject({ status: 0, stdout: text, stderr: '' })
+            expect(readFileSync(file, 'utf8')).toBe(text)
+        }
+    })
+
+    test('config setters preserve unrelated fields and skip equivalent updates', () => {
+        mkdirSync(dirname(file), { recursive: true })
+        const initial = { tracked: [sandbox.path], custom: { keep: true } }
+        writeFileSync(file, JSON.stringify(initial))
+        const updated = { status: 0, stdout: 'Configuration updated.\n', stderr: '' }
+        expect(run([entry, 'config', '--host', '::1'])).toMatchObject(updated)
+        expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ ...initial, host: '::1' })
+        expect(run([entry, 'config', '--port', '65535'])).toMatchObject(updated)
+        expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+            ...initial,
+            host: '::1',
+            port: 65535
+        })
+        const args = [entry, 'config', '--port', '1', '--host', 'example.test']
+        expect(run(args)).toMatchObject(updated)
+        expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+            ...initial,
+            host: 'example.test',
+            port: 1
+        })
+        utimesSync(file, 1000000000, 1000000000)
+        const before = statSync(file)
+        expect(run(args)).toMatchObject({ ...updated, stdout: 'Configuration unchanged.\n' })
+        expect(statSync(file).mtimeMs).toBe(before.mtimeMs)
+    })
+
+    test.each([
+        ['--host'],
+        ['--port'],
+        ['--host', '--port', '8080'],
+        ['--path', '--host', 'localhost'],
+        ['--port', '8080', '--path'],
+        ['--path', '--path'],
+        ['--host', 'one', '--host', 'two'],
+        ['--port', '80', '--port', '81'],
+        ['--tracked', '[]'],
+        ['--help'],
+        ['--host', 'localhost', '--port', '0'],
+        ['--port', '65536'],
+        ['--port', '1.5'],
+        ['--port', '1e3'],
+        ['--port', '0x50'],
+        ['--port', ''],
+        ['--port', '8080', '--host', 'bad host'],
+        ['--host', ''],
+        ['--host', 'http://localhost']
+    ])('rejects invalid config arguments without partial changes (case %#)', (...args) => {
+        mkdirSync(dirname(file), { recursive: true })
+        const text = '{"host":"127.0.0.1","port":9448}'
+        writeFileSync(file, text)
+        const result = run([entry, 'config', ...args])
+        expect(result.status).toBe(2)
+        expect(result.stdout).toBe('')
+        expect(result.stderr).toContain('Usage: januslens config')
+        expect(readFileSync(file, 'utf8')).toBe(text)
+    })
+
+    test('config --path remains available when the file is unreadable as UTF-8', () => {
+        mkdirSync(dirname(file), { recursive: true })
+        writeFileSync(file, Buffer.from([0xff]))
+        expect(run([entry, 'config', '--path'])).toMatchObject({
+            status: 0,
+            stdout: `${file}\n`,
+            stderr: ''
+        })
+        expect(run([entry, 'config'])).toMatchObject({
+            status: 1,
+            stdout: '',
+            stderr: expect.stringContaining('Cannot read configuration')
+        })
     })
 
     test('a blocked configuration directory reports the failure only on stderr', () => {
@@ -223,18 +316,46 @@ describe('CLI process outside the project', () => {
         }, 30000)
         afterAll(() => pkg.remove())
 
-        test('config initializes without install scripts and preserves existing bytes', () => {
+        test('compiled config initializes, displays, updates and refuses to overwrite invalid files', () => {
             const args = [join(pkg.path, metadata.bin.januslens), 'config']
-            const success = { status: 0, stdout: `${file}\n`, stderr: '' }
-            expect(run(args)).toMatchObject(success)
-            expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+            const first = run(args)
+            expect(first).toMatchObject({
+                status: 0,
+                stdout: readFileSync(file, 'utf8'),
+                stderr: ''
+            })
+            expect(JSON.parse(first.stdout)).toEqual({
                 host: '0.0.0.0',
                 port: 9448,
                 tracked: []
             })
+            expect(run([...args, '--host', '127.0.0.1', '--port', '8080'])).toMatchObject({
+                status: 0,
+                stdout: 'Configuration updated.\n',
+                stderr: ''
+            })
+            expect(JSON.parse(run(args, pkg.path).stdout)).toEqual({
+                host: '127.0.0.1',
+                port: 8080,
+                tracked: []
+            })
             for (const invalid of ['malformed JSON', '{"port":0,"tracked":null}']) {
                 writeFileSync(file, invalid)
-                expect(run(args, pkg.path)).toMatchObject(success)
+                expect(run(args, pkg.path)).toMatchObject({
+                    status: 0,
+                    stdout: invalid,
+                    stderr: ''
+                })
+                expect(run([...args, '--path'])).toMatchObject({
+                    status: 0,
+                    stdout: `${file}\n`,
+                    stderr: ''
+                })
+                expect(run([...args, '--port', '8123'])).toMatchObject({
+                    status: 1,
+                    stdout: '',
+                    stderr: expect.stringContaining(file)
+                })
                 expect(readFileSync(file, 'utf8')).toBe(invalid)
             }
         })
