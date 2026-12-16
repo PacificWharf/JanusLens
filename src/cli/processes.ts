@@ -31,6 +31,7 @@ const isServer = (command: string) => {
     if (!/(^|\/)node(?:\.exe)?$/i.test(executable)) return false
     const titled = args[0] === '--title=januslens'
     if (titled) args.shift()
+    if (args.at(-1) === '--insecure') args.pop()
     if (args.length !== 1) return false
     const path = args[0].replaceAll('"', '')
     if (!/(^|\/)(src\/server\.ts|dist\/server\.js)$/i.test(path)) return false

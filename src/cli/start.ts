@@ -6,12 +6,13 @@ import type { Result } from './commands.ts'
 /**
  * Wait for one startup report over IPC, leaving the server independent of the terminal.
  *
+ * @param args - Validated startup arguments, optionally `--insecure` for this launch.
  * @returns A confirmed listener or a diagnostic for the invoking CLI.
  */
-export async function start(): Promise<Result> {
+export async function start(args: readonly string[] = []): Promise<Result> {
     const entry = new URL(`../server${extname(import.meta.filename)}`, import.meta.url)
     try {
-        const child = fork(entry, {
+        const child = fork(entry, args, {
             cwd: dirname(configPath()),
             detached: true,
             windowsHide: true,

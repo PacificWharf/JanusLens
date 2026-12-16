@@ -10,7 +10,7 @@ export const configCommand: Command = {
     details: [
         'Use --path alone to print only the file path. Both display forms skip validation.',
         'Set --host to an IP address or hostname and --port to an integer from 1 to 65535.',
-        'Set --secure to true (default) or false. This version still serves HTTP.',
+        'Set --secure to true for HTTPS (default) or false for HTTP. Restart to apply.',
         'Save any combination of these settings in one update.',
         'Example: januslens config --host 127.0.0.1 --port 9448 --secure false',
         '',

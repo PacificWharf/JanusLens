@@ -9,7 +9,7 @@ export type Result = { code: 0 | 1 | 2; message: string; verbatim?: boolean }
 
 export interface Command {
     name: string
-    argument?: 'path' | 'count' | 'command' | 'options'
+    argument?: 'path' | 'count' | 'command' | 'options' | '--insecure'
     summary: string
     details: string
     run?: (args: readonly string[]) => Result | Promise<Result>
@@ -26,9 +26,10 @@ const groups: CommandGroup[] = [
         commands: [
             {
                 name: 'start',
+                argument: '--insecure',
                 summary: 'Start the server in the background.',
                 details:
-                    'Use saved settings from any directory. Wait for startup confirmation.\nServers on other ports keep running. If JanusLens is already serving\nthis address and port, report its protocol and PID.',
+                    'Use saved settings from any directory. HTTPS is the default.\nUse --insecure for HTTP on this launch only. Saved settings stay unchanged.\nWait for startup confirmation. An existing server keeps its protocol and PID.',
                 run: start
             },
             {
@@ -40,9 +41,10 @@ const groups: CommandGroup[] = [
             },
             {
                 name: 'restart',
+                argument: '--insecure',
                 summary: 'Stop all servers and start one.',
                 details:
-                    'Wait for all matching servers to exit, then start one with saved settings.',
+                    'Wait for all matching servers to exit, then start one with saved settings.\nUse --insecure for HTTP on this launch only. Saved settings stay unchanged.',
                 run: restart
             },
             {

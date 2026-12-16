@@ -11,7 +11,9 @@ import * as config from '../src/config.ts'
 
 // Never enumerate real processes or launch a replacement from lifecycle unit tests.
 const execute = jest.fn<() => string>()
-const start = jest.fn(async () => ({ code: 0, message: 'Started' }))
+const start = jest
+    .fn<typeof import('../src/cli/start.ts').start>()
+    .mockResolvedValue({ code: 0, message: 'Started' })
 let file: string
 jest.unstable_mockModule('../src/config.ts', () => ({ ...config, configPath: () => file }))
 jest.unstable_mockModule('node:child_process', () => ({ execFileSync: execute }))
@@ -43,12 +45,14 @@ test('matches exact titles and server commands, excluding the CLI, wrappers and 
         74 node /work/JanusLens/dist/cli.js track src/server.ts
         75 /bin/sh -c node --title=januslens src/server.ts
         76 [januslens] <defunct>
+        77 node --title=januslens dist/server.js --insecure extra
+        78 node /work/JanusLens/dist/cli.js start --insecure
     `)
     ).toEqual([first, second])
 })
 
 test('Windows matches Node server command lines with spaces and maps listening addresses by PID', () => {
-    execute.mockReturnValueOnce(String.raw`${first} "C:\Program Files\nodejs\node.exe" --title=januslens "C:\a b\dist\server.js"
+    execute.mockReturnValueOnce(String.raw`${first} "C:\Program Files\nodejs\node.exe" --title=januslens "C:\a b\dist\server.js" --insecure
 ${second} node.exe C:\work\JanusLens\src\server.ts
 123 node.exe C:\work\JanusLens\dist\cli.js stop
 124 node.exe C:\work\unrelated\dist\server.js`)
@@ -198,8 +202,33 @@ test('restart sends SIGTERM to every match and awaits all exits before starting 
         [first, 0]
     ])
     expect(start).toHaveBeenCalledTimes(1)
+    expect(start).toHaveBeenCalledWith([])
     expect(start.mock.invocationCallOrder[0]).toBeGreaterThan(kill.mock.invocationCallOrder[4])
 })
+
+test('restart --insecure forwards the override only after shutdown', async () => {
+    execute.mockReturnValue(`${first} januslens`)
+    expect(await dispatch(['restart', '--insecure'])).toEqual({ code: 0, message: 'Started' })
+    expect(process.kill).toHaveBeenCalledWith(first, 0)
+    expect(start).toHaveBeenCalledWith(['--insecure'])
+    expect(start.mock.invocationCallOrder[0]).toBeGreaterThan(
+        jest.mocked(process.kill).mock.invocationCallOrder[1]
+    )
+})
+
+test.each(['start', 'restart'])(
+    'rejects invalid %s options before touching servers',
+    async (name) => {
+        for (const args of [['--secure'], ['--insecure', 'false'], ['--insecure', '--insecure']]) {
+            const result = await dispatch([name, ...args])
+            expect(result.code).toBe(2)
+            expect(result.message).toContain(`Usage: januslens ${name} [--insecure]`)
+        }
+        expect(execute).not.toHaveBeenCalled()
+        expect(process.kill).not.toHaveBeenCalled()
+        expect(start).not.toHaveBeenCalled()
+    }
+)
 
 test('a permission failure still lets other servers stop and prevents restart', async () => {
     execute.mockReturnValue(`${first} januslens\n${second} januslens`)

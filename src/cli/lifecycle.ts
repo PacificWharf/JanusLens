@@ -85,9 +85,10 @@ export async function stop(): Promise<Result> {
 /**
  * Stop all instances before launching one server using the current settings.
  *
+ * @param args - Validated startup arguments for the replacement server.
  * @returns The startup result, or the shutdown error if stopping failed.
  */
-export async function restart(): Promise<Result> {
+export async function restart(args: readonly string[] = []): Promise<Result> {
     const stopped = await stop()
-    return stopped.code === 0 ? start() : stopped
+    return stopped.code === 0 ? start(args) : stopped
 }

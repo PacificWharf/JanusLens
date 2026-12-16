@@ -44,7 +44,7 @@ describe('live repository notifications', () => {
         })
     const write = (tracked: string[]) => {
         const temp = join(sandbox.path, 'temp')
-        writeFileSync(temp, JSON.stringify({ host, port, tracked }))
+        writeFileSync(temp, JSON.stringify({ host, port, secure: false, tracked }))
         renameSync(temp, config)
     }
     beforeEach(async () => {

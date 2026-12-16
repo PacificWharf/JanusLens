@@ -8,17 +8,23 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { afterEach, beforeEach, describe, expect, test } from '@jest/globals'
+import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
 import { generateAuthority, generateServerCertificate } from '../src/certificates.ts'
 import { certificateDirectory, configPath } from '../src/config.ts'
-import { queryStatus } from '../src/status.ts'
+
+// Parent-side TLS probes must use the same disposable CA as the detached child.
+let file: string
+jest.unstable_mockModule('../src/config.ts', () => ({
+    certificateDirectory,
+    configPath: () => file
+}))
+const { queryStatus } = await import('../src/status.ts')
 
 describe('detached start', () => {
     const host = '127.0.0.1'
     const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url))
     let sandbox: ReturnType<typeof mkdtempDisposableSync>
     let env: NodeJS.ProcessEnv
-    let file: string
     const children = new Set<number>()
     let port: number
     let listener: Server
@@ -67,11 +73,11 @@ describe('detached start', () => {
         }
     })
 
-    const start = () =>
+    const start = (...args: string[]) =>
         new Promise<{ code: number | string; stdout: string; stderr: string }>((resolve) => {
             execFile(
                 process.execPath,
-                [cli, 'start'],
+                [cli, 'start', ...args],
                 { cwd: sandbox.path, env, timeout: 4000 },
                 (error, stdout, stderr) => {
                     const match = /^JanusLens listening on .+ \(PID (\d+)\)/.exec(stdout)
@@ -81,21 +87,54 @@ describe('detached start', () => {
             )
         })
 
-    test('reports the configured listener and serves the page immediately after CLI exit', async () => {
+    test('defaults to HTTPS without rewriting legacy settings and recognizes the active protocol', async () => {
         await listener[Symbol.asyncDispose]()
         const original = readFileSync(file, 'utf8')
         const result = await start()
-        const response = await fetch(`http://${host}:${port}/`)
-        expect(await response.text()).toContain('aria-label="Select repository"')
-        const instance = (await queryStatus(host, port))?.status
-        expect(instance?.name).toBe('januslens')
+        const instance = await queryStatus(host, port)
+        expect(instance).toMatchObject({ protocol: 'https', status: { name: 'januslens' } })
+        const address = `https://${host}:${port} (PID ${instance?.status?.pid})`
         expect(result).toEqual({
             code: 0,
-            stdout: `JanusLens listening on http://${host}:${port} (PID ${instance?.pid}).\n`,
+            stdout: `JanusLens listening on ${address}.\n`,
             stderr: ''
         })
+        expect((await start('--insecure')).stdout).toContain(`already running on ${address}`)
         expect(readFileSync(file, 'utf8')).toBe(original)
-        expect(readdirSync(dirname(file))).toEqual(['config.json'])
+    })
+
+    test.each([true, false])(
+        'serves HTTP without certificates with secure=%s and a temporary override when needed',
+        async (secure) => {
+            await listener[Symbol.asyncDispose]()
+            writeFileSync(file, JSON.stringify({ host, port, secure, extra: 'keep' }))
+            const original = readFileSync(file, 'utf8')
+            const result = secure ? await start('--insecure') : await start()
+            const response = await fetch(`http://${host}:${port}/`)
+            expect(await response.text()).toContain('aria-label="Select repository"')
+            const instance = (await queryStatus(host, port))?.status
+            expect(instance?.name).toBe('januslens')
+            expect(result).toEqual({
+                code: 0,
+                stdout: `JanusLens listening on http://${host}:${port} (PID ${instance?.pid}).\n`,
+                stderr: ''
+            })
+            expect(readFileSync(file, 'utf8')).toBe(original)
+            expect(readdirSync(dirname(file))).toEqual(['config.json'])
+        }
+    )
+
+    test('reports certificate failures directly and only starts HTTP on explicit request', async () => {
+        await listener[Symbol.asyncDispose]()
+        const directory = certificateDirectory(file)
+        mkdirSync(directory)
+        writeFileSync(join(directory, 'ca.crt'), 'incomplete')
+        const result = await start()
+        expect(result).toMatchObject({ code: 1, stdout: '' })
+        expect(result.stderr).toContain('januslens config --recert-ca')
+        expect(children.size).toBe(0)
+        expect((await start('--insecure')).stdout).toContain(`listening on http://${host}:${port}`)
+        expect(readdirSync(directory)).toEqual(['ca.crt'])
     })
 
     test('simultaneous starts report the same single listener', async () => {
@@ -105,11 +144,11 @@ describe('detached start', () => {
         expect(results.filter(({ stdout }) => stdout.includes('listening on'))).toHaveLength(1)
         for (const result of results) {
             expect(result).toMatchObject({ code: 0, stderr: '' })
-            expect(result.stdout).toContain(`${host}:${port} (PID ${instance?.pid})`)
+            expect(result.stdout).toContain(`https://${host}:${port} (PID ${instance?.pid})`)
         }
     })
 
-    test('a new configured port starts a second independent server', async () => {
+    test('a new configured port can run HTTP alongside the original HTTPS server', async () => {
         await listener[Symbol.asyncDispose]()
         expect((await start()).code).toBe(0)
         const first = (await queryStatus(host, port))?.status
@@ -118,7 +157,7 @@ describe('detached start', () => {
         await once(listener, 'listening')
         const { port: secondPort } = listener.address() as AddressInfo
         await listener[Symbol.asyncDispose]()
-        writeFileSync(file, JSON.stringify({ host, port: secondPort }))
+        writeFileSync(file, JSON.stringify({ host, port: secondPort, secure: false }))
         expect((await start()).code).toBe(0)
         const second = (await queryStatus(host, secondPort))?.status
         expect(second).toBeDefined()
@@ -199,9 +238,9 @@ describe('detached start', () => {
         const child = spawn(process.execPath, [entry], { cwd: sandbox.path, env })
         try {
             const [line] = await once(child.stdout, 'data', { signal: AbortSignal.timeout(3000) })
-            expect(line.toString()).toContain('JanusLens listening on')
+            expect(line.toString()).toContain(`JanusLens listening on https://${host}:${port}`)
             expect((await start()).stdout).toContain(
-                `already running on http://${host}:${port} (PID ${child.pid})`
+                `already running on https://${host}:${port} (PID ${child.pid})`
             )
         } finally {
             if (child.exitCode === null && child.signalCode === null) {

@@ -36,9 +36,11 @@ With development dependencies installed, `npm run build` produces `dist/cli.js`.
 | `januslens` or `januslens help`  | Show the main menu.                               |
 | `januslens help <command>`       | Explain any command, including planned ones.      |
 | `januslens start`                | Start the server and report its address and PID.  |
+| `januslens start --insecure`     | Use HTTP for this launch only.                    |
 | `januslens status`               | Show every server's protocol, address and status. |
 | `januslens stop`                 | Stop all matching servers.                        |
 | `januslens restart`              | Stop all and start one with current settings.     |
+| `januslens restart --insecure`   | Stop all and start one using HTTP this time.      |
 | `januslens track [path]`         | Save the containing Git working-tree root.        |
 | `januslens untrack [path]`       | Remove a saved root from the list.                |
 | `januslens list`                 | Show tracked names and absolute paths.            |
@@ -128,9 +130,17 @@ Connected browsers pick up changes to the repository list automatically.
 With the CLI linked, run `januslens start` from any directory. From a checkout with dependencies
 installed, use `node src/cli.ts start` or, after building, `node dist/cli.js start`.
 
-The command waits for the listener, prints its protocol, address and process ID (PID), then releases
-the terminal. With the defaults, open [http://127.0.0.1:9448/](http://127.0.0.1:9448/) on the same
-machine. Closing the terminal leaves the detached server running.
+**HTTPS is the default.** Startup waits for the listener, prints its protocol, address and process
+ID (PID), then releases the terminal. Closing the terminal leaves the detached server running. On
+first use, [verify and trust the public CA](#local-certificates) on each reviewing device. Open
+[https://127.0.0.1:9448/](https://127.0.0.1:9448/) on the same machine. From a phone, use the
+server's reachable hostname or IP address in place of `127.0.0.1`. The bind address `0.0.0.0` means
+all IPv4 interfaces and is excluded from the certificate.
+
+For a single unencrypted session on a trusted network, use `januslens start --insecure`. An existing
+listener keeps its protocol. To replace **all** running instances with one HTTP server, use
+`januslens restart --insecure`. Both commands leave the saved preference unchanged. HTTPS startup
+errors are reported directly and never trigger an automatic switch to HTTP.
 
 You can run several servers. Change the saved port and run `januslens start` again to launch another
 one. Earlier instances keep their original listening address and port. If the port is occupied,
@@ -139,11 +149,10 @@ never picks another port automatically.
 
 ### Explore a repository
 
-Open [JanusLens](http://127.0.0.1:9448/) on the server machine or use its LAN address from a phone
-on your trusted network. Open **Settings** with the gear in the upper right to choose a repository.
-The menu shows each repository's full path below its name. A checkmark identifies the current one.
-The viewer remembers your selection in this browser and opens the first available repository if the
-saved one is unavailable.
+Open **Settings** with the gear in the upper right to choose a repository. The menu shows each
+repository's full path below its name. A checkmark identifies the current one. The viewer remembers
+your selection in this browser and opens the first available repository if the saved one is
+unavailable.
 
 Open the sidebar with the button beside the logo. The repository name and branch appear above
 Explorer and Changes. On desktop, drag its right edge to resize it or focus the divider and use the
@@ -174,8 +183,8 @@ The header shows the repository's directory name and current branch. The browser
 selected filename. The dot in the header shows the connection state. Green means connected, amber
 means reconnecting and red means disconnected. Wider screens also show the label. After an
 interruption or a return from the background, JanusLens reconnects and checks for missed changes.
-**Settings → Refresh** works whenever HTTP is reachable, even if the WebSocket is down. It reloads
-the repository list, Git status, open folders and active document.
+**Settings → Refresh** works whenever the server is reachable, even if the WebSocket is down. It
+reloads the repository list, Git status, open folders and active document.
 
 JanusLens watches ignored files such as `AGENTS.md`. It skips `node_modules`, `dist`, `coverage`,
 `.next` and `.cache` to reduce filesystem activity. You can still browse those directories. Use
@@ -246,7 +255,7 @@ MiB file limit. Supported formats are PNG, JPEG, GIF, WebP and SVG.
 
 ### Read-only repository endpoints
 
-Open [the repository list](http://127.0.0.1:9448/api/repositories) on the server machine using the
+Open [the repository list](https://127.0.0.1:9448/api/repositories) on the server machine using the
 default port. `GET /api/repositories` lists each saved root with its `id`, `name`, absolute `path`
 and `available` flag. Missing repositories stay in the list.
 
@@ -300,12 +309,8 @@ For an interactive server, run the following from the checkout.
 npm run dev
 ```
 
-Press Ctrl+C to stop just that foreground process.
-
-The [server module](DEVELOPMENT.md#foreground-development-server-implemented) also supports
-programmatic HTTPS startup with `startServer(file, { secure: true })`. The viewer, API and secure
-WebSocket (`wss:`) share the configured port. Certificate errors stop startup. The CLI and
-`npm run dev` still start HTTP servers until roadmap item 4.9.7.
+Foreground and detached servers use the same settings. The viewer, API and WebSocket share one port,
+using HTTPS and WSS by default. Press Ctrl+C to stop just the foreground process.
 
 ### Network access
 
@@ -372,8 +377,9 @@ formatting. Both display commands work with malformed JSON.
 **If a script expects a file path, change `januslens config` to `januslens config --path`.** The
 latter prints only the absolute path followed by a newline.
 
-**The CLI still starts HTTP servers.** You can save your HTTPS preference now with `secure`. It
-defaults to `true` even when an older configuration omits it.
+`secure` defaults to `true` even when an older configuration omits it. Use
+`januslens config --secure false` to start in HTTP mode by default or
+`januslens config --secure true` to restore HTTPS. These settings apply on the next launch.
 
 Set the host, port and HTTPS preference separately or save them in one atomic update.
 
@@ -444,6 +450,20 @@ alone.
 Git. JanusLens excludes its certificate directory from repository views even when a parent directory
 is tracked. Other ignored files can still expose secrets.
 
+Use `januslens config --path` to locate the configuration directory. Transfer only
+`certificates/ca.crt` to each reviewing device through a trusted channel. Before installing it as a
+trusted CA, compare its SHA-256 fingerprint with the original on the server. To display the
+fingerprint, run this from the server's `certificates` directory.
+
+```sh
+node -p "new (require('node:crypto').X509Certificate)(require('node:fs').readFileSync('ca.crt')).fingerprint256"
+```
+
+The certificate covers the server's hostname, `localhost`, loopback and local interface addresses
+present at issuance, including virtual interfaces. Use a name your device can resolve. If a new
+address is missing, run `januslens config --recert` with that interface active, then restart the
+server. The reviewing device's own address needs no entry.
+
 Upgrades preserve valid certificates. If a server file is missing, initialization issues a new
 server pair under the same CA. If the CA is incomplete or invalid, restore the original matching
 `ca.crt` and `ca.key` from a secure backup to preserve device trust.
@@ -464,7 +484,7 @@ to load new certificates.
 ### Browser storage and planned settings
 
 Changes to tracked repositories take effect while the server runs. Restart the server to use a new
-host or port. Editing settings in the browser is planned.
+host, port or protocol. Editing settings in the browser is planned.
 
 The viewer uses localStorage for this site's selected repository, sidebar mode, desktop width and
 visibility, ignored and reviewed filters, Markdown view, code size and wrapping. Expanded folders
@@ -479,12 +499,21 @@ your preferences and checkpoints at the original HTTP address. JanusLens will no
 browser never sends saved versions to JanusLens. There is no account or synchronization. Clearing
 site data can erase reviews. Allow browser storage and check available space if a save fails.
 
+## Planned device setup and installation
+
+`januslens trust` and `januslens trust --port <port>` are planned. A temporary foreground HTTP
+server on port 9449 by default will serve only the public CA certificate and a page with fingerprint
+verification and device installation instructions. Trust installation will remain manual.
+
+Planned Progressive Web App installation includes a minimal offline home screen. Repository data and
+source files will stay out of the offline cache.
+
 ## Possible future work
 
 Ideas beyond the initial release include line-level notes, consolidated feedback export for coding
 agents, checkpoint history, a commit graph, file and repository-wide code search, a recent activity
-timeline, Progressive Web App support, richer rendered Markdown comparisons and optional Git
-management or repository editing tools. None are release commitments.
+timeline, richer rendered Markdown comparisons and optional Git management or repository editing
+tools. None are release commitments.
 
 ## FAQ
 

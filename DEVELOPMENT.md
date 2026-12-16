@@ -82,8 +82,10 @@ checkout.
 | -------------------------------- | -------------------------------------------------------------------------- | ------------ |
 | `januslens`                      | Display the main help menu.                                                | Implemented  |
 | `januslens start`                | Start a detached server using persisted settings.                          | Implemented  |
+| `januslens start --insecure`     | Force HTTP for this launch only.                                           | Implemented  |
 | `januslens stop`                 | Signal every matching server and wait for exit.                            | Implemented  |
 | `januslens restart`              | Stop all matching servers, then start one with current settings.           | Implemented  |
+| `januslens restart --insecure`   | Stop all matching servers, then start one using HTTP for this launch only. | Implemented  |
 | `januslens status`               | Report all discovered servers, their listener protocols and status.        | Implemented  |
 | `januslens track [path]`         | Add the containing Git working tree.                                       | Implemented  |
 | `januslens untrack [path]`       | Remove the containing working tree from configuration.                     | Implemented  |
@@ -165,16 +167,16 @@ Run `npm run dev` or `node --title=januslens dist/server.js` after building. Bot
 `startServer(file?, options?)` initializes missing settings, validates the configuration and
 resolves with the server after the `listening` event. Its caller owns shutdown via `server.close()`.
 
-`startServer(file, { secure: true })` calls
-[certificate initialization](#certificate-storage-and-initialization) before binding. Pass the
-returned server key and certificate to Node's native HTTPS server. Fail startup on certificate, TLS
-or bind errors without falling back to HTTP or another port. HTTP startup skips certificate
-initialization. Both transports share the same Express routes, monitor and shutdown path. For this
-step the option defaults to `false`. The CLI and foreground commands continue using HTTP until 4.9.7
-activates the saved setting.
+Use the validated `secure` setting unless `options.secure` explicitly overrides it for this
+invocation. HTTPS calls [certificate initialization](#certificate-storage-and-initialization) before
+binding. Pass the returned server key and certificate to Node's native HTTPS server. Fail startup on
+certificate, TLS or bind errors without falling back to HTTP or another port. HTTP startup skips
+certificate initialization. Both transports share the same Express routes, monitor and shutdown
+path.
 
-The defaults are `0.0.0.0:9448`. The foreground command reports the bound address and PID. Both
-entry points report configuration, asset and binding failures on stderr with exit code 1.
+The default is HTTPS on `0.0.0.0:9448`. Report the active protocol, bound address and PID. Both
+entry points report configuration, asset, certificate and binding failures on stderr with exit
+code 1.
 
 - `GET /` serves the [repository viewer](#repository-status-viewer-implemented) with the package
   version. Serve only the named assets `/januslens.svg`, `/viewer.css`, `/viewer.js`, `/source.js`,
@@ -251,6 +253,19 @@ saved settings, trust stores or running servers. An empty store uses ordinary fi
 - Report when a restart is needed to load new material. After CA replacement, tell the operator to
   install the new public CA certificate on each reviewing device.
 
+### Device trust and PWA installation (planned)
+
+`januslens trust` will reuse certificate initialization and run a temporary foreground HTTP server
+on port 9449, with `januslens trust --port <port>` selecting another port. Serve only an
+installation page and the public `ca.crt`. Provide device instructions and show the SHA-256
+fingerprint in the server terminal for independent comparison with the downloaded certificate before
+manual installation. Keep private keys and repository routes off this listener. Never change device
+trust automatically.
+
+Plan Progressive Web App installation from the HTTPS workspace with a minimal offline home screen.
+Keep repositories, API responses and source content out of offline caches. Existing browser-local
+review checkpoints remain independent of this feature.
+
 ## Background server lifecycle
 
 ### Startup (implemented)
@@ -262,6 +277,11 @@ and unreferences the child. Host policies that terminate all processes at logout
 background work. After 15 seconds without confirmation, the CLI terminates only its unconfirmed
 child and reports failure.
 
+Accept at most one `--insecure` flag on `start` or `restart`. Reject other arguments before starting
+or stopping processes. Pass the validated flag to the detached child, which applies `secure: false`
+for that launch only. Leave the saved configuration untouched. A duplicate start reports the
+existing listener without changing its protocol.
+
 Each launch reads current settings and tries the requested address and port. Other ports can run
 independently. Only on `EADDRINUSE` does startup [query the conflicting listener](src/status.ts). A
 JanusLens response produces an already-running message and exit code 0. Otherwise report the
@@ -272,7 +292,8 @@ loopback address. Include the listener's actual protocol in startup and duplicat
 
 Use [OS process and socket tables](src/cli/processes.ts) for all running instances. Keep the
 `januslens` process title. The CLI and development script also supply Node's `--title=januslens`
-argument so the server command is recognizable where the executable remains `node.exe`.
+argument so the server command is recognizable where the executable remains `node.exe`. Accept an
+optional trailing `--insecure` on the server command line.
 
 - Linux and macOS use `ps` with full command lines, including detached processes, and numeric `lsof`
   TCP listener records filtered by PID.
@@ -305,7 +326,7 @@ is required. Empty results and processes that already exited are harmless.
 On Linux and macOS, SIGTERM and SIGINT close the listener, giving active HTTP requests up to three
 seconds to finish. Windows can terminate immediately. Poll the selected PIDs with signal 0 for up to
 five seconds. Report permission failures and timeouts. `restart` calls `stop` and only after
-successful completion calls `start` once with current settings.
+successful completion calls `start` once with current settings and any one-time HTTP override.
 
 ## In-memory diagnostics (planned)
 
@@ -376,8 +397,8 @@ return `config` with the effective settings and `unknownProperties` with the rem
   start and end with a letter or digit. Limit the name to 253 characters excluding the final dot.
   Retain the original spelling.
 - Require `port` to be an integer from 1 through 65535.
-- Require `secure` to be a JSON boolean. Older files inherit `true` without a rewrite. Both
-  foreground and detached servers still use HTTP until transport selection ships in 4.9.7.
+- Require `secure` to be a JSON boolean. Older files inherit `true` without a rewrite. Use HTTPS and
+  WSS when true, HTTP and WS when false.
 - Require `tracked` to be an array of absolute path strings in the host platform's syntax. Reject
   embedded NULs and paths that depend on a current directory or drive. Keep the first occurrence of
   each exact string, preserving order, case and path spelling.
@@ -434,9 +455,9 @@ abandoned lock recovery and external editor conflict detection until actual use 
 - Watch the configuration while running, including replacements by an editor. Apply valid additions
   and removals immediately. Update available repositories, watchers and subscriptions, and stop
   serving removed roots. Report invalid external edits without overwriting the user's file.
-- Host and port changes require restart. The planned settings UI must distinguish saved settings
-  from the active listener when they differ. Changing the listening address must never automatically
-  configure network access.
+- Host, port and protocol changes require restart. The planned settings UI must distinguish saved
+  settings from the active listener when they differ. Changing the listening address must never
+  automatically configure network access.
 
 HTTP and HTTPS have separate browser origins. Leave preferences and review checkpoints at their
 original origin without migration when the listener protocol changes.
@@ -956,7 +977,6 @@ implementation details can follow the conventions above.
 
 Potential extensions include line-level review annotations, consolidated feedback export for coding
 agents, long-term checkpoint history, commit graph visualization, file search, repository-wide code
-search, a recent activity timeline, Progressive Web App support, advanced rendered Markdown
-comparisons and optional Git management or repository modification tools. Cross-device review
-synchronization is also outside the initial scope. These ideas carry no phase commitment. Do not
-build placeholders for them.
+search, a recent activity timeline, advanced rendered Markdown comparisons and optional Git
+management or repository modification tools. Cross-device review synchronization is also outside the
+initial scope. These ideas carry no phase commitment. Do not build placeholders for them.

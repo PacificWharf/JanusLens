@@ -20,6 +20,9 @@ export async function dispatch(args: readonly string[]): Promise<Result> {
         return invalid(`Too many arguments for "${name}".`)
     }
     if (value !== undefined) {
+        if (command.argument === '--insecure' && value !== '--insecure') {
+            return invalid('The only supported option is --insecure.')
+        }
         if (command.argument === 'path' && (!value.trim() || value.startsWith('-'))) {
             return invalid('Expected a file or directory path. Use ./ for names starting with "-".')
         }

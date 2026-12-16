@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { createServer as createHttpServer, type Server } from 'node:http'
-import { createServer as createHttpsServer } from 'node:https'
+import { createServer as createHttpsServer, Server as HttpsServer } from 'node:https'
 import { stripTypeScriptTypes } from 'node:module'
 import type { AddressInfo } from 'node:net'
 import express from 'express'
@@ -48,7 +48,7 @@ const fileVersions = async (root: string, input: unknown, includeHead: boolean) 
  *
  * @param file - Per-user configuration path, initialized on first use.
  * @param options - Listener settings for this invocation only.
- * @param options.secure - Serve HTTPS and WSS on the configured port when true.
+ * @param options.secure - Override the saved HTTPS preference for this launch.
  * @returns The listening server. The caller can close it with `server.close()`.
  * @throws If configuration, local assets, certificates or listener startup fail.
  */
@@ -57,7 +57,7 @@ export async function startServer(
     options: { secure?: boolean } = {}
 ): Promise<Server> {
     initializeConfig(file)
-    const { host, port } = readConfig(file).config
+    const { host, port, secure } = readConfig(file).config
     const protectedPath = certificatePaths(file)
     const page = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8').replace(
         '{{version}}',
@@ -252,7 +252,7 @@ export async function startServer(
     })
 
     let server: Server
-    if (options.secure) {
+    if (options.secure ?? secure) {
         const { initializeCertificates } = await import('./certificate-store.ts')
         server = createHttpsServer(await initializeCertificates(file), app)
     } else {
@@ -279,7 +279,8 @@ export async function startServer(
 async function launch(): Promise<string> {
     let server: Server
     try {
-        server = await startServer()
+        const options = process.argv[2] === '--insecure' ? { secure: false } : {}
+        server = await startServer(configPath(), options)
     } catch (error) {
         const cause = (error as Error).cause as NodeJS.ErrnoException & AddressInfo
         if (cause?.code === 'EADDRINUSE') {
@@ -302,7 +303,8 @@ async function launch(): Promise<string> {
     process.once('SIGINT', shutdown)
     process.once('SIGTERM', shutdown)
     const { address, port } = server.address() as AddressInfo
-    return `JanusLens listening on http://${endpoint(address, port)} (PID ${process.pid}).`
+    const protocol = server instanceof HttpsServer ? 'https' : 'http'
+    return `JanusLens listening on ${protocol}://${endpoint(address, port)} (PID ${process.pid}).`
 }
 
 if (import.meta.main) {

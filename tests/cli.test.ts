@@ -52,9 +52,9 @@ describe('command discovery', () => {
         expect(
             rows.filter((row) => row.startsWith('  ')).map((row) => row.trim().split(/  +/)[0])
         ).toEqual([
-            'start',
+            'start [--insecure]',
             'stop',
-            'restart',
+            'restart [--insecure]',
             'status',
             'track [path]',
             'untrack [path]',
@@ -82,6 +82,12 @@ describe('command discovery', () => {
         expect(message.includes('not yet implemented')).toBe(['logs', 'monitor'].includes(name))
     })
 
+    test.each(['start', 'restart'])('explains the temporary HTTP override for %s', async (name) => {
+        const { message } = await dispatch(['help', name])
+        expect(message).toContain(`Usage: januslens ${name} [--insecure]`)
+        expect(message).toContain('HTTP on this launch only')
+    })
+
     test('explains the default log count, all form and monitor interruption', async () => {
         const { message } = await dispatch(['help', 'logs'])
         expect(message).toContain('20 entries')
@@ -94,7 +100,7 @@ describe('command discovery', () => {
         expect(message).toContain('Show the saved configuration JSON.')
         expect(message).toContain('januslens config --path')
         expect(message).toContain('januslens config --host 127.0.0.1 --port 9448 --secure false')
-        expect(message).toContain('This version still serves HTTP.')
+        expect(message).toContain('true for HTTPS (default) or false for HTTP')
         expect(message).toContain('januslens config --recert-ca')
         expect(message).toContain('Neither command restarts running servers.')
     })

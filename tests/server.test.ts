@@ -11,9 +11,9 @@ import {
     symlinkSync,
     writeFileSync
 } from 'node:fs'
-import { createServer, Server } from 'node:http'
+import { createServer, type Server } from 'node:http'
 import { get as httpsGet, type RequestOptions } from 'node:https'
-import type { AddressInfo } from 'node:net'
+import { type AddressInfo, Server as NetServer } from 'node:net'
 import { devNull, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { text as readText } from 'node:stream/consumers'
@@ -65,7 +65,7 @@ describe('Express development server', () => {
     const serveRepositories = async (tracked: string[]) => {
         const port = await reservePort()
         await listener?.[Symbol.asyncDispose]()
-        writeFileSync(file, JSON.stringify({ host, port, tracked }))
+        writeFileSync(file, JSON.stringify({ host, port, secure: false, tracked }))
         listener = await startServer(file)
         return `http://${host}:${port}/api/repositories`
     }
@@ -971,7 +971,7 @@ describe('Express development server', () => {
     })
 
     test('requests the default address on first use without opening a public listener', async () => {
-        const listen = jest.spyOn(Server.prototype, 'listen').mockImplementation(() => {
+        const listen = jest.spyOn(NetServer.prototype, 'listen').mockImplementation(() => {
             throw new Error('simulated bind failure')
         })
         await expect(startServer(file)).rejects.toThrow(
@@ -990,7 +990,7 @@ describe('Express development server', () => {
         const port = await reservePort()
         await listener?.[Symbol.asyncDispose]()
         const originalTitle = process.title
-        listener = await startServer(file)
+        listener = await startServer(file, { secure: false })
         expect(process.title).toBe(originalTitle)
         expect(listener.listening).toBe(true)
         expect(listener.address()).toMatchObject({ address: host, port })
@@ -1058,7 +1058,7 @@ describe('Express development server', () => {
     test('serves the viewer and API over verified HTTPS and reuses the certificate on restart', async () => {
         const port = await reservePort()
         await listener?.[Symbol.asyncDispose]()
-        listener = await startServer(file, { secure: true })
+        listener = await startServer(file)
         const directory = certificateDirectory(file)
         const ca = readFileSync(join(directory, 'ca.crt'))
         const certificate = readFileSync(join(directory, 'server.crt'))
@@ -1112,7 +1112,7 @@ describe('Express development server', () => {
         'rejects invalid settings before binding (case %#)',
         async (text) => {
             writeFileSync(file, text)
-            const listen = jest.spyOn(Server.prototype, 'listen')
+            const listen = jest.spyOn(NetServer.prototype, 'listen')
             await expect(startServer(file)).rejects.toThrow(file)
             expect(listen).not.toHaveBeenCalled()
             expect(readFileSync(file, 'utf8')).toBe(text)

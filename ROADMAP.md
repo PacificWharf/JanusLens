@@ -280,7 +280,7 @@ Use the application listener for Express log retrieval and WebSocket monitoring.
 
 - [x] **4.9.1** Default `secure` to `true`, validate booleans and save `config --secure` alone or
       with host and port. Verify existing files inherit the default without a rewrite and tracking
-      preserves explicit `false`. Keep HTTP active until 4.9.7.
+      preserves explicit `false`.
 - [x] **4.9.2**
       [Generate a JanusLens CA and server certificates in memory](DEVELOPMENT.md#local-certificate-generation-implemented-in-memory).
       Verify signatures, key pairs, validity, extensions and local DNS and IP names. Test a loopback
@@ -300,8 +300,12 @@ Use the application listener for Express log retrieval and WebSocket monitoring.
       [native HTTPS listener](DEVELOPMENT.md#foreground-development-server-implemented) through
       programmatic startup. Verify certificate reuse, TLS failures, origin checks, live WSS
       notifications and shutdown.
-- [ ] **4.9.7** Activate HTTPS by default and honor `secure` on startup. Verify temporary
-      `start --insecure` and `restart --insecure` overrides leave saved settings intact.
+- [x] **4.9.7** Activate HTTPS by default for foreground and detached servers. Honor `secure` and
+      verify temporary `start --insecure` and `restart --insecure` overrides leave saved settings
+      intact. Check mixed listeners, duplicate starts and certificate failures.
+
+[Device trust and PWA installation](DEVELOPMENT.md#device-trust-and-pwa-installation-planned) remain
+planned. The temporary `trust` server and offline home screen are outside 4.9.
 
 ## Phase 5 — Mobile-first user interface
 
