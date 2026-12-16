@@ -98,6 +98,7 @@ describe('atomic configuration writes', () => {
     test('skips all writes for equivalent settings including defaults and duplicate paths', () => {
         const before = fs.statSync(file)
         expect(writeConfig({}, file)).toBe(false)
+        expect(writeConfig({ secure: true }, file)).toBe(false)
         expect(writeConfig({ tracked: [], host: '0.0.0.0', port: 8080 }, file)).toBe(false)
         expectOriginal()
         expect(fs.statSync(file).mtimeMs).toBe(before.mtimeMs)
@@ -118,7 +119,7 @@ describe('atomic configuration writes', () => {
         expectOriginal()
     })
 
-    test.each(['{', 'null', '[]', '{"port":0}', '{"tracked":["relative"]}'])(
+    test.each(['{', 'null', '[]', '{"port":0}', '{"secure":1}', '{"tracked":["relative"]}'])(
         'does not repair invalid existing content %s',
         (source) => {
             fs.writeFileSync(file, source)

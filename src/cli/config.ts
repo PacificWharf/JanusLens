@@ -9,8 +9,9 @@ export const configCommand: Command = {
     details: [
         'Use --path alone to print only the file path. Both display forms skip validation.',
         'Set --host to an IP address or hostname and --port to an integer from 1 to 65535.',
-        'Use either option alone or save both in one update.',
-        'Example: januslens config --host 127.0.0.1 --port 9448'
+        'Set --secure to true (default) or false. This version still serves HTTP.',
+        'Save any combination of these settings in one update.',
+        'Example: januslens config --host 127.0.0.1 --port 9448 --secure false'
     ].join('\n'),
     run: runConfig
 }
@@ -34,7 +35,7 @@ function runConfig(args: readonly string[]): Result {
             const option = args[i]
             const value = args[i + 1]
             if (option === '--path') return invalid('Use --path alone.')
-            if (option !== '--host' && option !== '--port') {
+            if (option !== '--host' && option !== '--port' && option !== '--secure') {
                 return invalid(`Unknown config option: ${JSON.stringify(option)}.`)
             }
             if (value === undefined || value.startsWith('--')) {
@@ -43,10 +44,16 @@ function runConfig(args: readonly string[]): Result {
             if (option === '--host') {
                 if (changes.host !== undefined) return invalid('Specify --host only once.')
                 changes.host = value
-            } else {
+            } else if (option === '--port') {
                 if (changes.port !== undefined) return invalid('Specify --port only once.')
                 if (!/^\d+$/.test(value)) return invalid('Expected a decimal integer after --port.')
                 changes.port = Number(value)
+            } else {
+                if (changes.secure !== undefined) return invalid('Specify --secure only once.')
+                if (value !== 'true' && value !== 'false') {
+                    return invalid('Expected true or false after --secure.')
+                }
+                changes.secure = value === 'true'
             }
         }
         // Distinguish bad arguments (2) from invalid settings already on disk (1).

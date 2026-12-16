@@ -276,6 +276,24 @@ Use the application listener for Express log retrieval and WebSocket monitoring.
 - [ ] **4.8.3** Verify Ctrl+C disconnects only the interrupted client. Confirm the server and a
       second monitor continue running.
 
+### 4.9 Native HTTPS and certificate management
+
+- [x] **4.9.1** Default `secure` to `true`, validate booleans and save `config --secure` alone or
+      with host and port. Verify existing files inherit the default without a rewrite and tracking
+      preserves explicit `false`. Keep HTTP active until 4.9.7.
+- [ ] **4.9.2** Generate a JanusLens CA and signed server certificates in memory. Verify signatures,
+      key pairs, validity, extensions and local DNS and IP names.
+- [ ] **4.9.3** Protect certificate files from repository inspection, initialize them during global
+      installation and reuse valid material. Test permissions, incomplete sets and recovery.
+- [ ] **4.9.4** Implement `config --recert` and `config --recert-ca`. Verify CA preservation,
+      replacement confirmation and cancellation without changing running servers.
+- [ ] **4.9.5** Verify status and duplicate detection across HTTP and HTTPS listeners, including
+      mixed instances and certificate failures.
+- [ ] **4.9.6** Serve Express and WebSockets over one native HTTPS listener. Test TLS failures,
+      origin checks, live updates and shutdown.
+- [ ] **4.9.7** Activate HTTPS by default and honor `secure` on startup. Verify temporary
+      `start --insecure` and `restart --insecure` overrides leave saved settings intact.
+
 ## Phase 5 — Mobile-first user interface
 
 ### 5.1 Layout and repository navigation

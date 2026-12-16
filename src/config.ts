@@ -21,6 +21,7 @@ import { isDeepStrictEqual } from 'node:util'
 export interface Config {
     host: string
     port: number
+    secure: boolean
     tracked: string[]
 }
 
@@ -29,7 +30,7 @@ export interface ParsedConfig {
     unknownProperties: Record<string, unknown>
 }
 
-const defaults: Config = { host: '0.0.0.0', port: 9448, tracked: [] }
+const defaults: Config = { host: '0.0.0.0', port: 9448, secure: true, tracked: [] }
 
 /**
  * Check path syntax without resolving a location or accessing the filesystem.
@@ -150,7 +151,7 @@ export function validateConfig(value: unknown, file: string): ParsedConfig {
         )
     }
 
-    const { host, port, tracked, ...unknownProperties } = value as Record<string, unknown>
+    const { host, port, secure, tracked, ...unknownProperties } = value as Record<string, unknown>
     const config = { ...defaults }
     const errors: string[] = []
     if (Object.hasOwn(value, 'host')) {
@@ -163,6 +164,10 @@ export function validateConfig(value: unknown, file: string): ParsedConfig {
         } else {
             errors.push(`port: expected an integer from 1 to 65535, received ${received(port)}`)
         }
+    }
+    if (Object.hasOwn(value, 'secure')) {
+        if (typeof secure === 'boolean') config.secure = secure
+        else errors.push(`secure: expected a boolean, received ${received(secure)}`)
     }
     const entries = Object.hasOwn(value, 'tracked') ? tracked : defaults.tracked
     const paths = new Set<string>()
@@ -324,7 +329,7 @@ export function writeConfig(changes: Partial<Config>, file = configPath()): bool
     const source = readConfigText(file)
     const current = parseConfig(source, file).config
     const updates: Record<string, unknown> = {}
-    for (const key of ['host', 'port', 'tracked'] as const) {
+    for (const key of ['host', 'port', 'secure', 'tracked'] as const) {
         if (Object.hasOwn(changes, key) && !isDeepStrictEqual(current[key], proposed[key])) {
             updates[key] = proposed[key]
         }

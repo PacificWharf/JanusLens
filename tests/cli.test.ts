@@ -65,6 +65,7 @@ describe('command discovery', () => {
             'config --path',
             'config --host <host>',
             'config --port <port>',
+            'config --secure <true|false>',
             'version',
             'help [command]'
         ])
@@ -85,11 +86,12 @@ describe('command discovery', () => {
         expect((await dispatch(['help', 'monitor'])).message).toContain('Ctrl+C')
     })
 
-    test('explains how to show the file, locate it and change both settings together', async () => {
+    test('explains how to show the file, locate it and change settings together', async () => {
         const { message } = await dispatch(['help', 'config'])
         expect(message).toContain('Show the saved configuration JSON.')
         expect(message).toContain('januslens config --path')
-        expect(message).toContain('januslens config --host 127.0.0.1 --port 9448')
+        expect(message).toContain('januslens config --host 127.0.0.1 --port 9448 --secure false')
+        expect(message).toContain('This version still serves HTTP.')
     })
 
     test('reads the package version', async () => {
@@ -222,7 +224,7 @@ describe('CLI process outside the project', () => {
         const first = createRepository('one/project')
         const second = createRepository('two/project')
         mkdirSync(dirname(file), { recursive: true })
-        const settings = { port: 9000, extra: { keep: true }, tracked: [first] }
+        const settings = { port: 9000, secure: false, extra: { keep: true }, tracked: [first] }
         writeFileSync(file, JSON.stringify(settings))
         env.GIT_DIR = join(first, '.git')
         env.GIT_WORK_TREE = first
@@ -351,9 +353,32 @@ describe('CLI process outside the project', () => {
         expect(statSync(file).mtimeMs).toBe(before.mtimeMs)
     })
 
+    test('config --secure updates a legacy file only when the effective value changes', () => {
+        mkdirSync(dirname(file), { recursive: true })
+        const settings = { tracked: [sandbox.path], extra: 'keep' }
+        const original = JSON.stringify(settings)
+        writeFileSync(file, original)
+        const args = [entry, 'config', '--secure']
+        const unchanged = { status: 0, stdout: 'Configuration unchanged.\n', stderr: '' }
+        expect(run([...args, 'true'])).toMatchObject(unchanged)
+        expect(readFileSync(file, 'utf8')).toBe(original)
+        expect(run([...args, 'false']).status).toBe(0)
+        expect(saved()).toEqual({ ...settings, secure: false })
+        expect(run([...args, 'false'])).toMatchObject(unchanged)
+        expect(run([...args, 'true']).status).toBe(0)
+        expect(saved()).toEqual({ ...settings, secure: true })
+    })
+
     test.each([
         ['--host'],
         ['--port'],
+        ['--secure'],
+        ['--secure', 'false', '--secure', 'true'],
+        ['--secure', 'true', '--path'],
+        ['--secure', '1'],
+        ['--secure', 'False'],
+        ['--port', '8080', '--secure', 'yes'],
+        ['--secure', 'false', '--port', '0'],
         ['--host', '--port', '8080'],
         ['--path', '--host', 'localhost'],
         ['--port', '8080', '--path'],
@@ -460,9 +485,11 @@ describe('CLI process outside the project', () => {
             expect(JSON.parse(first.stdout)).toEqual({
                 host: '0.0.0.0',
                 port: 9448,
+                secure: true,
                 tracked: []
             })
-            expect(run([...args, '--host', '127.0.0.1', '--port', '8080'])).toMatchObject({
+            const update = ['--host', '127.0.0.1', '--secure', 'false', '--port', '8080']
+            expect(run([...args, ...update])).toMatchObject({
                 status: 0,
                 stdout: 'Configuration updated.\n',
                 stderr: ''
@@ -470,6 +497,7 @@ describe('CLI process outside the project', () => {
             expect(JSON.parse(run(args, pkg.path).stdout)).toEqual({
                 host: '127.0.0.1',
                 port: 8080,
+                secure: false,
                 tracked: []
             })
             for (const invalid of ['malformed JSON', '{"port":0,"tracked":null}']) {
@@ -502,6 +530,7 @@ describe('CLI process outside the project', () => {
             expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
                 host: '0.0.0.0',
                 port: 9448,
+                secure: true,
                 tracked: []
             })
             writeFileSync(file, 'user settings')

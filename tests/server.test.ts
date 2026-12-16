@@ -949,6 +949,7 @@ describe('Express development server', () => {
         expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
             host: '0.0.0.0',
             port: 9448,
+            secure: true,
             tracked: []
         })
     })

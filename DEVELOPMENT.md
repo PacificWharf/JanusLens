@@ -56,13 +56,13 @@ Docker, a database server or an authentication framework.
 | Data                                       | Owner and persistence                                                                                                    |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
 | Source, index and commits                  | Git and the working tree remain authoritative. The initial release observes them without intentionally modifying them.   |
-| Listening address, port and tracked roots  | One JSON file per operating-system user running JanusLens, shared by that user's CLI and server.                         |
+| Listener settings and tracked roots        | One JSON file per operating-system user running JanusLens, shared by that user's CLI and server.                         |
 | Reviewed versions and personal annotations | IndexedDB in the reviewing browser, isolated by repository and file. No server-side account, storage or synchronization. |
 | Presentation preferences                   | Browser localStorage, independent of server configuration.                                                               |
 | Server log history                         | Bounded circular buffer in server memory for the lifetime of one process.                                                |
 
 The CLI supports repository tracking, command discovery, argument validation, version reporting,
-configuration display and host and port updates. The configuration service initializes, reads,
+configuration display and listener settings updates. The configuration service initializes, reads,
 validates and atomically replaces settings. Express serves the repository, source, diff and Markdown
 viewer and its API in the foreground or through detached `start`. The CLI can inspect, stop and
 restart servers. The server watches repositories and settings and notifies subscribed browsers.
@@ -94,6 +94,7 @@ checkout.
 | `januslens config --path`        | Print only the absolute configuration file path and a newline.             | Implemented  |
 | `januslens config --host <host>` | Save the listener IP address or hostname.                                  | Implemented  |
 | `januslens config --port <port>` | Save the listener port.                                                    | Implemented  |
+| `januslens config --secure true` | Save the HTTPS preference. Also accept `false`.                            | Implemented  |
 | `januslens version`              | Print the installed package version.                                       | Implemented  |
 | `januslens help [command]`       | Display the main menu or describe one command, including planned commands. | Implemented  |
 
@@ -124,12 +125,12 @@ The [configuration command](src/cli/config.ts) displays the saved UTF-8 text thr
 absence of a final newline. `--path` is exclusive and requires no content read. Both display forms
 bypass JSON validation so a user can inspect and repair a broken file.
 
-Accept `--host <host>` and `--port <port>` once each, individually or together in either order.
-Require decimal digits for the port. Validate all arguments before submitting a single partial
-update to `writeConfig`. Report whether the file changed. Reject unknown options, missing or invalid
-values, repeated options and mixed display and update requests with exit code 2. Report failures
-reading, validating or replacing the stored file with exit code 1. Repository tracking remains
-separate from listener settings.
+Accept `--host <host>`, `--port <port>` and `--secure <true|false>` once each in any combination or
+order. Require decimal digits for the port and lowercase `true` or `false` for the HTTPS preference.
+Validate all arguments before submitting a single partial update to `writeConfig`. Report whether
+the file changed. Reject unknown options, missing or invalid values, repeated options and mixed
+display and update requests with exit code 2. Report failures reading, validating or replacing the
+stored file with exit code 1. Repository tracking remains separate from listener settings.
 
 ### Repository management (implemented)
 
@@ -272,6 +273,7 @@ byte on every invocation, installation and upgrade. Write these defaults only on
 {
     "host": "0.0.0.0",
     "port": 9448,
+    "secure": true,
     "tracked": []
 }
 ```
@@ -281,7 +283,6 @@ byte on every invocation, installation and upgrade. Write these defaults only on
 `readConfig` reads an existing JSON file. `parseConfig` accepts text and `validateConfig` accepts a
 decoded JSON value. The latter two take a file path for diagnostics and perform no I/O. All three
 return `config` with the effective settings and `unknownProperties` with the remaining JSON values.
-Only the three known settings affect the application.
 
 - Require a JSON object. Apply the initialization defaults to omitted properties in memory. Reject
   explicit `null` and values of the wrong type without coercion.
@@ -290,6 +291,8 @@ Only the three known settings affect the application.
   start and end with a letter or digit. Limit the name to 253 characters excluding the final dot.
   Retain the original spelling.
 - Require `port` to be an integer from 1 through 65535.
+- Require `secure` to be a JSON boolean. Older files inherit `true` without a rewrite. Both
+  foreground and detached servers still use HTTP until transport selection ships in 4.9.7.
 - Require `tracked` to be an array of absolute path strings in the host platform's syntax. Reject
   embedded NULs and paths that depend on a current directory or drive. Keep the first occurrence of
   each exact string, preserving order, case and path spelling.
@@ -340,7 +343,8 @@ abandoned lock recovery and external editor conflict detection until actual use 
 - `host` and `port` define the listener. `tracked` contains absolute paths to Git working-tree
   roots. Use the directory name as the normal display name. Two roots with the same name remain
   distinct.
-- Use CLI tracking, host and port commands or direct JSON edits. Browser editing is planned.
+- Use the CLI to update tracking and listener settings or edit JSON directly. Browser editing is
+  planned.
 - Validate input from every source. Report validation and save failures to the caller.
 - Watch the configuration while running, including replacements by an editor. Apply valid additions
   and removals immediately. Update available repositories, watchers and subscriptions, and stop
@@ -348,6 +352,9 @@ abandoned lock recovery and external editor conflict detection until actual use 
 - Host and port changes require restart. The planned settings UI must distinguish saved settings
   from the active listener when they differ. Changing the listening address must never automatically
   configure network access.
+
+HTTP and HTTPS have separate browser origins. Leave preferences and review checkpoints at their
+original origin without migration when the listener protocol changes.
 
 ## Repository inspection
 
@@ -829,17 +836,18 @@ npm lockfile for reproducible installs.
   Each runs headlessly with a disposable profile, an isolated repository and a loopback listener.
   The default suite needs no browser installation.
 
-| Check                  | Purpose                                                                              |
-| ---------------------- | ------------------------------------------------------------------------------------ |
-| `npm run format:check` | Check formatting, including public Markdown.                                         |
-| `npm run lint`         | Enforce JavaScript, TypeScript, TSDoc, Jest and formatting rules with zero warnings. |
-| `npm run typecheck`    | Check source and tests without emitting files.                                       |
-| `npm test`             | Execute Jest and report coverage.                                                    |
-| `npm run build`        | Compile production code and set executable permissions on the CLI.                   |
+| Check               | Purpose                                                                              |
+| ------------------- | ------------------------------------------------------------------------------------ |
+| `npm run lint`      | Enforce JavaScript, TypeScript, TSDoc, Jest and formatting rules with zero warnings. |
+| `npm run format`    | Apply Prettier to source, tests and documentation.                                   |
+| `npm run typecheck` | Check source and tests without emitting files.                                       |
+| `npm test`          | Execute Jest and report coverage.                                                    |
+| `npm run build`     | Compile production code and set executable permissions on the CLI.                   |
 
-Use `npm run format` and `npm run lint:fix` for intentional automatic fixes. Keep building separate
-from running services, deploying and publishing. Document actual test outcomes and gaps. The
-[roadmap](ROADMAP.md) specifies the behavior to verify in each phase.
+Review the formatter's changes. Use `npm run format:check` for a read-only check and
+`npm run lint:fix` for intentional lint fixes. Keep building separate from running services,
+deploying and publishing. Document actual test outcomes and gaps. The [roadmap](ROADMAP.md)
+specifies the behavior to verify in each phase.
 
 ## Open decisions
 

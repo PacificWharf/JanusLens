@@ -78,7 +78,12 @@ describe('configuration initialization', () => {
     test('creates missing directories and writes defaults once', () => {
         initializeConfig(file)
         const original = readFileSync(file, 'utf8')
-        expect(JSON.parse(original)).toEqual({ host: '0.0.0.0', port: 9448, tracked: [] })
+        expect(JSON.parse(original)).toEqual({
+            host: '0.0.0.0',
+            port: 9448,
+            secure: true,
+            tracked: []
+        })
         initializeConfig(file)
         expect(readFileSync(file, 'utf8')).toBe(original)
     })
@@ -133,13 +138,14 @@ describe('read-only configuration', () => {
     test('supplies independent defaults for missing properties', () => {
         const first = read('{}')
         expect(first).toStrictEqual({
-            config: { host: '0.0.0.0', port: 9448, tracked: [] },
+            config: { host: '0.0.0.0', port: 9448, secure: true, tracked: [] },
             unknownProperties: {}
         })
         first.config.tracked.push(sandbox.path)
         expect(read('{\r\n  "port": 8080\r\n}\r\n').config).toEqual({
             host: '0.0.0.0',
             port: 8080,
+            secure: true,
             tracked: []
         })
     })
@@ -150,7 +156,7 @@ describe('read-only configuration', () => {
         const { config, unknownProperties } = read(extra)
         expect(unknownProperties).toStrictEqual(JSON.parse(extra))
         expect(Object.hasOwn(unknownProperties, '__proto__')).toBe(true)
-        expect(config).toStrictEqual({ host: '0.0.0.0', port: 9448, tracked: [] })
+        expect(config).toStrictEqual({ host: '0.0.0.0', port: 9448, secure: true, tracked: [] })
     })
 
     test('keeps first occurrences and spelling without resolving or probing tracked paths', () => {
@@ -163,6 +169,7 @@ describe('read-only configuration', () => {
         expect(read(JSON.stringify({ host, port, tracked })).config).toEqual({
             host,
             port,
+            secure: true,
             tracked: [second, first, alias, `${first}${sep}`]
         })
         expect(existsSync(first)).toBe(false)
@@ -196,6 +203,7 @@ describe('read-only configuration', () => {
         const text = JSON.stringify({
             host: 'bad\nhost',
             port: '9448',
+            secure: 'false',
             tracked: [false, sandbox.path, 'relative', null],
             extra: 'private'
         })
@@ -205,6 +213,7 @@ describe('read-only configuration', () => {
                     `Invalid configuration at ${file}:`,
                     'host: expected an IP address or hostname, received "bad\\nhost"',
                     'port: expected an integer from 1 to 65535, received "9448"',
+                    'secure: expected a boolean, received "false"',
                     'tracked[0]: expected an absolute path, received false',
                     'tracked[2]: expected an absolute path, received "relative"',
                     'tracked[3]: expected an absolute path, received null'
@@ -279,6 +288,19 @@ describe('read-only configuration', () => {
             expect(() => read(`{"port":${port}}`)).toThrow(
                 'port: expected an integer from 1 to 65535'
             )
+        }
+    )
+
+    test.each([true, false])('recognizes secure=%s as a known setting', (secure) => {
+        const { config, unknownProperties } = read(JSON.stringify({ secure }))
+        expect(config.secure).toBe(secure)
+        expect(unknownProperties).toEqual({})
+    })
+
+    test.each([null, 0, 1, 'true', 'false', [], {}])(
+        'rejects non-boolean secure values without coercion (case %#)',
+        (secure) => {
+            expect(() => read(JSON.stringify({ secure }))).toThrow('secure: expected a boolean')
         }
     )
 

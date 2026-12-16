@@ -46,6 +46,7 @@ With development dependencies installed, `npm run build` produces `dist/cli.js`.
 | `januslens config --path`        | Print only the absolute configuration path.       |
 | `januslens config --host <host>` | Save a listening address or hostname.             |
 | `januslens config --port <port>` | Save a listening port.                            |
+| `januslens config --secure true` | Save the HTTPS preference. Also accepts `false`.  |
 | `januslens version`              | Print the package version.                        |
 
 Use `help` and `version` as commands. The flags `--help` and `--version` are unsupported. Successful
@@ -359,17 +360,21 @@ formatting. Both display commands work with malformed JSON.
 **If a script expects a file path, change `januslens config` to `januslens config --path`.** The
 latter prints only the absolute path followed by a newline.
 
-Set the host and port separately or save both in one atomic update.
+**This version still serves HTTP.** The `secure` setting saves your preference for the upcoming
+HTTPS support. It defaults to `true` even when an older configuration omits it.
+
+Set the host, port and HTTPS preference separately or save them in one atomic update.
 
 ```sh
 januslens config --host 127.0.0.1
 januslens config --port 9448
-januslens config --host 127.0.0.1 --port 9448
+januslens config --secure false
+januslens config --host 127.0.0.1 --port 9448 --secure true
 ```
 
-These commands save settings without starting a server. Use `--path` by itself. If either setting is
-invalid, neither change is saved. If the existing file is invalid, use `januslens config --path` to
-locate it and repair it in your editor.
+These commands save settings without starting a server. Use `--path` by itself. If any setting is
+invalid, nothing is saved. If the existing file is invalid, use `januslens config --path` to locate
+it and repair it in your editor.
 
 | Platform | Configuration file                                                                                                        |
 | -------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -385,6 +390,7 @@ runs leave existing files untouched. New files contain these defaults.
 {
     "host": "0.0.0.0",
     "port": 9448,
+    "secure": true,
     "tracked": []
 }
 ```
@@ -392,11 +398,12 @@ runs leave existing files untouched. New files contain these defaults.
 ### Configuration rules
 
 The file must contain a JSON object. Missing settings use the defaults above. An explicit `null` is
-invalid for any of the three settings.
+invalid for any known setting.
 
 - `host` accepts an IPv4 address, an IPv6 address without brackets or a hostname such as
   `localhost`. Keep the port separate.
 - `port` must be a JSON integer from 1 through 65535.
+- `secure` must be the JSON boolean `true` or `false`, without quotes.
 - `tracked` must be an array of absolute paths for the machine running JanusLens. Repeated identical
   paths count once, in order of first appearance.
 
@@ -418,11 +425,12 @@ and the selected file are saved separately for each repository. The viewer still
 disabled, but preferences may be lost.
 
 IndexedDB keeps one checkpoint per repository and path in this browser profile for the current site.
-Returning to the same address and port restores reviews across browser and server restarts. Changing
-the scheme, hostname or port opens separate site storage. **Reviewed contents, including ignored
-files that may contain secrets, remain on this device.** The browser never sends saved versions to
-JanusLens. There is no account or synchronization. Clearing site data can erase reviews. Allow
-browser storage and check available space if a save fails.
+Returning to the same scheme, hostname and port restores reviews across browser and server restarts.
+HTTP and HTTPS have separate storage even on the same host and port. Switching to HTTPS will leave
+your preferences and checkpoints at the original HTTP address. JanusLens will not migrate them.
+**Reviewed contents, including ignored files that may contain secrets, remain on this device.** The
+browser never sends saved versions to JanusLens. There is no account or synchronization. Clearing
+site data can erase reviews. Allow browser storage and check available space if a save fails.
 
 ## Possible future work
 

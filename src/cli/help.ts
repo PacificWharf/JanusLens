@@ -6,7 +6,8 @@ const forms = ({ name, argument, summary }: Command) => {
             { syntax: name, summary },
             { syntax: 'config --path', summary: 'Print the absolute configuration file path.' },
             { syntax: 'config --host <host>', summary: 'Set the listening address or hostname.' },
-            { syntax: 'config --port <port>', summary: 'Set the listening port.' }
+            { syntax: 'config --port <port>', summary: 'Set the listening port.' },
+            { syntax: 'config --secure <true|false>', summary: 'Save the HTTPS preference.' }
         ]
     }
     const syntax = argument ? `${name} [${argument}]` : name
