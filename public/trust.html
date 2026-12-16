@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Device setup — JanusLens</title>
+        <style>
+            :root {
+                color-scheme: dark;
+                background: #101216;
+                color: #eef2fb;
+                font:
+                    100%/1.5 system-ui,
+                    sans-serif;
+            }
+            body {
+                max-width: 31rem;
+                margin: auto;
+                padding: clamp(1rem, 5vw, 3rem);
+            }
+            header,
+            a {
+                display: flex;
+                align-items: center;
+                gap: 0.6rem;
+                font-weight: 650;
+            }
+            header {
+                padding-bottom: 1rem;
+                border-bottom: 1px solid #2b313e;
+                font-size: 1.125rem;
+            }
+            header svg {
+                width: 2.25rem;
+            }
+            h1 {
+                margin: 1.3rem 0 0.3rem;
+                font-size: 1.5rem;
+                letter-spacing: -0.03em;
+            }
+            p {
+                color: #b9c4d9;
+                margin: 0.4rem 0;
+            }
+            a {
+                margin: 1.25rem 0;
+                min-height: 3rem;
+                justify-content: center;
+                background: #a9c3ff;
+                color: #101216;
+                border-radius: 0.5rem;
+                text-decoration: none;
+            }
+            a:hover {
+                background: #c6d8ff;
+            }
+            code {
+                display: block;
+                margin: 0.75rem 0;
+                padding: 0.8rem;
+                border: 1px solid #30394c;
+                border-radius: 0.5rem;
+                background: #181d26;
+                color: #c6d8ff;
+                font:
+                    0.875rem/1.7 ui-monospace,
+                    monospace;
+                overflow-wrap: anywhere;
+                user-select: all;
+            }
+        </style>
+    </head>
+    <body>
+        <header>{{logo}} JanusLens</header>
+        <main>
+            <h1>Set up HTTPS</h1>
+            <p>Download the JanusLens root certificate to use HTTPS on this device.</p>
+            <a href="/ca.crt" download="ca.crt">
+                <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                >
+                    <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />
+                </svg>
+                Download ca.crt
+            </a>
+            <strong>SHA-256 fingerprint</strong>
+            <code>{{fingerprint}}</code>
+            <p>
+                This page uses HTTP. Before installing, compare the downloaded certificate’s
+                fingerprint with the one in the server terminal.
+            </p>
+            <p>
+                Install the CA in your device’s certificate settings only if the fingerprints match.
+            </p>
+            <p>You may need to restart your web browser for it to recognize the new certificate.</p>
+        </main>
+    </body>
+</html>

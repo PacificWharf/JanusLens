@@ -304,8 +304,13 @@ Use the application listener for Express log retrieval and WebSocket monitoring.
       verify temporary `start --insecure` and `restart --insecure` overrides leave saved settings
       intact. Check mixed listeners, duplicate starts and certificate failures.
 
-[Device trust and PWA installation](DEVELOPMENT.md#device-trust-and-pwa-installation-planned) remain
-planned. The temporary `trust` server and offline home screen are outside 4.9.
+### 4.10 Device trust
+
+- [x] **4.10.1** Run the [foreground trust server](DEVELOPMENT.md#device-trust-server-implemented)
+      with `januslens trust` or `januslens trust --port <port>`. Verify the public CA download,
+      terminal fingerprint, restricted routes, bind failures and independent shutdown.
+- [ ] **4.10.2** Verify fingerprint comparison and manual CA installation on reviewing devices. The
+      maintainer confirmed a secure connection after restarting the web browser.
 
 ## Phase 5 — Mobile-first user interface
 

@@ -78,30 +78,31 @@ checkout.
 
 ### Command contract
 
-| Invocation                       | Behavior                                                                   | Availability |
-| -------------------------------- | -------------------------------------------------------------------------- | ------------ |
-| `januslens`                      | Display the main help menu.                                                | Implemented  |
-| `januslens start`                | Start a detached server using persisted settings.                          | Implemented  |
-| `januslens start --insecure`     | Force HTTP for this launch only.                                           | Implemented  |
-| `januslens stop`                 | Signal every matching server and wait for exit.                            | Implemented  |
-| `januslens restart`              | Stop all matching servers, then start one with current settings.           | Implemented  |
-| `januslens restart --insecure`   | Stop all matching servers, then start one using HTTP for this launch only. | Implemented  |
-| `januslens status`               | Report all discovered servers, their listener protocols and status.        | Implemented  |
-| `januslens track [path]`         | Add the containing Git working tree.                                       | Implemented  |
-| `januslens untrack [path]`       | Remove the containing working tree from configuration.                     | Implemented  |
-| `januslens list`                 | List configured repositories.                                              | Implemented  |
-| `januslens logs [count]`         | Show recent retained messages, defaulting to 20.                           | Planned      |
-| `januslens logs all`             | Print the full retained buffer.                                            | Planned      |
-| `januslens monitor`              | Stream new messages over WebSockets.                                       | Planned      |
-| `januslens config`               | Print the saved configuration text verbatim.                               | Implemented  |
-| `januslens config --path`        | Print only the absolute configuration file path and a newline.             | Implemented  |
-| `januslens config --host <host>` | Save the listener IP address or hostname.                                  | Implemented  |
-| `januslens config --port <port>` | Save the listener port.                                                    | Implemented  |
-| `januslens config --secure true` | Save the HTTPS preference. Also accept `false`.                            | Implemented  |
-| `januslens config --recert`      | Issue a new server certificate and key using the existing CA.              | Implemented  |
-| `januslens config --recert-ca`   | Regenerate the CA and server pairs after confirming replacement.           | Implemented  |
-| `januslens version`              | Print the installed package version.                                       | Implemented  |
-| `januslens help [command]`       | Display the main menu or describe one command, including planned commands. | Implemented  |
+| Invocation                        | Behavior                                                                   | Availability |
+| --------------------------------- | -------------------------------------------------------------------------- | ------------ |
+| `januslens`                       | Display the main help menu.                                                | Implemented  |
+| `januslens start`                 | Start a detached server using persisted settings.                          | Implemented  |
+| `januslens start --insecure`      | Force HTTP for this launch only.                                           | Implemented  |
+| `januslens stop`                  | Signal every matching server and wait for exit.                            | Implemented  |
+| `januslens restart`               | Stop all matching servers, then start one with current settings.           | Implemented  |
+| `januslens restart --insecure`    | Stop all matching servers, then start one using HTTP for this launch only. | Implemented  |
+| `januslens status`                | Report all discovered servers, their listener protocols and status.        | Implemented  |
+| `januslens track [path]`          | Add the containing Git working tree.                                       | Implemented  |
+| `januslens untrack [path]`        | Remove the containing working tree from configuration.                     | Implemented  |
+| `januslens list`                  | List configured repositories.                                              | Implemented  |
+| `januslens logs [count]`          | Show recent retained messages, defaulting to 20.                           | Planned      |
+| `januslens logs all`              | Print the full retained buffer.                                            | Planned      |
+| `januslens monitor`               | Stream new messages over WebSockets.                                       | Planned      |
+| `januslens config`                | Print the saved configuration text verbatim.                               | Implemented  |
+| `januslens config --path`         | Print only the absolute configuration file path and a newline.             | Implemented  |
+| `januslens config --host <host>`  | Save the listener IP address or hostname.                                  | Implemented  |
+| `januslens config --port <port>`  | Save the listener port.                                                    | Implemented  |
+| `januslens config --secure true`  | Save the HTTPS preference. Also accept `false`.                            | Implemented  |
+| `januslens config --recert`       | Issue a new server certificate and key using the existing CA.              | Implemented  |
+| `januslens config --recert-ca`    | Regenerate the CA and server pairs after confirming replacement.           | Implemented  |
+| `januslens trust [--port <port>]` | Serve the public CA and setup page in the foreground.                      | Implemented  |
+| `januslens version`               | Print the installed package version.                                       | Implemented  |
+| `januslens help [command]`        | Display the main menu or describe one command, including planned commands. | Implemented  |
 
 The [entry point](src/cli.ts) passes arguments to the [dispatcher](src/cli/dispatch.ts) and writes
 the result to the appropriate stream. The [command definitions](src/cli/commands.ts) supply command
@@ -216,9 +217,8 @@ Generation runs without external tools, filesystem writes or changes to device t
 
 After initializing configuration, the global npm install hook calls
 [`initializeCertificates(file)`](src/certificate-store.ts). Local installs skip initialization.
-Installation failures produce a warning without printing certificate contents. HTTPS startup reuses
-this operation, as will the future trust command. Ordinary CLI commands and HTTP startup never
-require certificates.
+Installation failures produce a warning without printing certificate contents. HTTPS startup and the
+trust command reuse this operation. Starting the HTTP workspace requires no certificates.
 
 - Keep `ca.crt`, `ca.key`, `server.crt` and `server.key` in `certificates/` beside the
   configuration. Restrict the directory to `0700` and keys to `0600` on POSIX. On Windows, use the
@@ -253,14 +253,23 @@ saved settings, trust stores or running servers. An empty store uses ordinary fi
 - Report when a restart is needed to load new material. After CA replacement, tell the operator to
   install the new public CA certificate on each reviewing device.
 
-### Device trust and PWA installation (planned)
+### Device trust server (implemented)
 
-`januslens trust` will reuse certificate initialization and run a temporary foreground HTTP server
-on port 9449, with `januslens trust --port <port>` selecting another port. Serve only an
-installation page and the public `ca.crt`. Provide device instructions and show the SHA-256
-fingerprint in the server terminal for independent comparison with the downloaded certificate before
-manual installation. Keep private keys and repository routes off this listener. Never change device
-trust automatically.
+[`januslens trust`](src/cli/trust.ts) runs a temporary foreground [HTTP listener](src/trust.ts) on
+the configured host and port 9449, independent of the workspace port and protocol. Accept one
+optional `--port` with a decimal value from 1 to 65535. Leave settings untouched. Report certificate
+and bind failures before announcing readiness. SIGINT and SIGTERM close this listener and its
+connections. No workspace process is required or signaled.
+
+Initialize certificates once. Parse `ca.crt` as X.509 and serialize only the public certificate for
+download. Pin the response and its SHA-256 fingerprint to that snapshot until exit. Apply the direct
+host and origin checks. Allow GET and HEAD only at `/` and `/ca.crt` with caching disabled. Keep all
+repository, configuration and private key routes inaccessible.
+
+Print the fingerprint in the terminal so the operator can independently compare it with the
+downloaded certificate before manual installation. Never modify trust stores.
+
+### PWA installation (planned)
 
 Plan Progressive Web App installation from the HTTPS workspace with a minimal offline home screen.
 Keep repositories, API responses and source content out of offline caches. Existing browser-local

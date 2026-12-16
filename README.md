@@ -31,27 +31,28 @@ node src/cli.ts version
 With development dependencies installed, `npm run build` produces `dist/cli.js`. Try
 `node dist/cli.js help` for the same menu. No server or tracked repository is needed.
 
-| Command                          | Available now                                     |
-| -------------------------------- | ------------------------------------------------- |
-| `januslens` or `januslens help`  | Show the main menu.                               |
-| `januslens help <command>`       | Explain any command, including planned ones.      |
-| `januslens start`                | Start the server and report its address and PID.  |
-| `januslens start --insecure`     | Use HTTP for this launch only.                    |
-| `januslens status`               | Show every server's protocol, address and status. |
-| `januslens stop`                 | Stop all matching servers.                        |
-| `januslens restart`              | Stop all and start one with current settings.     |
-| `januslens restart --insecure`   | Stop all and start one using HTTP this time.      |
-| `januslens track [path]`         | Save the containing Git working-tree root.        |
-| `januslens untrack [path]`       | Remove a saved root from the list.                |
-| `januslens list`                 | Show tracked names and absolute paths.            |
-| `januslens config`               | Print the saved configuration JSON.               |
-| `januslens config --path`        | Print only the absolute configuration path.       |
-| `januslens config --host <host>` | Save a listening address or hostname.             |
-| `januslens config --port <port>` | Save a listening port.                            |
-| `januslens config --secure true` | Save the HTTPS preference. Also accepts `false`.  |
-| `januslens config --recert`      | Renew the server certificate and key.             |
-| `januslens config --recert-ca`   | Replace the CA and server certificates and keys.  |
-| `januslens version`              | Print the package version.                        |
+| Command                           | Available now                                     |
+| --------------------------------- | ------------------------------------------------- |
+| `januslens` or `januslens help`   | Show the main menu.                               |
+| `januslens help <command>`        | Explain any command, including planned ones.      |
+| `januslens start`                 | Start the server and report its address and PID.  |
+| `januslens start --insecure`      | Use HTTP for this launch only.                    |
+| `januslens status`                | Show every server's protocol, address and status. |
+| `januslens stop`                  | Stop all matching servers.                        |
+| `januslens restart`               | Stop all and start one with current settings.     |
+| `januslens restart --insecure`    | Stop all and start one using HTTP this time.      |
+| `januslens track [path]`          | Save the containing Git working-tree root.        |
+| `januslens untrack [path]`        | Remove a saved root from the list.                |
+| `januslens list`                  | Show tracked names and absolute paths.            |
+| `januslens config`                | Print the saved configuration JSON.               |
+| `januslens config --path`         | Print only the absolute configuration path.       |
+| `januslens config --host <host>`  | Save a listening address or hostname.             |
+| `januslens config --port <port>`  | Save a listening port.                            |
+| `januslens config --secure true`  | Save the HTTPS preference. Also accepts `false`.  |
+| `januslens config --recert`       | Renew the server certificate and key.             |
+| `januslens config --recert-ca`    | Replace the CA and server certificates and keys.  |
+| `januslens trust [--port <port>]` | Serve the public CA for device setup.             |
+| `januslens version`               | Print the package version.                        |
 
 Use `help` and `version` as commands. The flags `--help` and `--version` are unsupported. Successful
 commands write to standard output and exit with code 0. Operational failures and unavailable
@@ -450,19 +451,40 @@ alone.
 Git. JanusLens excludes its certificate directory from repository views even when a parent directory
 is tracked. Other ignored files can still expose secrets.
 
-Use `januslens config --path` to locate the configuration directory. Transfer only
-`certificates/ca.crt` to each reviewing device through a trusted channel. Before installing it as a
-trusted CA, compare its SHA-256 fingerprint with the original on the server. To display the
-fingerprint, run this from the server's `certificates` directory.
+#### Set up a reviewing device
+
+1. On the server machine, run `januslens trust` on a trusted network. It prepares the certificates
+   if needed and prints a temporary HTTP address and SHA-256 fingerprint.
+2. On the reviewing device, open that address and download `ca.crt`. If the hostname does not
+   resolve, use the server's reachable IP address with the same port.
+3. **Compare the downloaded certificate's SHA-256 fingerprint with the server terminal** before
+   manually installing it as a trusted CA. The page uses unencrypted HTTP, so the page alone cannot
+   verify the download. If you cannot verify the fingerprint, stop and use a trusted transfer
+   channel.
+4. Press Ctrl+C in the terminal when finished. This stops only the trust server. Open the workspace
+   over HTTPS on its usual port.
+
+You may need to restart your web browser for it to recognize the new certificate.
+
+The temporary server uses the configured `host` and port 9449. A loopback-only host limits setup to
+that machine. Use `januslens trust --port 9450` to choose another port without changing settings.
+You can run it alongside the workspace or while the workspace is stopped. It serves only the setup
+page and the public CA as they were at startup. Restart the command after replacing the CA.
+
+For manual transfer, use `januslens config --path` to locate the configuration directory and copy
+only `certificates/ca.crt`. To display the fingerprint, run this from the server's `certificates`
+directory.
 
 ```sh
 node -p "new (require('node:crypto').X509Certificate)(require('node:fs').readFileSync('ca.crt')).fingerprint256"
 ```
 
-The certificate covers the server's hostname, `localhost`, loopback and local interface addresses
-present at issuance, including virtual interfaces. Use a name your device can resolve. If a new
-address is missing, run `januslens config --recert` with that interface active, then restart the
-server. The reviewing device's own address needs no entry.
+#### Certificate coverage and renewal
+
+The server certificate covers the server's hostname, `localhost`, loopback and local interface
+addresses present at issuance, including virtual interfaces. Use a name your device can resolve. If
+a new address is missing, run `januslens config --recert` with that interface active, then restart
+the server. The reviewing device's own address needs no entry.
 
 Upgrades preserve valid certificates. If a server file is missing, initialization issues a new
 server pair under the same CA. If the CA is incomplete or invalid, restore the original matching
@@ -499,11 +521,7 @@ your preferences and checkpoints at the original HTTP address. JanusLens will no
 browser never sends saved versions to JanusLens. There is no account or synchronization. Clearing
 site data can erase reviews. Allow browser storage and check available space if a save fails.
 
-## Planned device setup and installation
-
-`januslens trust` and `januslens trust --port <port>` are planned. A temporary foreground HTTP
-server on port 9449 by default will serve only the public CA certificate and a page with fingerprint
-verification and device installation instructions. Trust installation will remain manual.
+## Planned PWA installation
 
 Planned Progressive Web App installation includes a minimal offline home screen. Repository data and
 source files will stay out of the offline cache.

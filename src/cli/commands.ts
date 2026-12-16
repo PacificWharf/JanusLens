@@ -4,6 +4,7 @@ import { commandHelp, mainHelp } from './help.ts'
 import { restart, status, stop } from './lifecycle.ts'
 import { repositories } from './repositories.ts'
 import { start } from './start.ts'
+import { trustCommand } from './trust.ts'
 
 export type Result = { code: 0 | 1 | 2; message: string; verbatim?: boolean }
 
@@ -105,6 +106,7 @@ const groups: CommandGroup[] = [
         title: 'Application management',
         commands: [
             configCommand,
+            trustCommand,
             {
                 name: 'version',
                 summary: 'Show the installed version.',

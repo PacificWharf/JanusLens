@@ -33,6 +33,7 @@ const topics = [
     'logs',
     'monitor',
     'config',
+    'trust',
     'version',
     'help'
 ]
@@ -69,6 +70,7 @@ describe('command discovery', () => {
             'config --secure <true|false>',
             'config --recert',
             'config --recert-ca',
+            'trust [--port <port>]',
             'version',
             'help [command]'
         ])
