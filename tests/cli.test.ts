@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
+import { X509Certificate } from 'node:crypto'
 import {
     copyFileSync,
     existsSync,
@@ -453,6 +454,11 @@ describe('CLI process outside the project', () => {
                 join(pkg.path, 'package.json')
             )
             hook = join(pkg.path, 'scripts', 'postinstall.js')
+            symlinkSync(
+                fileURLToPath(new URL('../node_modules', import.meta.url)),
+                join(pkg.path, 'node_modules'),
+                'junction'
+            )
             mkdirSync(dirname(hook))
             copyFileSync(new URL('../scripts/postinstall.js', import.meta.url), hook)
         }, 30000)
@@ -527,6 +533,11 @@ describe('CLI process outside the project', () => {
             expect(existsSync(file)).toBe(false)
             env.npm_config_global = 'true'
             expect(run([hook])).toMatchObject(silent)
+            const directory = join(dirname(file), 'certificates')
+            const server = () => new X509Certificate(readFileSync(join(directory, 'server.crt')))
+            const ca = new X509Certificate(readFileSync(join(directory, 'ca.crt')))
+            const original = server()
+            expect(original.verify(ca.publicKey)).toBe(true)
             expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
                 host: '0.0.0.0',
                 port: 9448,
@@ -536,6 +547,13 @@ describe('CLI process outside the project', () => {
             writeFileSync(file, 'user settings')
             expect(run([hook])).toMatchObject(silent)
             expect(readFileSync(file, 'utf8')).toBe('user settings')
+            expect(server().fingerprint256).toBe(original.fingerprint256)
+            writeFileSync(join(directory, 'ca.key'), 'damaged private material')
+            const warning = run([hook])
+            expect(warning.status).toBe(0)
+            expect(warning.stderr).toContain('Restore the matching, valid ca.crt and ca.key')
+            expect(warning.stderr).not.toContain('damaged private material')
+            expect(server().fingerprint256).toBe(original.fingerprint256)
         })
 
         test('a blocked global install warns and leaves initialization to the CLI', () => {

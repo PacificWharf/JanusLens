@@ -6,7 +6,7 @@ import { stripTypeScriptTypes } from 'node:module'
 import type { AddressInfo } from 'node:net'
 import express from 'express'
 import metadata from '../package.json' with { type: 'json' }
-import { configPath, initializeConfig, readConfig } from './config.ts'
+import { certificatePaths, configPath, initializeConfig, readConfig } from './config.ts'
 import {
     fileLimit,
     listDirectory,
@@ -52,6 +52,7 @@ const fileVersions = async (root: string, input: unknown, includeHead: boolean) 
 export async function startServer(file = configPath()): Promise<Server> {
     initializeConfig(file)
     const { host, port } = readConfig(file).config
+    const protectedPath = certificatePaths(file)
     const page = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8').replace(
         '{{version}}',
         metadata.version
@@ -132,17 +133,26 @@ export async function startServer(file = configPath()): Promise<Server> {
         if (!repository.available) {
             return response.status(409).json({ error: 'Tracked repository is unavailable.' })
         }
+        const { path } = request.query
+        if (protectedPath(root) || (typeof path === 'string' && protectedPath(root, path))) {
+            return response.status(403).json({ error: 'Private JanusLens certificate directory.' })
+        }
         if (fileId || imageId || diffId || versionId) {
             response.set('X-Content-Type-Options', 'nosniff')
             response.set('Content-Security-Policy', "sandbox; default-src 'none'")
             try {
                 if (versionId) {
-                    return response.json(
-                        await fileVersions(root, request.query.path, request.query.head === '1')
-                    )
+                    return response.json(await fileVersions(root, path, request.query.head === '1'))
                 }
                 if (diffId) {
-                    const diff = await compareFile(root, request.query.path, request.query.mode)
+                    const diff = await compareFile(root, path, request.query.mode)
+                    if (
+                        'originalPath' in diff &&
+                        diff.originalPath &&
+                        protectedPath(root, diff.originalPath)
+                    ) {
+                        throw new RangeError('Private certificate path.')
+                    }
                     if ('error' in diff)
                         return response.status(diff.status).json({ error: diff.error })
                     return response.json(
@@ -150,7 +160,7 @@ export async function startServer(file = configPath()): Promise<Server> {
                     )
                 }
                 const read = imageId ? readImage : readSource
-                const result = await read(root, request.query.path)
+                const result = await read(root, path)
                 if ('error' in result)
                     return response.status(result.status).json({ error: result.error })
                 if ('bytes' in result) {
@@ -195,7 +205,11 @@ export async function startServer(file = configPath()): Promise<Server> {
         }
         if (treeId) {
             try {
-                return response.json(await listDirectory(root, request.query.path))
+                const listing = await listDirectory(root, path)
+                listing.entries = listing.entries.filter(
+                    ({ name }) => !protectedPath(root, typeof path === 'string' ? path : '', name)
+                )
+                return response.json(listing)
             } catch (error) {
                 if (error instanceof RangeError) {
                     return response.status(400).json({ error: 'Invalid repository directory.' })
@@ -205,6 +219,11 @@ export async function startServer(file = configPath()): Promise<Server> {
         }
         try {
             const status = await repositoryStatus(root)
+            status.files = status.files.filter(
+                (item) =>
+                    !protectedPath(root, item.path) &&
+                    !(item.originalPath && protectedPath(root, item.originalPath))
+            )
             return response.json({ id, ...repository, ...status })
         } catch (error) {
             const { code, killed } = error as NodeJS.ErrnoException & { killed?: boolean }

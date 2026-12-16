@@ -107,6 +107,18 @@ describe('live repository notifications', () => {
         expect((await close)[0]).toBe(1001)
         expect((await otherClose)[0]).toBe(1001)
     })
+    test('omits private certificate paths from notifications for a tracked parent', async () => {
+        const parent = emptyRepository(sandbox.path)
+        const client = await subscribe(root)
+        write([parent])
+        expect(await next(client)).toEqual({ type: 'configuration' })
+        const watching = await subscribe(parent)
+        const event = next(watching)
+        mkdirSync(join(parent, 'certificates'))
+        writeFileSync(join(parent, 'certificates', 'ca.key'), 'placeholder')
+        writeFileSync(join(parent, 'notes'), 'visible')
+        expect(await event).toMatchObject({ type: 'repository', paths: ['notes'] })
+    })
     test('notifies for real index, commit and branch transitions', async () => {
         const client = await subscribe(root)
         git('add', '-A', '--', '.')

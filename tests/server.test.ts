@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import {
     chmodSync,
+    linkSync,
     mkdirSync,
     mkdtempDisposableSync,
     readdirSync,
@@ -18,6 +19,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
 import type { Express } from 'express'
 import metadata from '../package.json' with { type: 'json' }
+import { initializeCertificates } from '../src/certificate-store.ts'
 import { configPath } from '../src/config.ts'
 import { startServer } from '../src/server.ts'
 import { emptyRepository } from './repository.ts'
@@ -78,6 +80,34 @@ describe('Express development server', () => {
         const [entry] = await repositories(url)
         return `${url}/${entry.id}/file`
     }
+
+    test('keeps the private certificate directory out of every repository view', async () => {
+        const root = emptyRepository(dirname(file))
+        const url = await serveRepositories([root])
+        const [entry] = await repositories(url)
+        const base = `${url}/${entry.id}`
+        // Provision after startup, as an upgrade could do while a server is already running.
+        await initializeCertificates(file)
+        const directory = join(root, 'certificates')
+        const tree = await (await fetch(`${base}/tree`)).json()
+        expect(tree.entries.map((item: { name: string }) => item.name)).toEqual(['config.json'])
+        expect(await (await fetch(`${base}/status`)).text()).not.toContain('certificates/')
+        expect((await fetch(`${base}/tree?path=certificates`)).status).toBe(403)
+        for (const route of ['file', 'image', 'versions', 'diff']) {
+            for (const name of ['ca.key', 'ca.crt', 'server.key', 'server.crt']) {
+                const response = await fetch(`${base}/${route}?path=certificates%2F${name}`)
+                expect(response.status).toBe(403)
+                expect(await response.text()).not.toContain('PRIVATE KEY')
+            }
+        }
+        linkSync(join(directory, 'ca.key'), join(root, 'alias'))
+        for (const route of ['file', 'versions', 'diff']) {
+            expect((await fetch(`${base}/${route}?path=alias`)).status).toBe(400)
+        }
+        mkdirSync(join(root, 'other', 'certificates'), { recursive: true })
+        writeFileSync(join(root, 'other', 'certificates', 'notes'), 'ordinary content')
+        expect((await fetch(`${base}/file?path=other/certificates/notes`)).status).toBe(200)
+    })
 
     test('serves ignored images as bounded, sandboxed resources under the current root', async () => {
         const root = emptyRepository(join(sandbox.path, 'project'))

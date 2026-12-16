@@ -194,8 +194,33 @@ validity, issuer and signature.
   and IP addresses separately, deduplicate them and exclude `0.0.0.0` and `::`. The certificate
   identifies the server, so reviewing devices need no entries.
 
-Generation runs without external tools, filesystem writes or changes to device trust. Certificate
-storage and initialization are planned for 4.9.3. The application still serves HTTP.
+Generation runs without external tools, filesystem writes or changes to device trust. The
+application still serves HTTP.
+
+## Certificate storage and initialization
+
+After initializing configuration, the global npm install hook calls
+[`initializeCertificates(file)`](src/certificate-store.ts). Local installs skip initialization.
+Installation failures produce a warning without printing certificate contents. HTTPS startup and the
+future trust command will reuse this operation. Ordinary CLI commands and HTTP startup never require
+certificates.
+
+- Keep `ca.crt`, `ca.key`, `server.crt` and `server.key` in `certificates/` beside the
+  configuration. Restrict the directory to `0700` and keys to `0600` on POSIX. On Windows, use the
+  current user's SID and a protected directory ACL inherited by new files. Protect existing keys
+  explicitly. Reject redirected directories, non-regular files and multiply linked material.
+- Create a CA only if all four files are absent. Verify both existing pairs and return only the
+  server pair. Keep valid certificates even if hostnames or network addresses change. Never replace
+  an incomplete or invalid CA. If either server file is missing, generate a fresh pair under the
+  verified CA. Report a damaged or expired complete pair for explicit recovery.
+- Stage validated pairs in a private temporary directory. Publish missing files with exclusive hard
+  links on the same filesystem and replace a lone server file last by rename. Remove newly published
+  files on recoverable failure. A concurrent initializer can reuse a complete winner. This requires
+  hard-link support and does not make the four files a single crash-atomic update.
+- Exclude the physical certificate directory from HTTP inspection, directory listings, Git
+  decorations and live notifications. Reject complete unencrypted PKCS#8 PEM blocks in working files
+  and Git blobs so a hard link or staged copy cannot reveal private keys. This limited check does
+  not provide general secret detection.
 
 ## Background server lifecycle
 
@@ -823,10 +848,10 @@ automatically. Apply the following protections even on a trusted network.
   helpers during inspection.
 - Treat filenames, commit messages, diffs, source, annotations and Markdown as data throughout the
   rendering pipeline. Keep private code and credentials out of external requests and diagnostics.
-- Limit intentional server-side writes to application configuration. Inspection must leave
-  repository content, staging and history alone. This is an initial scope restriction. Avoid
-  building either a speculative write API or a permanent architectural barrier to separately
-  approved Git management.
+- Limit intentional server-side writes to application configuration and certificate material.
+  Inspection must leave repository content, staging and history alone. This is an initial scope
+  restriction. Avoid building either a speculative write API or a permanent architectural barrier to
+  separately approved Git management.
 
 ## Development and testing conventions
 

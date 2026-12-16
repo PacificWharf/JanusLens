@@ -71,7 +71,7 @@ async function newCertificate(commonName: string) {
  * @param issuer - Expected CA for a server certificate. Omit to verify a self-signed CA.
  * @returns The verified certificate, including its validity dates.
  */
-function verifyPair(pair: CertificatePair, issuer?: X509Certificate) {
+export function verifyPair(pair: CertificatePair, issuer?: X509Certificate) {
     const parsed = new X509Certificate(pair.cert)
     const signer = issuer ?? parsed
     if (!parsed.checkPrivateKey(createPrivateKey(pair.key))) {

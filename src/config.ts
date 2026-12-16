@@ -14,7 +14,7 @@ import {
 } from 'node:fs'
 import { isIP } from 'node:net'
 import { homedir } from 'node:os'
-import { dirname, join, posix, win32 } from 'node:path'
+import { dirname, join, posix, resolve, sep, win32 } from 'node:path'
 import { domainToASCII } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 
@@ -31,6 +31,30 @@ export interface ParsedConfig {
 }
 
 const defaults: Config = { host: '0.0.0.0', port: 9448, secure: true, tracked: [] }
+
+/**
+ * Locate the private certificate directory beside the per-user configuration.
+ *
+ * @param file - Configuration path in an initialized application directory.
+ * @returns A physical parent path, even when the configuration directory is linked.
+ */
+export const certificateDirectory = (file: string) =>
+    join(realpathSync.native(dirname(file)), 'certificates')
+
+/**
+ * Exclude the whole private store, including staged files, from repository access.
+ *
+ * @param file - Active configuration file.
+ * @returns A path predicate shared by HTTP inspection and filesystem notifications.
+ */
+export function certificatePaths(file: string) {
+    const normalize = (path: string) => (process.platform === 'linux' ? path : path.toLowerCase())
+    const directory = normalize(certificateDirectory(file))
+    return (...parts: string[]) => {
+        const path = normalize(resolve(...parts))
+        return path === directory || path.startsWith(directory + sep)
+    }
+}
 
 /**
  * Check path syntax without resolving a location or accessing the filesystem.

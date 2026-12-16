@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { devNull } from 'node:os'
 import { promisify } from 'node:util'
-import { gitEnvironment } from './repository.ts'
+import { gitEnvironment, rejectPrivateKey } from './repository.ts'
 
 const execute = promisify(execFile)
 // Number of metadata fields before the path in each porcelain v2 record.
@@ -227,6 +227,7 @@ export async function readBlob(root: string, id: string, limit: number) {
         encoding: 'buffer',
         maxBuffer: limit
     })
+    rejectPrivateKey(stdout)
     return stdout
 }
 

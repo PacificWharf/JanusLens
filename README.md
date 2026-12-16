@@ -361,9 +361,8 @@ formatting. Both display commands work with malformed JSON.
 latter prints only the absolute path followed by a newline.
 
 **This version still serves HTTP.** The `secure` setting saves your preference for the upcoming
-HTTPS support. It defaults to `true` even when an older configuration omits it. JanusLens can
-[generate certificates in memory](DEVELOPMENT.md#local-certificate-generation-implemented-in-memory).
-Installation and startup do not yet create or use certificate files.
+HTTPS support. It defaults to `true` even when an older configuration omits it. Global installation
+now prepares certificates. The current server does not load them.
 
 Set the host, port and HTTPS preference separately or save them in one atomic update.
 
@@ -415,6 +414,29 @@ syntax without looking up the host, opening a port or accessing the listed paths
 The configuration service validates changes and skips saves when the effective settings are
 unchanged. A save preserves extra properties and replaces the file in one step. Simultaneous edits
 can still overwrite one another.
+
+### Local certificates
+
+Global npm installation attempts to create a private `certificates` directory beside `config.json`.
+Local installs skip this step. No external certificate tool is required and JanusLens leaves system
+and browser trust stores alone.
+
+| File         | Purpose                                          |
+| ------------ | ------------------------------------------------ |
+| `ca.crt`     | Public JanusLens CA certificate                  |
+| `ca.key`     | Private signing key for this CA                  |
+| `server.crt` | Server certificate for local names and addresses |
+| `server.key` | Private server key                               |
+
+**Keep both private keys on the server.** Never copy them to reviewing devices or commit them to
+Git. JanusLens excludes its certificate directory from repository views even when a parent directory
+is tracked. Other ignored files can still expose secrets.
+
+Upgrades preserve valid certificates. If a server file is missing, initialization issues a new
+server pair under the same CA. If the CA is incomplete or invalid, restore the original matching
+`ca.crt` and `ca.key` from a secure backup. JanusLens will not silently replace your CA. If the
+address you want to use is missing from the certificate, use a listed name or address until explicit
+certificate regeneration is available.
 
 ### Browser storage and planned settings
 

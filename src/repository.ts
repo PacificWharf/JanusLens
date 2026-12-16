@@ -3,6 +3,22 @@ import { lstatSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 
 /**
+ * Reject complete unencrypted PKCS#8 keys even through a hard link, copy or Git blob.
+ *
+ * @param bytes - Bounded file content before inspection or delivery.
+ */
+export function rejectPrivateKey(bytes: Buffer) {
+    if (
+        bytes.includes('-----BEGIN PRIVATE KEY-----') &&
+        /-----BEGIN PRIVATE KEY-----\r?\n[A-Za-z0-9+/=\r\n]+-----END PRIVATE KEY-----/.test(
+            bytes.toString('latin1')
+        )
+    ) {
+        throw new RangeError('Private keys cannot be inspected.')
+    }
+}
+
+/**
  * Describe a saved working tree without running Git or inspecting its contents.
  *
  * @param path - Absolute root from the configuration.

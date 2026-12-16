@@ -71,6 +71,7 @@ describe('read-only Git file comparisons', () => {
         put('mixed.ts', staged)
         put('reverted', staged)
         put('new.ts', 'new\n')
+        put('key-example', '-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----\n')
         put('empty', '')
         unlinkSync(join(root, 'removed'))
         unlinkSync(join(root, 'replaced'))
@@ -92,6 +93,7 @@ describe('read-only Git file comparisons', () => {
         put('mixed.ts', current)
         put('new name.txt', current)
         put('new.ts', 'edited\n')
+        put('key-example', 'removed key\n')
         put('reverted', base)
         put('replaced', current)
         put('private', 'ignored')
@@ -144,6 +146,12 @@ describe('read-only Git file comparisons', () => {
             after
         })
     })
+    test('prevents a staged private key from reaching either side of a comparison', async () => {
+        for (const mode of ['staged', 'unstaged']) {
+            await expect(compareFile(root, 'key-example', mode)).rejects.toThrow('Private keys')
+        }
+    })
+
     test('compares the old name only across a staged rename', async () => {
         const path = 'new name.txt'
         expect(await compareFile(root, path)).toMatchObject({

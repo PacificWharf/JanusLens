@@ -7,7 +7,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path'
 import { domainToASCII } from 'node:url'
 import { watch } from 'chokidar'
 import { WebSocket, WebSocketServer } from 'ws'
-import { readConfig } from './config.ts'
+import { certificatePaths, readConfig } from './config.ts'
 import { gitDirectories } from './git-status.ts'
 import { describeRepository } from './repository.ts'
 
@@ -53,6 +53,7 @@ const gitFiles = new Set([
 
 const observe = (
     root: string,
+    protectedPath: (path: string) => boolean,
     changed: (paths: string[] | null, git: boolean) => void,
     availability: () => void
 ) => {
@@ -62,6 +63,7 @@ const observe = (
     const watcher = watch(root, {
         ...options,
         ignored: (path) => {
+            if (protectedPath(path)) return true
             const local = relative(root, path)
             if (!local) return false
             if (!available) return path !== marker
@@ -133,6 +135,7 @@ const observe = (
  * @param host - Original listener host.
  */
 export function monitor(server: Server, file: string, host: string) {
+    const protectedPath = certificatePaths(file)
     const socketOptions = { noServer: true, maxPayload: 1024, closeTimeout: 1000 }
     const sockets = new WebSocketServer(socketOptions)
     const subscriptions = new Map<WebSocket, string>()
@@ -179,6 +182,7 @@ export function monitor(server: Server, file: string, host: string) {
                 previous?.close()
                 const watcher = observe(
                     root,
+                    protectedPath,
                     (paths, git) => send({ type: 'repository', id, paths, git }, id),
                     reload
                 )

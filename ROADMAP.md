@@ -285,8 +285,11 @@ Use the application listener for Express log retrieval and WebSocket monitoring.
       [Generate a JanusLens CA and server certificates in memory](DEVELOPMENT.md#local-certificate-generation-implemented-in-memory).
       Verify signatures, key pairs, validity, extensions and local DNS and IP names. Test a loopback
       TLS handshake with matching and mismatched hostnames.
-- [ ] **4.9.3** Protect certificate files from repository inspection, initialize them during global
-      installation and reuse valid material. Test permissions, incomplete sets and recovery.
+- [x] **4.9.3**
+      [Initialize and protect certificate files](DEVELOPMENT.md#certificate-storage-and-initialization)
+      during global installation. Verify reuse, incomplete sets, concurrent initialization, rollback
+      and exclusion from repository inspection. Native Windows ACL and macOS verification remain in
+      phase 8.
 - [ ] **4.9.4** Implement `config --recert` and `config --recert-ca`. Verify CA preservation,
       replacement confirmation and cancellation without changing running servers.
 - [ ] **4.9.5** Verify status and duplicate detection across HTTP and HTTPS listeners, including

@@ -2,6 +2,7 @@ import { constants } from 'node:fs'
 import { lstat, open, readdir, realpath } from 'node:fs/promises'
 import { join, relative, win32 } from 'node:path'
 import { ignoredPaths } from './git-status.ts'
+import { rejectPrivateKey } from './repository.ts'
 
 export interface DirectoryEntry {
     name: string
@@ -121,6 +122,7 @@ export async function readFileBytes(root: string, input: unknown) {
         }
         const bytes = Buffer.concat(chunks)
         if (bytes.length > fileLimit) return oversized
+        rejectPrivateKey(bytes)
         return { path, bytes }
     } finally {
         await handle.close()
