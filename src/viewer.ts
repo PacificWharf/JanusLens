@@ -197,9 +197,12 @@ const expandedFolders = (id: string) => {
     return new Set<string>()
 }
 
+const isRaster = (path: string) => /\.(?:png|jpe?g|gif|webp)$/i.test(path)
+
 const fileIcon = (path: string) => {
     const type =
-        /\.(tsx?|jsx?|css|html|svg|json|md|py|sh|ya?ml)$/i.exec(path)?.[1].toLowerCase() ?? 'file'
+        /\.(tsx?|jsx?|css|html|svg|json|md|py|sh|ya?ml)$/i.exec(path)?.[1].toLowerCase() ??
+        (isRaster(path) ? 'img' : 'file')
     const glyphs: Record<string, string> = {
         file: '',
         json: '{}',
@@ -470,6 +473,10 @@ const startViewer = async () => {
     const pane = element('source')
     const code = element('code')
     const article = element('markdown')
+    const image = element('image')
+    let raster = false
+    let svg = false
+    let renderSvg = true
     const modes = element('markdown-modes')
     const diff = element('diff')
     const comparison = element('comparison') as HTMLButtonElement
@@ -740,12 +747,14 @@ const startViewer = async () => {
     }
 
     const showControls = () => {
-        const preview = !comparing && !modes.hidden && rendered
+        const preview = !comparing && !modes.hidden && (raster || (svg ? renderSvg : rendered))
         element('raw').hidden = preview || comparing
-        article.hidden = !preview
+        article.hidden = !preview || raster || svg
+        image.hidden = !preview || !(raster || svg)
         diff.hidden = !comparing
         element('diff-bar').hidden = !comparing
-        copy.hidden = comparing
+        copy.hidden = comparing || raster
+        element('view-source').hidden = raster
         element('view-diff').setAttribute('aria-pressed', String(comparing))
         element('view-rendered').setAttribute('aria-pressed', String(preview))
         element('view-source').setAttribute('aria-pressed', String(!preview && !comparing))
@@ -753,11 +762,45 @@ const startViewer = async () => {
         element('font-controls').hidden = preview
         wrap.hidden = preview
     }
+    // Decode only the selected bytes as an image. Never insert repository SVG into the DOM.
+    const displayImage = (blob: Blob, snapshot?: Target) => {
+        const picture = new Image()
+        picture.alt = selection
+        image.replaceChildren(picture)
+        fileMessage('Loading image…')
+        const reader = new FileReader()
+        const failed = () => {
+            if (image.contains(picture) && !image.hidden)
+                fileMessage(
+                    svg
+                        ? 'Cannot display this SVG. Switch to Source to read it.'
+                        : 'Cannot display this image.'
+                )
+        }
+        reader.onerror = failed
+        picture.onerror = failed
+        reader.onload = () => {
+            if (image.contains(picture)) picture.src = String(reader.result)
+        }
+        picture.onload = () => {
+            if (!image.contains(picture) || image.hidden) return
+            fileMessage('')
+            target = snapshot
+            updateReview()
+        }
+        reader.readAsDataURL(blob)
+    }
     const displayFile = (position?: ScrollToOptions) => {
         target = undefined
         updateReview()
         if (!original.length) {
             fileMessage('This file is empty.')
+        } else if (!image.hidden) {
+            displayImage(new Blob([original], { type: 'image/svg+xml' }), {
+                content: original,
+                contentId: sourceId
+            })
+            return
         } else if (!article.hidden && !article.hasChildNodes()) {
             try {
                 article.append(
@@ -910,7 +953,14 @@ const startViewer = async () => {
         element('language').textContent = ''
         code.replaceChildren()
         article.replaceChildren()
-        modes.hidden = !isMarkdown(path)
+        image.replaceChildren()
+        raster = isRaster(path)
+        svg = /\.svg$/i.test(path)
+        if (opening && (raster || svg)) {
+            comparing = false
+            renderSvg = true
+        }
+        modes.hidden = !raster && !svg && !isMarkdown(path)
         drawDiff = undefined
         diff.replaceChildren()
         diffCounts.replaceChildren()
@@ -921,6 +971,23 @@ const startViewer = async () => {
         const changes = showFileStatus(path)
         fileMessage('Loading file…')
         try {
+            if (raster && !comparing) {
+                const response = await fetch(
+                    `/api/repositories/${encodeURIComponent(repoId)}/image?path=${encodeURIComponent(path)}`,
+                    { signal }
+                )
+                if (signal.aborted) return
+                if (!response.ok) {
+                    remember(response)
+                    const data = await response.json()
+                    throw new Error(data.error || 'Image unavailable.')
+                }
+                const bytes = await response.blob()
+                if (signal.aborted) return
+                remember(response)
+                displayImage(bytes)
+                return
+            }
             const prefer = opening && !!saved
             if (comparing && comparison.value !== 'checkpoint' && !prefer) {
                 await loadDiff(path, signal, position)
@@ -991,7 +1058,8 @@ const startViewer = async () => {
     }
 
     const switchView = (preview: boolean) => {
-        if (!modes.hidden) {
+        if (svg) renderSvg = preview
+        else if (!modes.hidden && !raster) {
             rendered = preview
             savePreference('markdown', preview ? 'rendered' : 'source')
         }
@@ -1324,6 +1392,7 @@ const startViewer = async () => {
         original = ''
         code.replaceChildren()
         article.replaceChildren()
+        image.replaceChildren()
         drawDiff = undefined
         diff.replaceChildren()
         pane.hidden = true

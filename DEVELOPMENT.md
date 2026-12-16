@@ -852,6 +852,11 @@ requests on selection, refresh or repository change and ignore their late respon
   `januslens.fontSize` in localStorage. Never store source text as a preference.
 - Copy from the original response. Try the Clipboard API and fall back to a plain-text copy event
   for HTTP LAN pages. Report failure if the browser blocks copying.
+- Open PNG, JPEG, GIF and WebP previews through the bounded image endpoint. Fit images inside the
+  viewer without changing their aspect ratio. Keep binary files out of text checkpoints. For SVG,
+  render the exact loaded UTF-8 source as an image and retain Source, Diff, copy and review. Allow
+  data URLs only for images. Never insert repository SVG into the page as markup. Switching SVG
+  views leaves the Markdown preference unchanged.
 
 ### Diff viewer (implemented)
 

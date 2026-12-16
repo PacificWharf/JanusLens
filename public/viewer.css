@@ -651,6 +651,7 @@ button[aria-current="true"] {
     font-size: 0.8125rem;
 }
 [data-type="css"],
+[data-type="img"],
 [data-type="svg"] {
     color: #c2a9ff;
 }
@@ -1174,6 +1175,18 @@ h1,
 #source:focus-visible {
     outline: 1px solid var(--accent);
     outline-offset: -1px;
+}
+#image {
+    height: 100%;
+    display: grid;
+    place-items: center;
+    padding: 0.75rem;
+    grid-template: 100% / 100%;
+}
+#image img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
 }
 #raw {
     margin: 0;

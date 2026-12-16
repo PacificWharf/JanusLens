@@ -366,6 +366,8 @@ navigation, switching repositories and all four comparisons.
       whole files preserves the source.
 - [x] **5.2.2** Adjust font size and wrapping. Verify localStorage restores preferences after
       reload.
+- [x] **5.2.3** Fit supported images to the viewer. Verify SVG preview, source switching and review
+      without executing repository markup.
 
 Linux Chromium checks of the [source viewer](DEVELOPMENT.md#source-viewer-implemented) covered
 mobile and desktop viewports, independent scrolling, wrapped line numbering, indentation and blank

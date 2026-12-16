@@ -665,6 +665,61 @@ describe('Express development server', () => {
             )
         }, 15000)
 
+        test('fits image previews and keeps SVG source inert and reviewable', async () => {
+            const root = emptyRepository(join(sandbox.path, 'images'))
+            const png = readFileSync(new URL('../public/icons/512.png', import.meta.url))
+            writeFileSync(join(root, 'logo #1.PNG'), png)
+            const svg =
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">' +
+                '<script>localStorage.bad=1</script><image href="/unexpected"/><circle r="8"/></svg>'
+            writeFileSync(join(root, 'icon.svg'), svg)
+            writeFileSync(join(root, 'bad.png'), 'not an image')
+            const base = new URL(await serveRepositories([root])).origin
+            const requests: string[] = []
+            listener!.on('request', (request) => requests.push(request.url ?? ''))
+            await runBrowser(
+                base,
+                `
+                const frame = document.querySelector('iframe')
+                const find = selector => frame.contentDocument.querySelector(selector)
+                const wait = async ready => {
+                    while (!ready()) await new Promise(resolve => setTimeout(resolve, 25))
+                }
+                const open = name => find('#files [data-file="' + name + '"]').click()
+                const run = async () => {
+                    frame.width = 360
+                    frame.height = 640
+                    await wait(() => find('#files [data-file]'))
+                    open('logo #1.PNG')
+                    await wait(() => find('#image img')?.naturalWidth === 512)
+                    const logo = find('#image img')
+                    if (!logo.width || logo.width > 360 || logo.width !== logo.height ||
+                        !find('#view-source').hidden || !find('#mark-reviewed').disabled)
+                        throw Error('Incorrect PNG preview')
+                    find('#view-diff').click()
+                    await wait(() => find('#file-message').textContent.includes('Binary'))
+                    open('icon.svg')
+                    await wait(() => find('#image img')?.naturalWidth && !find('#mark-reviewed').disabled)
+                    find('#view-source').click()
+                    if (find('#code').textContent !== ${JSON.stringify(svg).replaceAll('</', '<\\/')} ||
+                        find('#raw').hidden || !find('#image').hidden) throw Error('Wrong SVG source')
+                    find('#view-rendered').click()
+                    await wait(() => !find('#mark-reviewed').disabled)
+                    if (localStorage.bad || localStorage.getItem('januslens.markdown') ||
+                        find('#image svg')) throw Error('Unsafe SVG or changed Markdown preference')
+                    find('#mark-reviewed').click()
+                    await wait(() => find('#review-status').dataset.review === 'Reviewed')
+                    open('bad.png')
+                    await wait(() => find('#file-message').textContent.includes('Unsupported image'))
+                    finish('passed')
+                }
+                run()
+                `
+            )
+            expect(requests).not.toContain('/unexpected')
+            expect(requests.filter((path) => path.includes('file?path=icon.svg'))).toHaveLength(1)
+        }, 15000)
+
         test('renders sanitized GFM, switches locally and opens the linked file in Diff', async () => {
             const root = emptyRepository(join(sandbox.path, 'project'))
             const source = [

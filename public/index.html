@@ -7,7 +7,7 @@
         <meta name="theme-color" content="#15181f" />
         <meta
             http-equiv="Content-Security-Policy"
-            content="default-src 'self'; base-uri 'none'; object-src 'none'"
+            content="default-src 'self'; img-src 'self' data:; base-uri 'none'; object-src 'none'"
         />
         <title>JanusLens</title>
         <link rel="icon" href="/januslens.svg" />
@@ -423,6 +423,7 @@
                 <div id="source" tabindex="0" role="region" aria-label="File contents" hidden>
                     <pre id="raw"><code id="code"></code></pre>
                     <article id="markdown" hidden></article>
+                    <div id="image" hidden></div>
                     <div id="diff" hidden></div>
                 </div>
                 <button id="new-changes" hidden>

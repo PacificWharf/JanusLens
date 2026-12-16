@@ -208,10 +208,14 @@ pane. Each source line has one number even when it wraps. Select text to copy a 
 **Copy entire file** to copy the original text without line numbers. Browser clipboard permissions
 may limit copying.
 
-JanusLens reads regular UTF-8 text files up to 1 MiB. It skips symbolic links, Git metadata and
-binary files. Deleted files remain listed until Git stops reporting the deletion. Highlight.js runs
-locally. Unsupported languages and large text use plain text. Files over 50,000 lines within the
-size limit can still be copied in full.
+Open a PNG, JPEG, GIF, WebP or SVG to see it fitted to the viewer. For SVG, switch between
+**Rendered**, **Source** and **Diff**. Reviewing an SVG saves its source. Raster images support
+preview and Git's binary change notice only.
+
+JanusLens reads regular UTF-8 text files and supported images up to 1 MiB. It skips symbolic links,
+Git metadata and other binary files. Deleted files remain listed until Git stops reporting the
+deletion. Highlight.js runs locally. Unsupported languages and large text use plain text. Files over
+50,000 lines within the size limit can still be copied in full.
 
 ### Compare changes
 
