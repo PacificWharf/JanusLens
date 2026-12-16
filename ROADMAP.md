@@ -296,8 +296,10 @@ Use the application listener for Express log retrieval and WebSocket monitoring.
 - [x] **4.9.5** [Inspect HTTP and HTTPS listeners](DEVELOPMENT.md#discovery-and-status-implemented)
       for status and duplicate detection. Verify mixed listeners, unrelated services, timeouts and
       missing or replaced CA certificates using isolated fixtures.
-- [ ] **4.9.6** Serve Express and WebSockets over one native HTTPS listener. Test TLS failures,
-      origin checks, live updates and shutdown.
+- [x] **4.9.6** Serve Express and WebSockets over one
+      [native HTTPS listener](DEVELOPMENT.md#foreground-development-server-implemented) through
+      programmatic startup. Verify certificate reuse, TLS failures, origin checks, live WSS
+      notifications and shutdown.
 - [ ] **4.9.7** Activate HTTPS by default and honor `secure` on startup. Verify temporary
       `start --insecure` and `restart --insecure` overrides leave saved settings intact.
 

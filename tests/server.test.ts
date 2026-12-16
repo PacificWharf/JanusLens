@@ -12,15 +12,17 @@ import {
     writeFileSync
 } from 'node:fs'
 import { createServer, Server } from 'node:http'
+import { get as httpsGet, type RequestOptions } from 'node:https'
 import type { AddressInfo } from 'node:net'
 import { devNull, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { text as readText } from 'node:stream/consumers'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
 import type { Express } from 'express'
 import metadata from '../package.json' with { type: 'json' }
 import { initializeCertificates } from '../src/certificate-store.ts'
-import { configPath } from '../src/config.ts'
+import { certificateDirectory, configPath } from '../src/config.ts'
 import { startServer } from '../src/server.ts'
 import { emptyRepository } from './repository.ts'
 
@@ -1051,6 +1053,59 @@ describe('Express development server', () => {
         const other = await fetch(`${base}/package.json`)
         expect(other.status).toBe(404)
         await other.text()
+    })
+
+    test('serves the viewer and API over verified HTTPS and reuses the certificate on restart', async () => {
+        const port = await reservePort()
+        await listener?.[Symbol.asyncDispose]()
+        listener = await startServer(file, { secure: true })
+        const directory = certificateDirectory(file)
+        const ca = readFileSync(join(directory, 'ca.crt'))
+        const certificate = readFileSync(join(directory, 'server.crt'))
+        const base = `https://${host}:${port}`
+        const request = async (path: string, options: RequestOptions = {}) => {
+            const client = httpsGet(base + path, { ca, agent: false, ...options })
+            const [response] = await once(client, 'response')
+            return { status: response.statusCode, body: await readText(response) }
+        }
+        expect(listener.address()).toMatchObject({ address: host, port })
+        expect((await request('/')).body).toContain('<title>JanusLens</title>')
+        expect((await request('/viewer.js')).status).toBe(200)
+        expect((await request('/certificates/server.key')).status).toBe(404)
+        expect((await request('/certificates/ca.key')).status).toBe(404)
+        const status = await request('/api/status', { headers: { Origin: base } })
+        expect(status.status).toBe(200)
+        expect(JSON.parse(status.body)).toMatchObject({ name: 'januslens', pid: process.pid })
+        for (const origin of [`http://${host}:${port}`, `https://other.invalid:${port}`, 'null']) {
+            const headers = { Origin: origin, 'X-Forwarded-Proto': 'http' }
+            expect((await request('/api/status', { headers })).status).toBe(403)
+        }
+        await expect(request('/', { ca: [] })).rejects.toMatchObject({
+            code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'
+        })
+        await expect(request('/', { servername: 'other.invalid' })).rejects.toMatchObject({
+            code: 'ERR_TLS_CERT_ALTNAME_INVALID'
+        })
+        await expect(fetch(`http://${host}:${port}/`)).rejects.toThrow()
+        await listener[Symbol.asyncDispose]()
+        listener = await startServer(file, { secure: true })
+        expect((await request('/api/repositories')).body).toBe('[]')
+        expect(readFileSync(join(directory, 'server.crt'))).toEqual(certificate)
+    })
+
+    test('fails HTTPS startup with an incomplete CA and allows explicit HTTP without repairs', async () => {
+        const port = await reservePort()
+        await listener?.[Symbol.asyncDispose]()
+        const directory = certificateDirectory(file)
+        mkdirSync(directory)
+        writeFileSync(join(directory, 'ca.crt'), 'incomplete')
+        await expect(startServer(file, { secure: true })).rejects.toThrow(
+            'januslens config --recert-ca'
+        )
+        listener = await startServer(file, { secure: false })
+        expect((await fetch(`http://${host}:${port}/api/status`)).status).toBe(200)
+        expect(readdirSync(directory)).toEqual(['ca.crt'])
+        expect(readFileSync(join(directory, 'ca.crt'), 'utf8')).toBe('incomplete')
     })
 
     test.each(['{"port":', '{"port":0}', '{"host":"not a hostname"}', '{"tracked":[42]}'])(

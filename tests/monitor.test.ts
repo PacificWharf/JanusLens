@@ -1,6 +1,13 @@
 import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempDisposableSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import {
+    mkdirSync,
+    mkdtempDisposableSync,
+    readFileSync,
+    renameSync,
+    rmSync,
+    writeFileSync
+} from 'node:fs'
 import { createServer, get, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { devNull, tmpdir } from 'node:os'
@@ -8,6 +15,7 @@ import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { afterEach, beforeEach, describe, expect, test } from '@jest/globals'
 import { WebSocket } from 'ws'
+import { certificateDirectory } from '../src/config.ts'
 import { startServer } from '../src/server.ts'
 import { repositoryId } from '../src/monitor.ts'
 import { emptyRepository } from './repository.ts'
@@ -61,8 +69,7 @@ describe('live repository notifications', () => {
     })
     const socket = (origin = base, authority = `${host}:${port}`) =>
         new WebSocket(`ws://${host}:${port}/ws`, { origin, headers: { Host: authority } })
-    const subscribe = async (path: string) => {
-        const client = socket()
+    const subscribe = async (path: string, client = socket()) => {
         await once(client, 'open')
         client.send(JSON.stringify({ type: 'subscribe', id: repositoryId(path) }))
         // A native pong puts the subscription before the fixture edit on the wire.
@@ -106,6 +113,30 @@ describe('live repository notifications', () => {
         await server[Symbol.asyncDispose]()
         expect((await close)[0]).toBe(1001)
         expect((await otherClose)[0]).toBe(1001)
+    })
+    test('shares the HTTPS listener with same-origin WSS subscriptions and closes them on shutdown', async () => {
+        await server[Symbol.asyncDispose]()
+        server = await startServer(config, { secure: true })
+        const ca = readFileSync(join(certificateDirectory(config), 'ca.crt'))
+        const url = `wss://${host}:${port}/ws`
+        const origin = `https://${host}:${port}`
+        for (const denied of [undefined, base, `https://other.invalid:${port}`]) {
+            const rejected = new WebSocket(url, { ca, origin: denied })
+            const [error] = await once(rejected, 'error')
+            expect(error.message).toContain('403')
+        }
+        const client = await subscribe(root, new WebSocket(url, { ca, origin }))
+        const notice = next(client)
+        put('tracked', 'updated over WSS')
+        expect(await notice).toMatchObject({
+            type: 'repository',
+            id: repositoryId(root),
+            paths: ['tracked']
+        })
+        const closed = once(client, 'close')
+        await server[Symbol.asyncDispose]()
+        expect((await closed)[0]).toBe(1001)
+        expect(server.listening).toBe(false)
     })
     test('omits private certificate paths from notifications for a tracked parent', async () => {
         const parent = emptyRepository(sandbox.path)

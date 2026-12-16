@@ -276,9 +276,9 @@ It reports each PID, listener address, protocol, version and uptime when availab
 missing listeners or unresponsive endpoints.
 
 Both `status` and duplicate startup checks detect HTTP and HTTPS independently of your saved
-`secure` setting. This version still starts HTTP servers. For HTTPS, the CLI verifies the listener
-against your current JanusLens `ca.crt`. After `config --recert-ca`, a server still using the old
-certificate will fail verification until restarted. You can still use `stop` or `restart`.
+`secure` setting. For HTTPS, the CLI verifies the listener against your current JanusLens `ca.crt`.
+After `config --recert-ca`, a server still using the old certificate will fail verification until
+restarted. You can still use `stop` or `restart`.
 
 **`januslens stop` and `januslens restart` affect every matching process on the machine.** The CLI
 uses the process title or Node server command line. An unrelated process with the same name could
@@ -301,6 +301,11 @@ npm run dev
 ```
 
 Press Ctrl+C to stop just that foreground process.
+
+The [server module](DEVELOPMENT.md#foreground-development-server-implemented) also supports
+programmatic HTTPS startup with `startServer(file, { secure: true })`. The viewer, API and secure
+WebSocket (`wss:`) share the configured port. Certificate errors stop startup. The CLI and
+`npm run dev` still start HTTP servers until roadmap item 4.9.7.
 
 ### Network access
 
@@ -367,9 +372,8 @@ formatting. Both display commands work with malformed JSON.
 **If a script expects a file path, change `januslens config` to `januslens config --path`.** The
 latter prints only the absolute path followed by a newline.
 
-**This version still serves HTTP.** The `secure` setting saves your preference for the upcoming
-HTTPS support. It defaults to `true` even when an older configuration omits it. Global installation
-now prepares certificates. The current server does not load them.
+**The CLI still starts HTTP servers.** You can save your HTTPS preference now with `secure`. It
+defaults to `true` even when an older configuration omits it.
 
 Set the host, port and HTTPS preference separately or save them in one atomic update.
 
@@ -425,8 +429,9 @@ can still overwrite one another.
 ### Local certificates
 
 Global npm installation attempts to create a private `certificates` directory beside `config.json`.
-Local installs skip this step. No external certificate tool is required and JanusLens leaves system
-and browser trust stores alone.
+Local installs skip this step. HTTPS startup initializes missing certificates and reuses valid
+pairs. No external certificate tool is required and JanusLens leaves system and browser trust stores
+alone.
 
 | File         | Purpose                                          |
 | ------------ | ------------------------------------------------ |
@@ -453,8 +458,8 @@ both certificates and both keys. Confirm with `y` or `yes` only if you intend to
 cannot authorize a replacement.
 
 Use each command on its own. If the store is empty, either command creates both pairs without
-prompting. Neither command restarts a server or changes device trust. The current server still uses
-HTTP. Once HTTPS is available, restart running HTTPS servers to load new certificates.
+prompting. Neither command restarts a server or changes device trust. Restart running HTTPS servers
+to load new certificates.
 
 ### Browser storage and planned settings
 

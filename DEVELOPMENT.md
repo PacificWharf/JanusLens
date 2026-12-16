@@ -41,7 +41,7 @@ workflow. Both the globally installed and temporary CLI must support Linux, Wind
 | Node.js LTS, TypeScript ES modules         | Run the CLI and server. Resolve application assets independently of the caller's working directory.                     |
 | Native Git CLI via Node.js child processes | Inspect working trees, the index, commits and file content using structured arguments.                                  |
 | Chokidar                                   | Detect relevant filesystem and Git metadata changes and observe configuration edits.                                    |
-| Express over HTTP                          | Serve compiled assets, retrieve files, answer Git queries and read or update application configuration.                 |
+| Express over HTTP or HTTPS                 | Serve compiled assets, retrieve files, answer Git queries and read or update application configuration.                 |
 | Node.js crypto and `node-forge`            | Generate and verify the local CA and server certificates in memory.                                                     |
 | Node.js `ws` and native browser WebSockets | Carry repository subscriptions, notifications and connection health signals. Support CLI log streaming over WebSockets. |
 | Vanilla TypeScript and plain CSS           | Implement the mobile-first interface, navigation and review controls.                                                   |
@@ -162,8 +162,16 @@ server. Omitted paths use the current directory. Resolve relative paths from tha
 
 Run `npm run dev` or `node --title=januslens dist/server.js` after building. Both launch modes use
 [the server module](src/server.ts). Importing it has no startup side effects. The programmatic
-`startServer(file?)` initializes missing settings, validates the configuration and resolves with the
-HTTP server after the `listening` event. Its caller owns shutdown via `server.close()`.
+`startServer(file?, options?)` initializes missing settings, validates the configuration and
+resolves with the server after the `listening` event. Its caller owns shutdown via `server.close()`.
+
+`startServer(file, { secure: true })` calls
+[certificate initialization](#certificate-storage-and-initialization) before binding. Pass the
+returned server key and certificate to Node's native HTTPS server. Fail startup on certificate, TLS
+or bind errors without falling back to HTTP or another port. HTTP startup skips certificate
+initialization. Both transports share the same Express routes, monitor and shutdown path. For this
+step the option defaults to `false`. The CLI and foreground commands continue using HTTP until 4.9.7
+activates the saved setting.
 
 The defaults are `0.0.0.0:9448`. The foreground command reports the bound address and PID. Both
 entry points report configuration, asset and binding failures on stderr with exit code 1.
@@ -200,16 +208,15 @@ validity, issuer and signature.
   and IP addresses separately, deduplicate them and exclude `0.0.0.0` and `::`. The certificate
   identifies the server, so reviewing devices need no entries.
 
-Generation runs without external tools, filesystem writes or changes to device trust. The
-application still serves HTTP.
+Generation runs without external tools, filesystem writes or changes to device trust.
 
 ## Certificate storage and initialization
 
 After initializing configuration, the global npm install hook calls
 [`initializeCertificates(file)`](src/certificate-store.ts). Local installs skip initialization.
-Installation failures produce a warning without printing certificate contents. HTTPS startup and the
-future trust command will reuse this operation. Ordinary CLI commands and HTTP startup never require
-certificates.
+Installation failures produce a warning without printing certificate contents. HTTPS startup reuses
+this operation, as will the future trust command. Ordinary CLI commands and HTTP startup never
+require certificates.
 
 - Keep `ca.crt`, `ca.key`, `server.crt` and `server.key` in `certificates/` beside the
   configuration. Restrict the directory to `0700` and keys to `0600` on POSIX. On Windows, use the
@@ -680,8 +687,9 @@ settings interrupt access until corrected. Watcher errors request a fresh check 
 available. Manual refresh covers missed events and platforms with limited filesystem notifications.
 On shutdown stop timers, close watchers and close upgraded connections before waiting for HTTP.
 
-The existing HTTP listener accepts WebSockets at `/ws`. Use small JSON messages with no history,
-acknowledgements or persistent event state.
+The application listener accepts WebSockets at `/ws` on the same port. The browser uses `ws:` for
+HTTP pages and `wss:` for HTTPS pages. Use small JSON messages with no history, acknowledgements or
+persistent event state.
 
 - Send `{"type":"subscribe","id":"…"}` with one configured repository ID or `null` to unsubscribe.
   Replace the previous subscription. Reject invalid messages and cap incoming payloads at 1 KiB.
@@ -868,9 +876,10 @@ automatically. Apply the following protections even on a trusted network.
 
 - Validate HTTP requests, WebSocket handshakes, subscriptions and configuration input at runtime.
   Accept IP literals, localhost, the system hostname, its `.local` name and the configured listener
-  hostname on the active port. Ignore proxy headers. Require matching HTTP origins when present and
-  always require a matching Origin for WebSocket upgrades. These checks limit cross-origin access
-  and DNS rebinding. Any directly connected client still has access.
+  hostname on the active port. Derive the expected origin scheme from the socket and ignore proxy
+  headers. Require matching origins when present and always require a matching Origin for WebSocket
+  upgrades. These checks limit cross-origin access and DNS rebinding. Any directly connected client
+  still has access.
 - Restrict inspection to currently configured roots. Validate tracking targets as Git working trees.
   Reject traversal, absolute path escapes and indirect escapes through links or equivalent platform
   mechanisms. Never expose Git's internal files through the browser or alternate content routes.

@@ -4,6 +4,7 @@ import type { IncomingMessage, Server } from 'node:http'
 import { isIP } from 'node:net'
 import { hostname } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
+import { TLSSocket } from 'node:tls'
 import { domainToASCII } from 'node:url'
 import { watch } from 'chokidar'
 import { WebSocket, WebSocketServer } from 'ws'
@@ -30,8 +31,9 @@ export const repositoryId = (path: string) => createHash('sha256').update(path).
 export function allowedRequest(request: IncomingMessage, host: string, upgrade = false) {
     const { host: authority, origin } = request.headers
     if (!authority || !/^[\w.:[\]-]+$/.test(authority)) return false
-    const url = URL.parse(`http://${authority}`)
-    if (!url || Number(url.port || 80) !== request.socket.localPort) return false
+    const secure = request.socket instanceof TLSSocket
+    const url = URL.parse(`${secure ? 'https' : 'http'}://${authority}`)
+    if (!url || Number(url.port || (secure ? 443 : 80)) !== request.socket.localPort) return false
     const name = url.hostname.replace(/^\[|\]$/g, '')
     const local = hostname().toLowerCase()
     if (!isIP(name) && !['localhost', local, `${local}.local`, domainToASCII(host)].includes(name))
@@ -127,10 +129,10 @@ const observe = (
 }
 
 /**
- * Share one watcher per configured repository and one WebSocket endpoint per HTTP listener.
+ * Share one watcher per configured repository and one WebSocket endpoint per listener.
  * All repository inspection remains request driven.
  *
- * @param server - Active HTTP listener.
+ * @param server - Active HTTP or HTTPS listener.
  * @param file - Per-user configuration path.
  * @param host - Original listener host.
  */

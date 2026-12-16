@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
-import type { Server } from 'node:http'
+import { createServer as createHttpServer, type Server } from 'node:http'
+import { createServer as createHttpsServer } from 'node:https'
 import { stripTypeScriptTypes } from 'node:module'
 import type { AddressInfo } from 'node:net'
 import express from 'express'
@@ -46,10 +47,15 @@ const fileVersions = async (root: string, input: unknown, includeHead: boolean) 
  * Serve the repository viewer on the configured listener without changing the working directory.
  *
  * @param file - Per-user configuration path, initialized on first use.
- * @returns The listening HTTP server. The caller can close it with `server.close()`.
- * @throws If configuration, local assets or listener startup fails.
+ * @param options - Listener settings for this invocation only.
+ * @param options.secure - Serve HTTPS and WSS on the configured port when true.
+ * @returns The listening server. The caller can close it with `server.close()`.
+ * @throws If configuration, local assets, certificates or listener startup fail.
  */
-export async function startServer(file = configPath()): Promise<Server> {
+export async function startServer(
+    file = configPath(),
+    options: { secure?: boolean } = {}
+): Promise<Server> {
     initializeConfig(file)
     const { host, port } = readConfig(file).config
     const protectedPath = certificatePaths(file)
@@ -245,8 +251,15 @@ export async function startServer(file = configPath()): Promise<Server> {
         }
     })
 
+    let server: Server
+    if (options.secure) {
+        const { initializeCertificates } = await import('./certificate-store.ts')
+        server = createHttpsServer(await initializeCertificates(file), app)
+    } else {
+        server = createHttpServer(app)
+    }
     try {
-        const server = app.listen(port, host)
+        server.listen(port, host)
         await once(server, 'listening')
         monitor(server, file, host)
         return server
