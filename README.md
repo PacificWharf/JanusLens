@@ -1,4 +1,4 @@
-<img src="docs/januslens.svg" width="80" height="80" alt="JanusLens logo">
+<img src="https://raw.githubusercontent.com/PacificWharf/JanusLens/main/docs/januslens.svg" width="80" height="80" alt="JanusLens logo">
 
 # JanusLens
 
@@ -6,31 +6,224 @@
 
 A live, local-first code review workspace for iterative development.
 
-A [Pacific Wharf project](https://github.com/PacificWharf/JanusLens) · [MIT license](LICENSE) ·
-[Technical specification](DEVELOPMENT.md) · [Roadmap](ROADMAP.md)
+A [Pacific Wharf project](https://github.com/PacificWharf/JanusLens) ·
+[MIT license](https://github.com/PacificWharf/JanusLens/blob/main/LICENSE)
 
-> **Development status** — The CLI manages servers, listener settings and tracked repositories. The
-> browser lets you explore folders, read source, preview Markdown and compare changes against Git or
-> a personal review checkpoint. The sidebar updates live while the document stays in place. On
-> trusted HTTPS you can [install the workspace](#install-the-web-app) as a standalone app.
-> Annotations and logs are planned.
+## What changed since I last looked?
 
-## Try the CLI today
+You review a 200-line change on your phone and tap **Mark reviewed**. A coding agent edits three
+more lines on your workstation. A Git diff against the last commit still shows the whole change.
+**JanusLens lets you see just those three edits.**
 
-From a checkout with Node.js 26 LTS, run the TypeScript entry point directly. Even the help menu
-creates the [default configuration](#configuration) if it is missing.
+Your browser saves the exact version you reviewed as a **checkpoint**. When the file changes, the
+sidebar updates live and the document stays in place. Refresh when you're ready to compare the
+latest edits with your checkpoint.
+
+JanusLens runs on the machine with your Git working trees. Open it in a mobile or desktop browser to
+explore files, read highlighted source, preview Markdown and images, and compare changes. It works
+with any editor or coding agent, without intermediate commits or plugins. Repository access is
+read-only.
+
+[Quick start](#quick-start) · [Device setup](#set-up-a-reviewing-device) ·
+[Review workflow](#review-one-file-at-a-time) · [Install the web app](#install-the-web-app) ·
+[CLI reference](#cli-reference) · [Configuration](#configuration)
+
+## Requirements and compatibility
+
+On the machine hosting your repositories, install **Node.js 26.13.0 or later**, npm and Git. Make
+sure `git` is on your PATH. JanusLens generates its own HTTPS certificates without external
+certificate tools.
+
+- **Linux and macOS** use `ps` to discover servers and `lsof` to identify listening ports.
+- **Windows** uses Windows PowerShell with CIM and `Get-NetTCPConnection` for server management and
+  filesystem ACLs to protect private keys.
+
+Use a modern web browser on the reviewing device. Allow browser storage to keep preferences and
+review checkpoints.
+
+We've tested the server on **Ubuntu 24.04 LTS** with Node.js 26.15.0 and Git 2.43.0, and the
+workspace in **desktop Chromium** and on a **physical Android device**. JanusLens also targets macOS
+and Windows. Native testing on those systems and browser testing on iOS and Safari are pending.
+
+## Quick start
+
+> **Use JanusLens only on a trusted network.** The default listener, `0.0.0.0:9448`, accepts
+> connections on every IPv4 interface. HTTPS encrypts the connection. There is no login. Anyone who
+> can reach the server can read tracked repositories, including hidden and Git-ignored files such as
+> `.env` and `AGENTS.md`, and staged or deleted files available through Git. Check for secrets
+> before tracking a repository.
+
+Install the CLI on the machine where you develop.
 
 ```sh
-node src/cli.ts
-node src/cli.ts help track
-node src/cli.ts help logs
-node src/cli.ts config
-node src/cli.ts config --path
-node src/cli.ts version
+npm install -g januslens
 ```
 
-With development dependencies installed, `npm run build` produces `dist/cli.js`. Try
-`node dist/cli.js help` for the same menu. No server or tracked repository is needed.
+For access **only from that machine**, run `januslens config --host 127.0.0.1` before starting. For
+phone access on a trusted network, keep the default host or bind to a reachable LAN address.
+
+Run these commands inside the Git repository you want to review.
+
+```sh
+januslens track
+januslens start
+januslens trust
+```
+
+`start` launches the HTTPS workspace in the background. `trust` serves a temporary setup page while
+the command runs. Complete the steps below once per reviewing device.
+
+### Set up a reviewing device
+
+1. On the reviewing device, open the HTTP address printed by `januslens trust`. The default setup
+   port is **9449**. If the hostname doesn't resolve, use the server's reachable IP address.
+2. Download **ca.crt**. Compare the downloaded certificate's SHA-256 fingerprint with the one in the
+   **server terminal**. The setup page uses unencrypted HTTP, so the page alone cannot verify the
+   download. If you cannot verify a match, stop and use a trusted transfer channel.
+3. Only if the fingerprints match, install the public certificate as a trusted certificate authority
+   (CA) in the device's certificate settings. You may need to restart your web browser for it to
+   recognize the new certificate.
+4. Press Ctrl+C in the terminal to stop the setup page. The workspace keeps running.
+5. Open the workspace using the same hostname or IP with **HTTPS** and port **9448**. For example,
+   if setup was at `http://workstation:9449/`, open `https://workstation:9448/`. On the server
+   itself, open [https://127.0.0.1:9448/](https://127.0.0.1:9448/). Resolve any certificate warnings
+   before reviewing code.
+
+Use **Settings** (the gear icon) to switch repositories. Open **Changes** to choose a file and
+**Diff** to review it. Run `januslens status` to see running instances and `januslens stop` to stop
+**all** of them.
+
+For temporary use without a global installation, run `npx januslens help`, `npx januslens track` or
+`npx januslens start`. Both installation methods use the same per-user settings.
+
+## Review one file at a time
+
+1. Open a text file in Source, Rendered or Diff and choose **Mark reviewed**. The checkpoint holds
+   the exact source you saw, including the Markdown behind a preview. In a staged diff, you accept
+   the staged version. Any further edits on disk stay in the review queue.
+2. Watch **Changes** for edits and commits. Open a changed file to see **Review checkpoint**
+   compared with the working file. You can switch to any Git comparison in **Diff**.
+3. Choose **Mark reviewed** again to replace the checkpoint with the displayed target. **Clear
+   checkpoint** removes it and resets Diff to **Working tree vs. HEAD**.
+
+In Explorer and Changes, **○** means unreviewed, **✓** means the working file matches your
+checkpoint and **↻** means it changed since review. **?** means JanusLens couldn't verify the file.
+Git decorations and counts are independent. Turn on **Hide reviewed files** in Changes to keep
+outstanding work visible. A further edit brings the file back, even if Git is clean. The same
+checkpoint workflow works for untracked and ignored files.
+
+When a new commit records the exact reviewed version, JanusLens clears the redundant checkpoint.
+Later edits remain visible against `HEAD`. Unrelated commits and different committed contents keep
+the checkpoint. Automatic checks examine the current tip on load, live updates and refresh. They
+don't search intervening history. Renaming a file leaves its checkpoint at the old path.
+
+### Where reviews live
+
+IndexedDB holds one checkpoint per repository and file path. **Reviewed contents, including ignored
+files that may contain secrets, remain on the reviewing device.** JanusLens never sends checkpoints
+to the server or synchronizes them between devices. Clearing site data can erase them.
+
+The browser remembers your repository, selected files, expanded folders, sidebar layout, filters,
+Markdown view, font size and line wrapping in localStorage. Use the same browser profile, protocol,
+hostname and port to return to your reviews and preferences. Switching from HTTP to HTTPS or from a
+hostname to an IP address creates a different browser origin.
+
+## Install the web app
+
+For more reading space, install JanusLens as a standalone Progressive Web App (PWA).
+
+1. [Trust the local CA](#set-up-a-reviewing-device) and open the workspace over HTTPS.
+2. In the browser menu or address bar, choose **Install app**. If your browser uses the Share menu,
+   choose **Add to Home Screen** and enable **Open as Web App** if offered.
+3. Launch JanusLens from the home screen or app launcher. Choose **Open in window** if prompted.
+
+You can keep using the website over HTTP or HTTPS without installing it. Installation leaves
+preferences and checkpoints intact, though some platforms give installed apps separate storage.
+
+After the first successful HTTPS visit and service worker setup, opening JanusLens while the server
+is unreachable shows **Server unavailable**. Tap **Reconnect** or wait for the automatic retry every
+10 seconds. The service worker saves only the offline screen. It never caches repositories, API
+responses or workspace assets for offline review.
+
+If the server disconnects while you're reading, the current document stays visible. If you select
+another file while offline, JanusLens retries your latest selection when it reconnects.
+
+## Browse and compare files
+
+Choose a repository in **Settings**. Each entry shows its full path so you can distinguish projects
+with the same name. The header shows the current repository and branch. Open the sidebar with the
+button beside the logo.
+
+- **Explorer** shows the working tree, including hidden and ignored files. Expand a folder to load
+  its contents. **Show ignored files** only changes what you see in the sidebar.
+- **Changes** lists Git changes and files changed since review. A file with both staged and unstaged
+  changes appears once and counts toward both totals. **Settings** shows the branch, abbreviated
+  HEAD commit and change counts.
+
+Look for modified (`M`), added (`A`), untracked (`U`), deleted (`D`), renamed (`R`), conflicted
+(`!`) and ignored (`I`) files. On narrow screens, `S·M` means a staged modification and `W·M` means
+an unstaged modification.
+
+### Live updates
+
+Edits, staging, commits and branch changes update the sidebar and review indicators automatically.
+When **New changes available** appears, refresh when you're ready. Until then, **Mark reviewed**
+still saves the version on screen.
+
+The connection dot is green when connected, amber while reconnecting and red when disconnected.
+JanusLens checks for missed changes after reconnecting. **Settings → Refresh** reloads the
+repository list, Git status, open folders and active document even if the WebSocket is down.
+
+JanusLens watches ignored files such as `AGENTS.md`. It skips `node_modules`, `dist`, `coverage`,
+`.next` and `.cache` to reduce filesystem activity. You can still browse these folders and refresh
+manually.
+
+### Read source and preview images
+
+**Source** shows line numbers and local syntax highlighting. Adjust the code size from 8 to 24 px in
+**Settings** or the toolbar. The default is 14 px. **Wrap lines** starts on for phones and off for
+wider screens. On small screens, open **More file controls** (•••) for additional actions. **Copy
+entire file** copies the original text without line numbers.
+
+Open a PNG, JPEG, GIF, WebP or SVG to see it fitted to the viewer. For SVG, switch between
+**Rendered**, **Source** and **Diff**. Reviewing an SVG saves its source. Raster images support
+preview and Git's binary change notice only.
+
+### Compare changes
+
+Choose **Diff** and select the comparison you want.
+
+| Comparison                          | What you see                                             |
+| ----------------------------------- | -------------------------------------------------------- |
+| **Working tree vs. HEAD** (default) | The net change from the last commit to the file on disk. |
+| **Unstaged**                        | Changes on disk relative to the Git index.               |
+| **Staged**                          | Changes in the Git index relative to the last commit.    |
+| **Review checkpoint** (when saved)  | Edits on disk since the version you reviewed.            |
+
+Green lines are additions and red lines are deletions. Stronger shading marks changed words. The two
+gutters show old and new line numbers. Expand a gap to read more than three lines of context. On
+wider screens, try **Side by side**. Diff uses your source size and wrapping settings. The
+comparison stays selected as you move between files. For Markdown, Diff compares the source.
+
+Untracked files appear as additions in both working-tree comparisons. Before the first commit,
+`HEAD` comparisons start from an empty tree. Select a deleted file to see the removed lines.
+Git-detected renames show both paths. Ignored untracked files and unresolved conflicts have an
+explanation in Diff. Use Source to inspect their working files.
+
+JanusLens compares raw Git contents with files on disk. Line endings or Git filters can produce
+differences from command-line diffs.
+
+### Read Markdown
+
+Markdown opens in **Rendered** by default. Switch to **Source** for the original text or **Diff** to
+compare the source. JanusLens remembers your preferred reading mode. **Copy entire file** always
+copies the original Markdown.
+
+The preview supports GitHub Flavored Markdown, including tables, task lists and highlighted code
+fences. Relative file links open in the workspace. HTTP and HTTPS links open in a new tab when you
+follow them. JanusLens sanitizes the preview and loads images only from the same repository.
+
+## CLI reference
 
 | Command                           | Available now                                     |
 | --------------------------------- | ------------------------------------------------- |
@@ -59,50 +252,10 @@ Use `help` and `version` as commands. The flags `--help` and `--version` are uns
 commands write to standard output and exit with code 0. Operational failures and unavailable
 commands exit with code 1. Invalid usage exits with code 2. Diagnostics go to standard error.
 
-## What changed since I last looked?
+### Track repositories
 
-Imagine an AI coding agent editing a repository on your workstation while you review from your
-phone. You read a 200-line change, then the agent edits three more lines in the same file. A diff
-against the last commit shows the whole session again. JanusLens lets you see just those three
-edits.
-
-Mark the version on your screen as reviewed to save a **checkpoint** in that browser. If a new edit
-arrives while you read, the diff stays in place. Refresh when you're ready and compare against the
-version you actually saw. No intermediate commit or special integration is required. The same
-workflow applies to edits made by a person, an editor or any coding agent.
-
-### Review one file at a time
-
-1. Open a file in Source, Rendered or Diff and choose **Mark reviewed**. The checkpoint holds the
-   exact source you saw, including the Markdown behind a preview. In a staged diff, you accept the
-   staged version. Any further edits on disk stay in the review queue.
-2. Watch **Changes** for edits and commits. Open a changed file to see **Review checkpoint**
-   compared with the working file. You can switch to any Git comparison in **Diff**.
-3. Choose **Mark reviewed** again to replace the checkpoint with the displayed target. **Clear
-   checkpoint** removes it and resets Diff to **Working tree vs. HEAD**.
-
-In Explorer and Changes, **○** means unreviewed, **✓** means the working file matches your
-checkpoint and **↻** means it changed since review. **?** means JanusLens couldn't verify the file.
-Git decorations and counts are independent. Turn on **Hide reviewed files** in Changes to keep
-outstanding work visible. A further edit brings the file back, even if Git is clean. The same
-checkpoint workflow works for untracked and ignored files.
-
-When a new commit records the exact reviewed version, JanusLens clears the redundant checkpoint.
-Later edits remain visible against `HEAD`. Unrelated commits and different committed contents keep
-the checkpoint. Automatic checks examine the current tip on load, live updates and refresh. They
-don't search intervening history. Renaming a file leaves its checkpoint at the old path.
-
-### Planned review tools
-
-- Browse history, compare selected commits or inspect the latest commit.
-- Move directly to the previous or next changed file without losing your place.
-- Leave personal notes and mark multiple displayed versions reviewed together.
-
-## Track repositories
-
-These commands work with the server stopped. With Git on your PATH, run `januslens track` from any
-directory inside a working tree. You can also pass a relative or absolute path to a directory or
-file. Quote paths containing spaces.
+Run `januslens track` anywhere inside a working tree or pass a relative or absolute path to a
+directory or file. Quote paths containing spaces.
 
 ```sh
 januslens track
@@ -111,294 +264,40 @@ januslens list
 januslens untrack "../Example Project"
 ```
 
-JanusLens saves each working-tree root once. `list` shows names and absolute paths in saved order
-and marks redirected roots or missing and inaccessible `.git` entries as `[unavailable]`. If a
-repository has moved or been deleted, pass its saved root path to `untrack`. Without a path,
-`untrack` uses the current repository. Repeating either operation on the same working tree is
-harmless.
+JanusLens saves each working-tree root once. `list` shows names and absolute paths, including
+unavailable repositories. If a repository moves or disappears, pass its saved root to `untrack`.
+Without a path, `untrack` uses the current repository.
 
-Tracking changes only the [configuration](#configuration). Repository files stay untouched.
-Connected browsers pick up changes to the repository list automatically.
-
-## Run the server
-
-> **Trusted networks only.** The default `0.0.0.0:9448` listens on every IPv4 interface without
-> authentication. Anyone who can reach the server can see its name, version, PID and uptime, plus
-> tracked repository names, absolute paths, branches, commit IDs and directory listings. **They can
-> also read file contents, including hidden and Git-ignored files** such as `AGENTS.md` and `.env`
-> that may contain secrets. **Show ignored files** only changes the listing. It offers no access
-> control. For local access only, run `node src/cli.ts config --host 127.0.0.1` before starting.
-
-With the CLI linked, run `januslens start` from any directory. From a checkout with dependencies
-installed, use `node src/cli.ts start` or, after building, `node dist/cli.js start`.
-
-**HTTPS is the default.** Startup waits for the listener, prints its protocol, address and process
-ID (PID), then releases the terminal. Closing the terminal leaves the detached server running. On
-first use, [verify and trust the public CA](#local-certificates) on each reviewing device. Open
-[https://127.0.0.1:9448/](https://127.0.0.1:9448/) on the same machine. From a phone, use the
-server's reachable hostname or IP address in place of `127.0.0.1`. The bind address `0.0.0.0` means
-all IPv4 interfaces and is excluded from the certificate.
-
-For a single unencrypted session on a trusted network, use `januslens start --insecure`. An existing
-listener keeps its protocol. To replace **all** running instances with one HTTP server, use
-`januslens restart --insecure`. Both commands leave the saved preference unchanged. HTTPS startup
-errors are reported directly and never trigger an automatic switch to HTTP.
-
-You can run several servers. Change the saved port and run `januslens start` again to launch another
-one. Earlier instances keep their original listening address and port. If the port is occupied,
-JanusLens checks `/api/status` and reports the existing JanusLens server or a port conflict. It
-never picks another port automatically.
-
-### Explore a repository
-
-Open **Settings** with the gear in the upper right to choose a repository. The menu shows each
-repository's full path below its name. A checkmark identifies the current one. The viewer remembers
-your selection in this browser and opens the first available repository if the saved one is
-unavailable.
-
-Open the sidebar with the button beside the logo. The repository name and branch appear above
-Explorer and Changes. On desktop, drag its right edge to resize it or focus the divider and use the
-arrow keys. On a phone, select a file, tap outside the drawer or use the close button to dismiss it.
-
-- **Explorer** lists folders first. Expand one to load its direct children. Hidden and ignored files
-  are visible by default. A dot marks folders with changes. Git metadata stays hidden.
-- **Changes** lists files reported by Git. Select a file in either view to read its current
-  working-tree contents in **Source** or compare versions in **Diff**.
-
-Explorer marks modified (`M`), added (`A`), untracked (`U`), deleted (`D`), renamed (`R`),
-conflicted (`!`) and ignored (`I`) entries. Deleted paths remain visible with a strikethrough. A
-**Staged** label marks index changes. A separate **Unstaged** marker shows any subsequent edit.
-
-**Settings** shows the absolute path, branch, abbreviated HEAD commit and change counts. Each
-changed file appears once. If you stage a change and then edit the file again, the row shows both
-changes and counts toward both **Staged** and **Unstaged**. Renames include the previous path.
-Untracked files and merge conflicts have their own labels and counts.
-
-### Live updates
-
-Run `januslens track` in a Git working tree to add it to the selector. Changes to files, the Git
-index, commits and branches update the sidebar, open folders and review indicators automatically. If
-the source, Markdown or comparison you're reading changes, **New changes available** lets you choose
-when to refresh. Until then, **Mark reviewed** still saves the version on screen.
-
-The header shows the repository's directory name and current branch. The browser tab also shows the
-selected filename. The dot in the header shows the connection state. Green means connected, amber
-means reconnecting and red means disconnected. Wider screens also show the label. After an
-interruption or a return from the background, JanusLens reconnects and checks for missed changes.
-**Settings → Refresh** works whenever the server is reachable, even if the WebSocket is down. It
-reloads the repository list, Git status, open folders and active document.
-
-JanusLens watches ignored files such as `AGENTS.md`. It skips `node_modules`, `dist`, `coverage`,
-`.next` and `.cache` to reduce filesystem activity. You can still browse those directories. Use
-**Refresh** for skipped paths or when a filesystem misses an event.
-
-### Read a file
-
-The breadcrumb opens at the filename. Scroll it sideways to inspect parent folders. Git status stays
-visible. On the narrowest screens, `S·M` means a staged modification and `W·M` means an unstaged
-modification.
-
-Switch views and **Mark reviewed** (checkmark) directly in the toolbar. When space is tight, open
-**More file controls** (•••) for the checkpoint time, **Clear checkpoint** and the tools available
-in the current view. You can also manage code size and wrapping in **Settings**.
-
-Use **−** and **+** to adjust the code size from 8 to 24 px. The default is 14 px. **Wrap lines**
-starts on for phones and off for wider screens. With wrapping off, scroll sideways inside the code
-pane. Each source line has one number even when it wraps. Select text to copy a passage or use
-**Copy entire file** to copy the original text without line numbers. Browser clipboard permissions
-may limit copying.
-
-Open a PNG, JPEG, GIF, WebP or SVG to see it fitted to the viewer. For SVG, switch between
-**Rendered**, **Source** and **Diff**. Reviewing an SVG saves its source. Raster images support
-preview and Git's binary change notice only.
-
-JanusLens reads regular UTF-8 text files and supported images up to 1 MiB. It skips symbolic links,
-Git metadata and other binary files. Deleted files remain listed until Git stops reporting the
-deletion. Highlight.js runs locally. Unsupported languages and large text use plain text. Files over
-50,000 lines within the size limit can still be copied in full.
-
-### Compare changes
-
-Select **Diff** to compare the selected file. If you stage an edit and then make another change, use
-the comparison menu to see what each step contributed. Both menus support arrow keys and typing the
-start of a name. Press Enter to select or Escape to dismiss.
-
-| Comparison                          | What you see                                             |
-| ----------------------------------- | -------------------------------------------------------- |
-| **Working tree vs. HEAD** (default) | The net change from the last commit to the file on disk. |
-| **Unstaged**                        | Changes on disk relative to the Git index.               |
-| **Staged**                          | Changes in the Git index relative to the last commit.    |
-| **Review checkpoint** (when saved)  | Edits on disk since the version you reviewed.            |
-
-Green lines are additions and red lines are deletions. Stronger shading marks changed words. The two
-gutters show old and new line numbers. Expand a gap to read more than three lines of context. On
-wider screens, try **Side by side**. Diff uses your source size and wrapping settings. The
-comparison stays selected as you move between files. For Markdown, Diff compares the source.
-
-Untracked files appear as additions in both working-tree comparisons. Before the first commit,
-`HEAD` comparisons start from an empty tree. Select a deleted file to see the removed lines.
-Git-detected renames show both paths. Ignored untracked files and unresolved conflicts have an
-explanation in Diff. Use Source to inspect their working files.
-
-Each version has a 1 MiB limit. Binary changes show a notice. JanusLens compares raw Git contents
-and working files, so line endings or Git filters can produce differences from command-line diffs.
-
-### Read Markdown
-
-Markdown files open in **Rendered** by default. Switch to **Source** for the original text and line
-numbers. JanusLens remembers the view in this browser. Switching uses the same loaded file, and
-**Copy entire file** always copies the Markdown source. Use **Settings → Refresh** to load edits
-from disk.
-
-The dark preview supports GitHub Flavored Markdown, including tables, strikethrough, read-only task
-lists and syntax highlighting for labeled code fences. Scroll wide tables and code blocks sideways.
-Relative file links open in this workspace. HTTP and HTTPS links open in a new tab when you follow
-them.
-
-Images may come from the same repository, including ignored directories. JanusLens blocks remote
-images and shows a placeholder for blocked, missing or unsupported images. Local images share the 1
-MiB file limit. Supported formats are PNG, JPEG, GIF, WebP and SVG.
-
-### Read-only repository endpoints
-
-Open [the repository list](https://127.0.0.1:9448/api/repositories) on the server machine using the
-default port. `GET /api/repositories` lists each saved root with its `id`, `name`, absolute `path`
-and `available` flag. Missing repositories stay in the list.
-
-Use that `id` in `GET /api/repositories/:id/status` to see the branch, HEAD commit and changed files
-as JSON. Each file has separate staged and unstaged changes, untracked and conflict flags, and the
-original path for a rename. See the
-[response fields](DEVELOPMENT.md#repository-status-api-implemented).
-
-`GET /api/repositories/:id/tree` lists the root. Add `?path=src/cli` to list a particular directory
-relative to it. The response includes ignored entries regardless of browser preferences. Symbolic
-links appear as leaves. The explorer never follows them.
-
-`GET /api/repositories/:id/file?path=src/cli.ts` returns the relative `path`, original text
-`content`, SHA-256 `contentId` and Git `ignored` flag.
-`GET /api/repositories/:id/image?path=docs/januslens.svg` returns image bytes for supported files.
-
-`GET /api/repositories/:id/diff?path=src/cli.ts&mode=working` returns the selected text versions or
-a comparison state. The other Git modes are `unstaged` and `staged`.
-`GET /api/repositories/:id/versions?path=src/cli.ts&head=1` supplies working and committed content
-identifiers. Only the browser compares checkpoints. URL-encode file paths. All repository endpoints
-read the current configuration, so tracking or untracking takes effect on the next request.
+These commands work with the server stopped. Tracking and untracking change only the
+[configuration](#configuration). Connected browsers pick up changes automatically.
 
 ### Manage running servers
 
-`januslens status` lists all visible JanusLens servers across ports, including foreground servers.
-It reports each PID, listener address, protocol, version and uptime when available, and flags
-missing listeners or unresponsive endpoints.
+Run `januslens start` from any directory. It waits for the listener, prints the address and process
+ID (PID), then releases your terminal. Closing the terminal leaves the server running.
 
-Both `status` and duplicate startup checks detect HTTP and HTTPS independently of your saved
-`secure` setting. For HTTPS, the CLI verifies the listener against your current JanusLens `ca.crt`.
-After `config --recert-ca`, a server still using the old certificate will fail verification until
-restarted. You can still use `stop` or `restart`.
+Change the saved port and run `januslens start` again to launch another instance. Existing servers
+keep their original settings. On an occupied port, JanusLens reports the existing instance or a port
+conflict. It never selects another port automatically.
 
-**`januslens stop` and `januslens restart` affect every matching process on the machine.** The CLI
-uses the process title or Node server command line. An unrelated process with the same name could
-also be stopped. Review `januslens status` first if you share the machine.
+Use `januslens start --insecure` for one unencrypted session on a trusted network. An existing
+listener keeps its protocol. HTTPS startup errors never trigger a fallback to HTTP.
+
+**`januslens stop` and `januslens restart` affect every matching process on the machine.** An
+unrelated process with the same name could also be stopped. Check `januslens status` first if you
+share the machine. It lists visible servers across ports, including foreground servers.
 
 - `stop` sends SIGTERM and waits for exit. Running it again is harmless.
-- `restart` waits for all matches to exit, then starts **one** detached server with the current
-  settings. A shutdown failure prevents startup.
+- `restart` waits for all matches to exit, then starts **one** server with the current settings. A
+  shutdown failure prevents startup.
 
-Linux and macOS use `ps` for discovery and `lsof` for listener details. Windows uses PowerShell with
-CIM and `Get-NetTCPConnection`. OS permissions can limit visibility and termination. Windows may
-terminate a server immediately. On Linux and macOS the server drains active HTTP requests.
-
-### Foreground development
-
-For an interactive server, run the following from the checkout.
-
-```sh
-npm run dev
-```
-
-Foreground and detached servers use the same settings. The viewer, API and WebSocket share one port,
-using HTTPS and WSS by default. Press Ctrl+C to stop just the foreground process.
-
-### Network access
-
-There is no login, account system or role separation. **Anyone who can reach the server can read
-exposed repositories**, including ignored files and the index and HEAD contents of changed or
-deleted files. The planned browser configuration interface will also allow them to add other Git
-repositories accessible to the server process.
-
-Choose a listening address and network access rules appropriate for the machine. For mobile review,
-use the server's reachable LAN address and port on a network you trust. JanusLens will never set up
-port forwarding, UPnP or public tunnels. You are responsible for securing any external access.
-
-Connect directly on the listening port using an IP address, `localhost`, the machine's hostname, its
-`.local` name or the configured listener hostname. Browser WebSockets require a matching origin.
-Other LAN aliases and reverse proxies are outside this direct-access setup.
-
-## Planned installation and use
-
-The targets are Linux, Windows and macOS with Node.js 26 LTS, npm and Git. The package and
-executable are both named `januslens`. This example installs the CLI globally, tracks the current
-repository, lists tracked repositories and starts the server.
-
-```sh
-npm install -g januslens
-januslens track
-januslens list
-januslens start
-```
-
-For temporary execution, `npx januslens` will show help and `npx januslens start` will start the
-server. The following operations are planned.
-
-| Command                  | Intended behavior                                                         |
-| ------------------------ | ------------------------------------------------------------------------- |
-| `januslens logs [count]` | Show the most recent 20 entries by default, or up to the requested count. |
-| `januslens logs all`     | Show all retained entries.                                                |
-| `januslens monitor`      | Follow new log messages over WebSockets.                                  |
-
-### Planned diagnostics
-
-The server will keep a circular buffer in memory, limited to 1,000 entries or 1 MiB, whichever comes
-first. It will discard the oldest entries first and lose all log history on shutdown. There will be
-no automatic log files, rotation or logging settings.
-
-Expect `INFO`, `WARN` and `ERROR` messages, with repeated errors deduplicated and rate-limited.
-Routine filesystem events, Git refreshes, HTTP requests, WebSocket messages, source code, file
-contents and review checkpoints stay out of the log.
-
-The server will use its application port for HTTP log retrieval and WebSocket streaming. Multiple
-clients will be able to monitor simultaneously. Ctrl+C will disconnect just that monitor. To keep a
-copy yourself, redirect or pipe the output in a compatible shell.
-
-```sh
-januslens logs all > debug.log
-januslens monitor >> debug.log
-januslens monitor | tee -a debug.log
-```
+OS permissions can limit discovery and termination. Linux and macOS servers drain active HTTP
+requests on shutdown. Windows may terminate a server immediately.
 
 ## Configuration
 
-Run `januslens config` to see the file exactly as saved, including extra properties and original
-formatting. Both display commands work with malformed JSON.
-
-**If a script expects a file path, change `januslens config` to `januslens config --path`.** The
-latter prints only the absolute path followed by a newline.
-
-`secure` defaults to `true` even when an older configuration omits it. Use
-`januslens config --secure false` to start in HTTP mode by default or
-`januslens config --secure true` to restore HTTPS. These settings apply on the next launch.
-
-Set the host, port and HTTPS preference separately or save them in one atomic update.
-
-```sh
-januslens config --host 127.0.0.1
-januslens config --port 9448
-januslens config --secure false
-januslens config --host 127.0.0.1 --port 9448 --secure true
-```
-
-These commands save settings without starting a server. Use `--path` by itself. If any setting is
-invalid, nothing is saved. If the existing file is invalid, use `januslens config --path` to locate
-it and repair it in your editor.
+`januslens config` prints the saved JSON exactly as written. `januslens config --path` prints only
+the absolute file path. Both work even if the JSON needs repair.
 
 | Platform | Configuration file                                                                                                        |
 | -------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -419,6 +318,16 @@ runs leave existing files untouched. New files contain these defaults.
 }
 ```
 
+Update one or more settings together, or edit the JSON file directly.
+
+```sh
+januslens config --host 127.0.0.1 --port 9448 --secure true
+```
+
+Changes to tracked repositories take effect immediately. Restart the server to apply a new host,
+port or protocol. Use `januslens config --secure false` to default to HTTP and
+`januslens config --secure true` to restore HTTPS.
+
 ### Configuration rules
 
 The file must contain a JSON object. Missing settings use the defaults above. An explicit `null` is
@@ -431,12 +340,8 @@ invalid for any known setting.
 - `tracked` must be an array of absolute paths for the machine running JanusLens. Repeated identical
   paths count once, in order of first appearance.
 
-The reader keeps extra properties separate and leaves the file unchanged, even on errors. It checks
-syntax without looking up the host, opening a port or accessing the listed paths.
-
-The configuration service validates changes and skips saves when the effective settings are
-unchanged. A save preserves extra properties and replaces the file in one step. Simultaneous edits
-can still overwrite one another.
+Reading the file leaves it unchanged. The CLI validates updates, preserves unknown properties and
+saves changes atomically. Simultaneous edits can still overwrite one another.
 
 ### Local certificates
 
@@ -456,25 +361,9 @@ alone.
 Git. JanusLens excludes its certificate directory from repository views even when a parent directory
 is tracked. Other ignored files can still expose secrets.
 
-#### Set up a reviewing device
-
-1. On the server machine, run `januslens trust` on a trusted network. It prepares the certificates
-   if needed and prints a temporary HTTP address and SHA-256 fingerprint.
-2. On the reviewing device, open that address and download `ca.crt`. If the hostname does not
-   resolve, use the server's reachable IP address with the same port.
-3. **Compare the downloaded certificate's SHA-256 fingerprint with the server terminal** before
-   manually installing it as a trusted CA. The page uses unencrypted HTTP, so the page alone cannot
-   verify the download. If you cannot verify the fingerprint, stop and use a trusted transfer
-   channel.
-4. Press Ctrl+C in the terminal when finished. This stops only the trust server. Open the workspace
-   over HTTPS on its usual port.
-
-You may need to restart your web browser for it to recognize the new certificate.
-
-The temporary server uses the configured `host` and port 9449. A loopback-only host limits setup to
-that machine. Use `januslens trust --port 9450` to choose another port without changing settings.
-You can run it alongside the workspace or while the workspace is stopped. It serves only the setup
-page and the public CA as they were at startup. Restart the command after replacing the CA.
+Use `januslens trust --port 9450` if the default setup port is busy. The temporary server uses the
+configured host and serves only the setup page and public CA. A loopback-only host limits setup to
+that machine. Restart the trust command if you replace the CA during setup.
 
 For manual transfer, use `januslens config --path` to locate the configuration directory and copy
 only `certificates/ca.crt`. To display the fingerprint, run this from the server's `certificates`
@@ -486,10 +375,9 @@ node -p "new (require('node:crypto').X509Certificate)(require('node:fs').readFil
 
 #### Certificate coverage and renewal
 
-The server certificate covers the server's hostname, `localhost`, loopback and local interface
-addresses present at issuance, including virtual interfaces. Use a name your device can resolve. If
-a new address is missing, run `januslens config --recert` with that interface active, then restart
-the server. The reviewing device's own address needs no entry.
+The certificate covers the server's hostname, configured hostname, `localhost`, loopback and local
+interface addresses present at issuance. Use a name your device can resolve. The listening address
+`0.0.0.0` means all IPv4 interfaces and is excluded from the certificate.
 
 Upgrades preserve valid certificates. If a server file is missing, initialization issues a new
 server pair under the same CA. If the CA is incomplete or invalid, restore the original matching
@@ -508,58 +396,65 @@ Use each command on its own. If the store is empty, either command creates both 
 prompting. Neither command restarts a server or changes device trust. Restart running HTTPS servers
 to load new certificates.
 
-### Browser storage and planned settings
+## Network access and limitations
 
-Changes to tracked repositories take effect while the server runs. Restart the server to use a new
-host, port or protocol. Editing settings in the browser is planned.
+Connect directly on the listening port using an IP address, `localhost`, the machine's hostname, its
+`.local` name or the configured listener hostname. Browser WebSockets require a matching origin.
+Other LAN aliases and reverse proxies are outside this direct-access setup.
 
-The viewer uses localStorage for this site's selected repository, sidebar mode, desktop width and
-visibility, ignored and reviewed filters, Markdown view, code size and wrapping. Expanded folders
-and the selected file are saved separately for each repository. The viewer still works with storage
-disabled, but preferences may be lost.
+JanusLens does not configure port forwarding, UPnP or public tunnels. Restrict network access to
+people you trust with every file in the tracked repositories. You are responsible for securing any
+external access.
 
-IndexedDB keeps one checkpoint per repository and path in this browser profile for the current site.
-Returning to the same scheme, hostname and port restores reviews across browser and server restarts.
-HTTP and HTTPS have separate storage even on the same host and port. Switching to HTTPS will leave
-your preferences and checkpoints at the original HTTP address. JanusLens will not migrate them.
-**Reviewed contents, including ignored files that may contain secrets, remain on this device.** The
-browser never sends saved versions to JanusLens. There is no account or synchronization. Clearing
-site data can erase reviews. Allow browser storage and check available space if a save fails.
+- The viewer accepts UTF-8 text and PNG, JPEG, GIF, WebP and SVG images up to **1 MiB** per version.
+  It skips symbolic links and Git metadata. Text over 50,000 lines can be copied in full without
+  displaying every line.
+- Large working trees can take longer to watch and inspect. Git inspection commands have a 15-second
+  timeout and a 16 MiB output limit.
+- Checkpoints follow paths, so renames and branch switches can affect which baseline you see. There
+  is no checkpoint history or offline repository cache.
 
-## Install the web app
+## Read-only repository endpoints
 
-1. [Trust the local CA](#set-up-a-reviewing-device) on the reviewing device. Open the **workspace**
-   at its usual HTTPS address (default port 9448). Resolve any certificate warnings first.
-2. In the browser menu or address bar, choose **Install app**. If your browser uses the Share menu,
-   choose **Add to Home Screen** and enable **Open as Web App** if offered.
-3. Launch JanusLens from the home screen or app launcher. Choose **Open in window** if prompted. The
-   same workspace supports portrait and landscape with no extra navigation bar.
+With the default HTTPS settings, open [the repository list](https://127.0.0.1:9448/api/repositories)
+on the server machine. `GET /api/repositories` returns the ID, name, absolute path and availability
+of each tracked root.
 
-Installation is optional. Menu names and availability vary by browser and platform. HTTP and
-browsers without installation support still provide the normal website. JanusLens never prompts you
-to install.
+Use the ID in `GET /api/repositories/:id/status` to retrieve branch, HEAD and changed files. The
+same prefix supports `tree`, `file`, `image`, `diff` and `versions`. Supply URL-encoded,
+repository-relative paths. Only the browser compares saved checkpoints.
 
-Use the same protocol, hostname and port to keep the same browser origin. Installation leaves
-preferences and checkpoints intact. Some platforms give installed apps separate storage, so an
-installed app may start with different settings and reviews.
+See the
+[repository API documentation](https://github.com/PacificWharf/JanusLens/blob/main/DEVELOPMENT.md#repository-inspection)
+for parameters, response fields and limits.
 
-After the first successful HTTPS visit and service worker setup, opening JanusLens while the server
-is unreachable shows **Server unavailable** and the server address. Tap **Reconnect** or wait for
-the automatic retry every 10 seconds. Once the server responds, the workspace opens automatically.
-If the server disconnects while you’re reading, the current document stays visible. If you select
-another file while offline, JanusLens shows **Server unavailable** and retries your latest selection
-when it reconnects.
+## Development
 
-Only the offline screen is saved for offline use. Each launch requests the current workspace from
-the server. Repository data, API responses, scripts and stylesheets for the workspace are never
-stored by the service worker. Offline code review is unavailable.
+From a source checkout with Node.js 26 LTS, install the development dependencies and build the CLI.
 
-## Possible future work
+```sh
+npm ci
+npm run build
+node dist/cli.js help
+```
 
-Ideas beyond the initial release include line-level notes, consolidated feedback export for coding
-agents, checkpoint history, a commit graph, file and repository-wide code search, a recent activity
-timeline, richer rendered Markdown comparisons and optional Git management or repository editing
-tools. None are release commitments.
+Use `node src/cli.ts help` to run the TypeScript entry point directly. `npm run dev` starts the
+server in the foreground with the same per-user settings as the installed CLI. Press Ctrl+C to stop
+that foreground server.
+
+See the
+[technical specification](https://github.com/PacificWharf/JanusLens/blob/main/DEVELOPMENT.md) for
+architecture, development conventions and testing instructions.
+
+## Future work
+
+The [roadmap](https://github.com/PacificWharf/JanusLens/blob/main/ROADMAP.md) includes browsing
+commit history, comparing two commits, review annotations, bulk review, previous and next file
+navigation, browser-based configuration editing and in-memory diagnostics. `januslens logs` and
+`januslens monitor` appear in help as planned commands and are not implemented.
+
+Other possibilities include search, checkpoint history, a commit graph and feedback export for
+coding agents.
 
 ## FAQ
 
