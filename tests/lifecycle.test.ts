@@ -1,11 +1,19 @@
 import { once } from 'node:events'
+import { mkdirSync, mkdtempDisposableSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { createServer as createSecureServer } from 'node:https'
 import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { beforeEach, expect, jest, test } from '@jest/globals'
+import { generateAuthority, generateServerCertificate } from '../src/certificates.ts'
+import * as config from '../src/config.ts'
 
 // Never enumerate real processes or launch a replacement from lifecycle unit tests.
 const execute = jest.fn<() => string>()
 const start = jest.fn(async () => ({ code: 0, message: 'Started' }))
+let file: string
+jest.unstable_mockModule('../src/config.ts', () => ({ ...config, configPath: () => file }))
 jest.unstable_mockModule('node:child_process', () => ({ execFileSync: execute }))
 jest.unstable_mockModule('../src/cli/start.ts', () => ({ start }))
 const { serverPids, discover, listeners } = await import('../src/cli/processes.ts')
@@ -98,7 +106,7 @@ test('status lists responsive, unresponsive and listenerless processes without s
         const result = await dispatch(['status'])
         expect(result.code).toBe(0)
         expect(result.message).toContain(
-            `PID ${first}) on 0.0.0.0:${port}: running, v1.2.3, uptime 42s`
+            `PID ${first}) on http://0.0.0.0:${port}: running, v1.2.3, uptime 42s`
         )
         expect(result.message).toContain(
             `PID ${second}) on 127.0.0.1:${other}: /api/status not responding`
@@ -108,6 +116,55 @@ test('status lists responsive, unresponsive and listenerless processes without s
     } finally {
         await server[Symbol.asyncDispose]()
         await silent[Symbol.asyncDispose]()
+    }
+})
+
+test('status identifies mixed listeners and isolates a certificate failure after CA replacement', async () => {
+    const sandbox = mkdtempDisposableSync(join(tmpdir(), 'januslens status-'))
+    file = join(sandbox.path, 'config.json')
+    const host = '127.0.0.1'
+    const ca = await generateAuthority()
+    const pair = await generateServerCertificate(ca, host)
+    const reply = (pid: number) =>
+        JSON.stringify({ name: 'januslens', version: '1.2.3', pid, uptime: 23 })
+    const plain = createServer((_request, response) => response.end(reply(first))).listen(0, host)
+    const secure = createSecureServer(pair, (_request, response) =>
+        response.end(reply(second))
+    ).listen(0, host)
+    try {
+        await Promise.all([once(plain, 'listening'), once(secure, 'listening')])
+        const { port } = plain.address() as AddressInfo
+        const { port: tlsPort } = secure.address() as AddressInfo
+        const inspect = () => {
+            execute.mockReturnValueOnce(`${first} januslens\n${second} januslens`)
+            execute.mockReturnValueOnce(
+                process.platform === 'win32'
+                    ? `${first} ${host} ${port}\n${second} 0.0.0.0 ${tlsPort}`
+                    : `p${first}\ntIPv4\nn${host}:${port}\np${second}\ntIPv4\nn*:${tlsPort}`
+            )
+            return dispatch(['status'])
+        }
+        const directory = config.certificateDirectory(file)
+        mkdirSync(directory)
+        writeFileSync(join(directory, 'ca.crt'), ca.cert)
+        const http = `PID ${first}) on http://${host}:${port}: running, v1.2.3, uptime 23s`
+        const mixed = await inspect()
+        expect(mixed.code).toBe(0)
+        expect(mixed.message).toContain(http)
+        expect(mixed.message).toContain(
+            `PID ${second}) on https://0.0.0.0:${tlsPort}: running, v1.2.3, uptime 23s`
+        )
+        writeFileSync(join(directory, 'ca.crt'), (await generateAuthority()).cert)
+        const replaced = await inspect()
+        expect(replaced.message).toContain(http)
+        expect(replaced.message).toContain(
+            `PID ${second}) on 0.0.0.0:${tlsPort}: Cannot verify the HTTPS certificate`
+        )
+        expect(process.kill).not.toHaveBeenCalled()
+    } finally {
+        await plain[Symbol.asyncDispose]()
+        await secure[Symbol.asyncDispose]()
+        sandbox.remove()
     }
 })
 

@@ -5,7 +5,7 @@ import { discover, listeners } from './processes.ts'
 import { start } from './start.ts'
 
 /**
- * Report every server, including processes without a responsive HTTP listener.
+ * Report every server, including processes without a responsive or trusted listener.
  *
  * @returns One line per process, or a discovery diagnostic.
  */
@@ -23,14 +23,17 @@ export async function status(): Promise<Result> {
                 const replies = await Promise.all(
                     ports.map(({ address, port }) => queryStatus(address, port))
                 )
-                const index = replies.findIndex((reply) => reply?.pid === pid)
+                const index = replies.findIndex((reply) => reply?.status?.pid === pid)
                 const info = replies[index]
-                if (!info) {
+                if (!info?.status) {
                     const targets = ports.map(({ address, port }) => endpoint(address, port))
-                    return `${label} on ${targets.join(', ')}: /api/status not responding.`
+                    const failure = replies.find((reply) => reply !== undefined && 'error' in reply)
+                    const reason = failure?.error ?? '/api/status not responding.'
+                    return `${label} on ${targets.join(', ')}: ${reason}`
                 }
                 const { address, port } = ports[index]
-                return `${label} on ${endpoint(address, port)}: running, v${info.version}, uptime ${info.uptime}s.`
+                const { version, uptime } = info.status
+                return `${label} on ${info.protocol}://${endpoint(address, port)}: running, v${version}, uptime ${uptime}s.`
             })
         )
         return { code: 0, message: lines.join('\n') }

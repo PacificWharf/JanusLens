@@ -36,7 +36,7 @@ With development dependencies installed, `npm run build` produces `dist/cli.js`.
 | `januslens` or `januslens help`  | Show the main menu.                               |
 | `januslens help <command>`       | Explain any command, including planned ones.      |
 | `januslens start`                | Start the server and report its address and PID.  |
-| `januslens status`               | Show every discovered server and its HTTP status. |
+| `januslens status`               | Show every server's protocol, address and status. |
 | `januslens stop`                 | Stop all matching servers.                        |
 | `januslens restart`              | Stop all and start one with current settings.     |
 | `januslens track [path]`         | Save the containing Git working-tree root.        |
@@ -128,8 +128,8 @@ Connected browsers pick up changes to the repository list automatically.
 With the CLI linked, run `januslens start` from any directory. From a checkout with dependencies
 installed, use `node src/cli.ts start` or, after building, `node dist/cli.js start`.
 
-The command waits for the listener, prints its address and process ID (PID), then releases the
-terminal. With the defaults, open [http://127.0.0.1:9448/](http://127.0.0.1:9448/) on the same
+The command waits for the listener, prints its protocol, address and process ID (PID), then releases
+the terminal. With the defaults, open [http://127.0.0.1:9448/](http://127.0.0.1:9448/) on the same
 machine. Closing the terminal leaves the detached server running.
 
 You can run several servers. Change the saved port and run `januslens start` again to launch another
@@ -272,8 +272,13 @@ read the current configuration, so tracking or untracking takes effect on the ne
 ### Manage running servers
 
 `januslens status` lists all visible JanusLens servers across ports, including foreground servers.
-It reports each PID, the listening address, version and uptime when available, and flags missing
-listeners or unresponsive endpoints.
+It reports each PID, listener address, protocol, version and uptime when available, and flags
+missing listeners or unresponsive endpoints.
+
+Both `status` and duplicate startup checks detect HTTP and HTTPS independently of your saved
+`secure` setting. This version still starts HTTP servers. For HTTPS, the CLI verifies the listener
+against your current JanusLens `ca.crt`. After `config --recert-ca`, a server still using the old
+certificate will fail verification until restarted. You can still use `stop` or `restart`.
 
 **`januslens stop` and `januslens restart` affect every matching process on the machine.** The CLI
 uses the process title or Node server command line. An unrelated process with the same name could

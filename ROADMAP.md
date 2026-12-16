@@ -293,8 +293,9 @@ Use the application listener for Express log retrieval and WebSocket monitoring.
 - [x] **4.9.4** [Regenerate certificates](DEVELOPMENT.md#certificate-regeneration) with
       `config --recert` and `config --recert-ca`. Verify CA preservation, interactive confirmation,
       cancellation and rollback without restarting running servers.
-- [ ] **4.9.5** Verify status and duplicate detection across HTTP and HTTPS listeners, including
-      mixed instances and certificate failures.
+- [x] **4.9.5** [Inspect HTTP and HTTPS listeners](DEVELOPMENT.md#discovery-and-status-implemented)
+      for status and duplicate detection. Verify mixed listeners, unrelated services, timeouts and
+      missing or replaced CA certificates using isolated fixtures.
 - [ ] **4.9.6** Serve Express and WebSockets over one native HTTPS listener. Test TLS failures,
       origin checks, live updates and shutdown.
 - [ ] **4.9.7** Activate HTTPS by default and honor `secure` on startup. Verify temporary

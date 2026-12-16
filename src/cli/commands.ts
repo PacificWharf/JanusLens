@@ -28,7 +28,7 @@ const groups: CommandGroup[] = [
                 name: 'start',
                 summary: 'Start the server in the background.',
                 details:
-                    'Use saved settings from any directory. Wait for startup confirmation.\nServers on other ports keep running. If JanusLens is already serving\nthis address and port, report its PID.',
+                    'Use saved settings from any directory. Wait for startup confirmation.\nServers on other ports keep running. If JanusLens is already serving\nthis address and port, report its protocol and PID.',
                 run: start
             },
             {
@@ -49,7 +49,7 @@ const groups: CommandGroup[] = [
                 name: 'status',
                 summary: 'Report all JanusLens servers.',
                 details:
-                    'List running processes, listening addresses and HTTP status across all ports.',
+                    'List servers across all ports with their HTTP or HTTPS addresses,\nversions and uptimes. Verify HTTPS using the local JanusLens CA.',
                 run: status
             }
         ]

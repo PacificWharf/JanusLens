@@ -84,7 +84,7 @@ checkout.
 | `januslens start`                | Start a detached server using persisted settings.                          | Implemented  |
 | `januslens stop`                 | Signal every matching server and wait for exit.                            | Implemented  |
 | `januslens restart`              | Stop all matching servers, then start one with current settings.           | Implemented  |
-| `januslens status`               | Report all discovered servers, their listeners and HTTP status.            | Implemented  |
+| `januslens status`               | Report all discovered servers, their listener protocols and status.        | Implemented  |
 | `januslens track [path]`         | Add the containing Git working tree.                                       | Implemented  |
 | `januslens untrack [path]`       | Remove the containing working tree from configuration.                     | Implemented  |
 | `januslens list`                 | List configured repositories.                                              | Implemented  |
@@ -259,7 +259,7 @@ Each launch reads current settings and tries the requested address and port. Oth
 independently. Only on `EADDRINUSE` does startup [query the conflicting listener](src/status.ts). A
 JanusLens response produces an already-running message and exit code 0. Otherwise report the
 conflict without falling back to another port. Probe wildcard binds through the corresponding
-loopback address. Limit each probe to one second and a small JSON response. Do not follow redirects.
+loopback address. Include the listener's actual protocol in startup and duplicate reports.
 
 ### Discovery and status (implemented)
 
@@ -275,8 +275,18 @@ argument so the server command is recognizable where the executable remains `nod
   indistinguishable from an unrelated Node application.
 
 `status` checks each discovered process independently of saved configuration. Query its listeners
-for `/api/status` and report the matching PID's version and uptime. Include processes with no
-visible listening port or no valid response. OS permissions can restrict discovery.
+for `/api/status` and report the matching PID's protocol, version and uptime. Include processes with
+no visible listening port or no valid response. OS permissions can restrict discovery.
+
+Status and duplicate checks share [one probe](src/status.ts). Try HTTP first. A native Node HTTPS
+listener resets a plaintext connection before sending headers, so retry that case over HTTPS. Share
+a one-second deadline across attempts, limit the response to 4,096 characters and never follow
+redirects. Derive the protocol from the successful request.
+
+Verify the listener IP and certificate with the current user's public `ca.crt` only. Never
+initialize the store, read a private key or change global TLS settings during inspection. Report
+certificate verification failures per listener. An unverified listener remains a port conflict.
+After CA replacement, OS discovery and shutdown still work for servers using the old certificate.
 
 ### Shutdown and restart (implemented)
 

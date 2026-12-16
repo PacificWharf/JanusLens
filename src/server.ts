@@ -272,8 +272,11 @@ async function launch(): Promise<string> {
         if (cause?.code === 'EADDRINUSE') {
             const { address, port } = cause
             const existing = await queryStatus(address, port)
+            if (existing?.status) {
+                return `JanusLens is already running on ${existing.protocol}://${endpoint(address, port)} (PID ${existing.status.pid}).`
+            }
             if (existing) {
-                return `JanusLens is already running on ${endpoint(address, port)} (PID ${existing.pid}).`
+                throw new Error(`${(error as Error).message} ${existing.error}`, { cause: error })
             }
         }
         throw error
@@ -286,7 +289,7 @@ async function launch(): Promise<string> {
     process.once('SIGINT', shutdown)
     process.once('SIGTERM', shutdown)
     const { address, port } = server.address() as AddressInfo
-    return `JanusLens listening on ${endpoint(address, port)} (PID ${process.pid}).`
+    return `JanusLens listening on http://${endpoint(address, port)} (PID ${process.pid}).`
 }
 
 if (import.meta.main) {
