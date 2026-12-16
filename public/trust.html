@@ -17,6 +17,7 @@
                 max-width: 31rem;
                 margin: auto;
                 padding: clamp(1rem, 5vw, 3rem);
+                overflow-wrap: anywhere;
             }
             header,
             a {
@@ -44,6 +45,7 @@
             }
             a {
                 margin: 1.25rem 0;
+                padding: 0 0.75rem;
                 min-height: 3rem;
                 justify-content: center;
                 background: #a9c3ff;
@@ -73,9 +75,9 @@
     <body>
         <header>{{logo}} JanusLens</header>
         <main>
-            <h1>Set up HTTPS</h1>
+            <h1>Set up HTTPS for {{hostname}}</h1>
             <p>Download the JanusLens root certificate to use HTTPS on this device.</p>
-            <a href="/ca.crt" download="ca.crt">
+            <a href="/ca.crt" download="{{filename}}">
                 <svg
                     width="20"
                     height="20"
@@ -87,7 +89,7 @@
                 >
                     <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />
                 </svg>
-                Download ca.crt
+                Download {{filename}}
             </a>
             <strong>SHA-256 fingerprint</strong>
             <code>{{fingerprint}}</code>

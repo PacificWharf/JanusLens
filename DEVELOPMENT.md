@@ -212,6 +212,11 @@ validity, issuer and signature.
   and IP addresses separately, deduplicate them and exclude `0.0.0.0` and `::`. The certificate
   identifies the server, so reviewing devices need no entries.
 
+New common names are `JanusLens Local CA (<hostname>)` and `JanusLens (<hostname>)`. Use
+`os.hostname()` at issuance, preserving case and shortening the label as needed to keep the common
+name within 64 characters. This does not change subject alternative names. Reuse valid certificates
+regardless of their labels, including CAs issued before hostname labeling.
+
 Generation runs without external tools, filesystem writes or changes to device trust.
 
 ## Certificate storage and initialization
@@ -267,8 +272,11 @@ download. Pin the response and its SHA-256 fingerprint to that snapshot until ex
 host and origin checks. Allow GET and HEAD only at `/` and `/ca.crt` with caching disabled. Keep all
 repository, configuration and private key routes inaccessible.
 
-Print the fingerprint in the terminal so the operator can independently compare it with the
-downloaded certificate before manual installation. Never modify trust stores.
+Show the current machine hostname in the terminal and on the setup page. Suggest
+`januslens-<hostname>-ca.crt` for the download while keeping `ca.crt` on disk. Use only ASCII
+letters, digits, dots and hyphens in the hostname label. Never derive it from request headers. Print
+the fingerprint in the terminal so the operator can independently compare it with the downloaded
+certificate before manual installation. Never modify trust stores.
 
 ### PWA installation (implemented)
 

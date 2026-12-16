@@ -15,6 +15,16 @@ const generateKeys = promisify(generateKeyPair)
 const { pki } = forge
 
 /**
+ * Identify the issuing machine independently of the listener address or HTTP Host header.
+ *
+ * @returns A hostname safe for certificate labels, setup HTML and download filenames.
+ */
+export function certificateHostname() {
+    const name = os.hostname().replace(/[^a-zA-Z0-9.-]+/g, '-')
+    return /[a-zA-Z0-9]/.test(name) ? name : 'localhost'
+}
+
+/**
  * Collect local identities without resolving names or probing the network.
  *
  * @param host - Validated listener address or hostname.
@@ -46,10 +56,10 @@ function serverNames(host: string) {
 /**
  * Create an unsigned certificate and an independent RSA key pair for each issuance.
  *
- * @param commonName - Subject name for the authority or server.
+ * @param label - JanusLens name for the authority or server.
  * @returns A certificate with the public key and a separate PKCS#8 private key.
  */
-async function newCertificate(commonName: string) {
+async function newCertificate(label: string) {
     const { publicKey, privateKey } = await generateKeys('rsa', {
         modulusLength: 2048,
         publicKeyEncoding: { type: 'spki', format: 'pem' },
@@ -59,7 +69,9 @@ async function newCertificate(commonName: string) {
     certificate.publicKey = pki.publicKeyFromPem(publicKey)
     // A positive leading octet keeps all 128 random bits in the DER integer.
     certificate.serialNumber = `01${randomBytes(16).toString('hex')}`
-    certificate.setSubject([{ name: 'commonName', value: commonName }])
+    // Keep the common name within 64 characters without shortening any DNS names in the SAN.
+    const machine = certificateHostname().slice(0, 64 - label.length - 3)
+    certificate.setSubject([{ name: 'commonName', value: `${label} (${machine})` }])
     certificate.validity.notBefore = new Date()
     return { certificate, key: privateKey }
 }

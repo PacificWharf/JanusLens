@@ -42,7 +42,7 @@ async function runTrust(args: readonly string[]): Promise<Result> {
 
     try {
         const { startTrustServer } = await import('../trust.ts')
-        const { server, host, fingerprint } = await startTrustServer(configPath(), port)
+        const { server, host, machine, fingerprint } = await startTrustServer(configPath(), port)
         const stop = () => {
             server.close()
             server.closeAllConnections()
@@ -54,6 +54,7 @@ async function runTrust(args: readonly string[]): Promise<Result> {
             code: 0,
             message: [
                 `JanusLens trust server listening on http://${endpoint(name, port)}/`,
+                `Server: ${machine}`,
                 'Compare the downloaded CA certificate with this SHA-256 fingerprint before installing it.',
                 fingerprint,
                 'Press Ctrl+C to stop the trust server.'

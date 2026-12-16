@@ -77,9 +77,10 @@ the command runs. Complete the steps below once per reviewing device.
 
 1. On the reviewing device, open the HTTP address printed by `januslens trust`. The default setup
    port is **9449**. If the hostname doesn't resolve, use the server's reachable IP address.
-2. Download **ca.crt**. Compare the downloaded certificate's SHA-256 fingerprint with the one in the
-   **server terminal**. The setup page uses unencrypted HTTP, so the page alone cannot verify the
-   download. If you cannot verify a match, stop and use a trusted transfer channel.
+2. Download the public CA certificate, named `januslens-<hostname>-ca.crt`. Compare its SHA-256
+   fingerprint with the one in the **server terminal**. The setup page uses unencrypted HTTP, so the
+   page alone cannot verify the download. If you cannot verify a match, stop and use a trusted
+   transfer channel.
 3. Only if the fingerprints match, install the public certificate as a trusted certificate authority
    (CA) in the device's certificate settings. You may need to restart your web browser for it to
    recognize the new certificate.
@@ -356,6 +357,11 @@ alone.
 | `ca.key`     | Private signing key for this CA                  |
 | `server.crt` | Server certificate for local names and addresses |
 | `server.key` | Private server key                               |
+
+New certificates include the machine's hostname so you can tell servers apart. For example,
+`workstation` issues **JanusLens Local CA (workstation)** and **JanusLens (workstation)**. Existing
+certificates keep their original names. Changing a CA's name requires
+[replacing the CA](#certificate-coverage-and-renewal) and installing it again on each device.
 
 **Keep both private keys on the server.** Never copy them to reviewing devices or commit them to
 Git. JanusLens excludes its certificate directory from repository views even when a parent directory

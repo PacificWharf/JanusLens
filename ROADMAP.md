@@ -311,6 +311,10 @@ Use the application listener for Express log retrieval and WebSocket monitoring.
       terminal fingerprint, restricted routes, bind failures and independent shutdown.
 - [ ] **4.10.2** Verify fingerprint comparison and manual CA installation on reviewing devices. The
       maintainer confirmed a secure connection after restarting the web browser.
+- [x] **4.10.3** Identify the issuing machine in new CA and server certificate names, the trust
+      command, setup page and download filename. Preserve existing certificates and trust. The
+      maintainer verified the hostname in Android certificate settings and restored access through
+      the existing PWA after installing the new CA.
 
 ### 4.11 Progressive Web App
 

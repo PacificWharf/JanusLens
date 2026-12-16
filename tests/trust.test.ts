@@ -4,11 +4,12 @@ import { once } from 'node:events'
 import { mkdirSync, mkdtempDisposableSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { createServer, get } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
+import os, { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { afterEach, beforeEach, expect, test } from '@jest/globals'
+import { afterEach, beforeEach, expect, jest, test } from '@jest/globals'
 import { initializeCertificates } from '../src/certificate-store.ts'
+import { certificateHostname } from '../src/certificates.ts'
 import { dispatch } from '../src/cli/dispatch.ts'
 import { certificateDirectory, configPath } from '../src/config.ts'
 import { startTrustServer } from '../src/trust.ts'
@@ -60,6 +61,7 @@ test('trust help explains the temporary port and invalid arguments fail before s
 })
 
 test('serves only a fixed public CA and setup page with direct host and origin checks', async () => {
+    jest.spyOn(os, 'hostname').mockReturnValue('Workstation')
     await initializeCertificates(file)
     const path = join(directory, 'ca.crt')
     const original = readFileSync(path, 'utf8')
@@ -74,14 +76,18 @@ test('serves only a fixed public CA and setup page with direct host and origin c
         expect(page.headers.get('cache-control')).toBe('no-store')
         const html = await page.text()
         expect(html.replaceAll('<wbr>', '')).toContain(fingerprint)
-        expect(html).toContain('href="/ca.crt"')
+        expect(html).toContain('Set up HTTPS for Workstation')
+        expect(html).toContain('href="/ca.crt" download="januslens-Workstation-ca.crt"')
+        expect(html).toContain('Download januslens-Workstation-ca.crt')
         expect(html).not.toMatch(/PRIVATE KEY|must never be served|<script/)
         expect(readFileSync(path, 'utf8')).toBe(`${original}must never be served`)
 
         await initializeCertificates(file, 'ca')
         expect(new X509Certificate(readFileSync(path)).fingerprint256).not.toBe(fingerprint)
         const download = await fetch(`${url}/ca.crt`)
-        expect(download.headers.get('content-disposition')).toBe('attachment; filename="ca.crt"')
+        expect(download.headers.get('content-disposition')).toBe(
+            'attachment; filename="januslens-Workstation-ca.crt"'
+        )
         expect(download.headers.get('content-type')).toBe('application/x-x509-ca-cert')
         expect(download.headers.get('cache-control')).toBe('no-store')
         expect(await download.text()).toBe(ca.toString())
@@ -159,6 +165,7 @@ test('foreground trust initializes certificates, prints the matching fingerprint
         const [output] = await once(child.stdout, 'data', { signal: AbortSignal.timeout(8000) })
         const url = `http://${host}:${port}/`
         expect(output.toString()).toContain(url)
+        expect(output.toString()).toContain(`Server: ${certificateHostname()}`)
         const ca = new X509Certificate(await (await fetch(`${url}ca.crt`)).text())
         expect(output.toString()).toContain(ca.fingerprint256)
         expect(output.toString()).not.toContain('PRIVATE KEY')

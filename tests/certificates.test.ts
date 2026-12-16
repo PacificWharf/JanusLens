@@ -6,6 +6,7 @@ import { connect, createServer } from 'node:tls'
 import { beforeAll, beforeEach, expect, jest, test } from '@jest/globals'
 import forge from 'node-forge'
 import {
+    certificateHostname,
     generateAuthority,
     generateServerCertificate,
     type CertificatePair
@@ -39,8 +40,29 @@ beforeAll(async () => {
 })
 beforeEach(mockNetwork)
 
+test('labels both certificates with the machine hostname and preserves its case', () => {
+    expect(ca.subject).toBe('CN=JanusLens Local CA (Mars)')
+    expect(leaf.subject).toBe('CN=JanusLens (Mars)')
+    expect(leaf.issuer).toBe(ca.subject)
+})
+
+test('keeps unusual hostnames safe for setup HTML and attachment headers', () => {
+    jest.spyOn(os, 'hostname').mockReturnValue('Lab"><test>\r\nHost')
+    expect(certificateHostname()).toBe('Lab-test-Host')
+    jest.spyOn(os, 'hostname').mockReturnValue('')
+    expect(certificateHostname()).toBe('localhost')
+})
+
+test('shortens long common names without truncating DNS coverage or changing the issuer', async () => {
+    const machine = `${'a'.repeat(60)}.example`
+    jest.spyOn(os, 'hostname').mockReturnValue(machine)
+    const next = new X509Certificate((await generateServerCertificate(authority, '::')).cert)
+    expect(next.subject).toBe(`CN=JanusLens (${machine.slice(0, 52)})`)
+    expect(next.issuer).toBe(ca.subject)
+    expect(next.checkHost(machine, { subject: 'never' })).toBe(machine)
+})
+
 test('uses distinct RSA keys, positive random serials and SHA-256 signatures', () => {
-    expect(ca.subject).toBe('CN=JanusLens Local CA')
     expect(ca.verify(ca.publicKey)).toBe(true)
     expect(leaf.checkIssued(ca)).toBe(true)
     expect(leaf.verify(ca.publicKey)).toBe(true)
