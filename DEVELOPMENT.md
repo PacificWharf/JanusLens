@@ -42,6 +42,7 @@ workflow. Both the globally installed and temporary CLI must support Linux, Wind
 | Native Git CLI via Node.js child processes | Inspect working trees, the index, commits and file content using structured arguments.                                  |
 | Chokidar                                   | Detect relevant filesystem and Git metadata changes and observe configuration edits.                                    |
 | Express over HTTP                          | Serve compiled assets, retrieve files, answer Git queries and read or update application configuration.                 |
+| Node.js crypto and `node-forge`            | Generate and verify the local CA and server certificates in memory.                                                     |
 | Node.js `ws` and native browser WebSockets | Carry repository subscriptions, notifications and connection health signals. Support CLI log streaming over WebSockets. |
 | Vanilla TypeScript and plain CSS           | Implement the mobile-first interface, navigation and review controls.                                                   |
 | Highlight.js, Marked and DOMPurify         | Highlight source, parse Markdown and sanitize rendered HTML before display.                                             |
@@ -175,6 +176,26 @@ entry points report configuration, asset and binding failures on stderr with exi
 - The repository endpoints expose tracked paths, Git status, directory listings and
   [file contents](#file-retrieval-implemented), including changed or deleted files from the index
   and `HEAD`, to anyone who can reach this listener.
+
+## Local certificate generation (implemented in memory)
+
+[Certificate generation](src/certificates.ts) returns PEM certificate and key pairs. Node generates
+independent RSA-2048 keys and random serials with 128 bits of entropy. Forge builds and signs X.509
+certificates using SHA-256. Before returning a pair, Node checks the key match, certificate role,
+validity, issuer and signature.
+
+- `generateAuthority()` creates a self-signed **JanusLens Local CA** valid for ten years. Its
+  critical basic constraints allow no intermediate CAs.
+- `generateServerCertificate(authority, host)` issues a fresh key and server certificate for 365
+  days or the remaining CA lifetime, whichever is shorter. The extended key usage allows server
+  authentication only. The issuer must be a valid self-signed CA with its matching key.
+- Include `localhost`, loopback addresses, the machine hostname, its `.local` form for single-label
+  names, the configured host and current physical and virtual interface addresses. Encode DNS names
+  and IP addresses separately, deduplicate them and exclude `0.0.0.0` and `::`. The certificate
+  identifies the server, so reviewing devices need no entries.
+
+Generation runs without external tools, filesystem writes or changes to device trust. Certificate
+storage and initialization are planned for 4.9.3. The application still serves HTTP.
 
 ## Background server lifecycle
 

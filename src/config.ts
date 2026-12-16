@@ -114,7 +114,7 @@ export function initializeConfig(file = configPath()): void {
  * @param host - Listener address as supplied.
  * @returns Whether the address has valid syntax.
  */
-function validHost(host: string): boolean {
+export function validHost(host: string): boolean {
     if (isIP(host)) return true
     // Reject URL delimiters and whitespace before IDNA conversion can discard them.
     if (!/^[\p{L}\p{M}\p{N}.-]+$/u.test(host)) return false

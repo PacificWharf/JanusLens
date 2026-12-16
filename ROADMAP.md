@@ -281,8 +281,10 @@ Use the application listener for Express log retrieval and WebSocket monitoring.
 - [x] **4.9.1** Default `secure` to `true`, validate booleans and save `config --secure` alone or
       with host and port. Verify existing files inherit the default without a rewrite and tracking
       preserves explicit `false`. Keep HTTP active until 4.9.7.
-- [ ] **4.9.2** Generate a JanusLens CA and signed server certificates in memory. Verify signatures,
-      key pairs, validity, extensions and local DNS and IP names.
+- [x] **4.9.2**
+      [Generate a JanusLens CA and server certificates in memory](DEVELOPMENT.md#local-certificate-generation-implemented-in-memory).
+      Verify signatures, key pairs, validity, extensions and local DNS and IP names. Test a loopback
+      TLS handshake with matching and mismatched hostnames.
 - [ ] **4.9.3** Protect certificate files from repository inspection, initialize them during global
       installation and reuse valid material. Test permissions, incomplete sets and recovery.
 - [ ] **4.9.4** Implement `config --recert` and `config --recert-ca`. Verify CA preservation,

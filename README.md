@@ -361,7 +361,9 @@ formatting. Both display commands work with malformed JSON.
 latter prints only the absolute path followed by a newline.
 
 **This version still serves HTTP.** The `secure` setting saves your preference for the upcoming
-HTTPS support. It defaults to `true` even when an older configuration omits it.
+HTTPS support. It defaults to `true` even when an older configuration omits it. JanusLens can
+[generate certificates in memory](DEVELOPMENT.md#local-certificate-generation-implemented-in-memory).
+Installation and startup do not yet create or use certificate files.
 
 Set the host, port and HTTPS preference separately or save them in one atomic update.
 
