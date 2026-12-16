@@ -58,11 +58,16 @@ export async function startServer(
 ): Promise<Server> {
     initializeConfig(file)
     const { host, port, secure } = readConfig(file).config
+    const useHttps = options.secure ?? secure
     const protectedPath = certificatePaths(file)
-    const page = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8').replace(
-        '{{version}}',
-        metadata.version
-    )
+    const page = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8')
+        .replace('{{version}}', metadata.version)
+        .replace(
+            '{{installation}}',
+            useHttps
+                ? '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icons/192.png">'
+                : ''
+        )
     const logo = readFileSync(new URL('../docs/januslens.svg', import.meta.url))
     const css = readFileSync(new URL('../public/viewer.css', import.meta.url))
     // Source launches also work before the first build. Packages serve tsc's output.
@@ -70,6 +75,7 @@ export async function startServer(
     const app = express()
     app.disable('x-powered-by')
     app.use((request, response, next) => {
+        response.set('Cache-Control', 'no-store')
         if (allowedRequest(request, host)) next()
         else response.sendStatus(403)
     })
@@ -78,6 +84,27 @@ export async function startServer(
     )
     app.get('/januslens.svg', (_request, response) => response.type('image/svg+xml').send(logo))
     app.get('/viewer.css', (_request, response) => response.type('css').send(css))
+    if (useHttps) {
+        const offline = readFileSync(
+            new URL('../public/offline.html', import.meta.url),
+            'utf8'
+        ).replace('{{logo}}', logo.toString())
+        // Browsers update the worker when its bytes change, including changes to the fallback.
+        const script = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8')
+        const worker = `${script}\n// Offline page: ${contentId(offline)}`
+        app.get('/sw.js', (_request, response) => response.type('js').send(worker))
+        app.get('/offline.html', (_request, response) => response.type('html').send(offline))
+        for (const asset of [
+            'manifest.webmanifest',
+            'icons/192.png',
+            'icons/512.png',
+            'icons/maskable.png'
+        ]) {
+            const bytes = readFileSync(new URL(`../public/${asset}`, import.meta.url))
+            const type = asset.endsWith('.png') ? 'image/png' : 'application/manifest+json'
+            app.get(`/${asset}`, (_request, response) => response.type(type).send(bytes))
+        }
+    }
     const libraries = {
         jsdiff: new URL('./dist/diff.min.js', import.meta.resolve('diff/package.json')),
         highlight: new URL(import.meta.resolve('@highlightjs/cdn-assets/highlight.min.js')),
@@ -115,7 +142,6 @@ export async function startServer(
         '/api/repositories/:imageId/image'
     ]
     app.get(routes, async (request, response) => {
-        response.set('Cache-Control', 'no-store')
         let settings
         try {
             settings = readConfig(file)
@@ -252,7 +278,7 @@ export async function startServer(
     })
 
     let server: Server
-    if (options.secure ?? secure) {
+    if (useHttps) {
         const { initializeCertificates } = await import('./certificate-store.ts')
         server = createHttpsServer(await initializeCertificates(file), app)
     } else {

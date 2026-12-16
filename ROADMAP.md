@@ -312,6 +312,20 @@ Use the application listener for Express log retrieval and WebSocket monitoring.
 - [ ] **4.10.2** Verify fingerprint comparison and manual CA installation on reviewing devices. The
       maintainer confirmed a secure connection after restarting the web browser.
 
+### 4.11 Progressive Web App
+
+- [x] **4.11.1** Serve the [manifest and icons](DEVELOPMENT.md#pwa-installation-implemented) over
+      HTTPS. Verify installability, standalone launch and responsive portrait and landscape views.
+- [x] **4.11.2** Cache only the offline screen. Verify manual and automatic reconnection, fresh
+      workspace assets after a server update and normal HTTP operation.
+- [x] **4.11.3** Verify existing preferences, review checkpoints and live notifications in an
+      installed workspace using an isolated desktop browser profile.
+
+Desktop Chromium verification used a temporary CA and browser profile. The maintainer verified
+installation on a physical Android device, standalone display over trusted HTTPS, the offline home
+screen, manual and automatic reconnection and recovery after a server restart. Storage behavior on
+other platforms remains part of cross-platform validation.
+
 ## Phase 5 — Mobile-first user interface
 
 ### 5.1 Layout and repository navigation
@@ -380,6 +394,8 @@ sidebar scroll retention and delayed responses during navigation.
       intentional refresh loads the new version.
 - [x] **5.4.2** Simulate mobile background suspension. Show connection status, reconnect,
       resubscribe and refresh full repository state while preserving the reader's place.
+- [x] **5.4.3** Keep the displayed document during a disconnect. If a file cannot load offline,
+      retry only the latest selection on reconnect and preserve checkpoint comparisons.
 
 Chromium checks with two browser profiles at mobile and desktop widths verified that live updates
 preserve the displayed source, Markdown and diffs. Reviewing an older version left newer changes

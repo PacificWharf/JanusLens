@@ -98,7 +98,10 @@ const getJSON = async (
     received?: (response: Response) => void
 ) => {
     const response = await fetch(url, { signal })
-    const data = await response.json().catch(() => null)
+    const data = await response.json().catch((error) => {
+        if (error instanceof SyntaxError) return null
+        throw error
+    })
     if (!signal?.aborted) received?.(response)
     if (!data) throw new Error(`Invalid server response (HTTP ${response.status}).`)
     if (!response.ok)
@@ -496,6 +499,7 @@ const startViewer = async () => {
     let storageAvailable = false
     let saving: Promise<void> | undefined
     let loadingFile = false
+    let retryFile: (() => Promise<void>) | undefined
     const stateOf = (path: string) => reviewState(reviews.get(path), working.get(path))
     const storageError = (text: string) => {
         element('storage-error').textContent = text
@@ -822,6 +826,8 @@ const startViewer = async () => {
         requestAnimationFrame(revealName)
     }
     const loadDiff = async (path: string, signal: AbortSignal, position?: ScrollToOptions) => {
+        // A checkpoint lookup may have received source before requesting this Git diff.
+        displayed = undefined
         fileMessage('Comparing versions…')
         const query = new URLSearchParams({ path, mode: comparison.value })
         const data = await getJSON(
@@ -887,6 +893,7 @@ const startViewer = async () => {
         return changes
     }
     const loadFile = async (path: string, position?: ScrollToOptions, opening = false) => {
+        retryFile = undefined
         loadingFile = true
         fileRequest?.abort()
         fileRequest = new AbortController()
@@ -965,8 +972,14 @@ const startViewer = async () => {
             copy.disabled = false
             displayFile(position)
         } catch (error) {
-            if (!signal.aborted)
+            if (signal.aborted) return
+            // Fetch rejects with TypeError on network failure. Keep server and rendering errors.
+            if (error instanceof TypeError && !displayed) {
+                retryFile = () => loadFile(path, position, opening)
+                fileMessage('Server unavailable. This file will load when JanusLens reconnects.')
+            } else {
                 fileMessage(error instanceof Error ? error.message : 'Unable to load this file.')
+            }
         } finally {
             if (!signal.aborted) {
                 loadingFile = false
@@ -1300,6 +1313,7 @@ const startViewer = async () => {
         const position = { top: pane.scrollTop, left: pane.scrollLeft }
         active?.abort()
         fileRequest?.abort()
+        retryFile = undefined
         loadingFile = false
         target = undefined
         mark.disabled = true
@@ -1538,7 +1552,8 @@ const startViewer = async () => {
             }
         } finally {
             updating = false
-            void flushUpdates()
+            if (!signal.aborted && notice.type === 'reconnect' && retryFile) void retryFile()
+            else void flushUpdates()
         }
     }
     picker.addEventListener('change', () => {
@@ -1553,4 +1568,9 @@ const startViewer = async () => {
     load(true)
 }
 
-if (typeof document !== 'undefined') startViewer()
+if (typeof document !== 'undefined') {
+    startViewer()
+    if (location.protocol === 'https:' && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/sw.js').catch((error) => window.reportError(error))
+    }
+}

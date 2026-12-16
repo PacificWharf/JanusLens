@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <meta name="theme-color" content="#101216" />
+        <meta
+            http-equiv="Content-Security-Policy"
+            content="default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'"
+        />
+        <title>JanusLens</title>
+        <style>
+            :root {
+                color-scheme: dark;
+                background: #080a0d;
+                color: #eef2fb;
+                font:
+                    100%/1.45 system-ui,
+                    sans-serif;
+                text-align: center;
+            }
+            body {
+                box-sizing: border-box;
+                margin: 0;
+                padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+                    max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+                min-height: 100vh;
+                min-height: 100dvh;
+                display: grid;
+                place-items: center;
+            }
+            main {
+                width: min(100%, 24rem);
+                min-width: 0;
+                box-sizing: border-box;
+                padding: clamp(1rem, 4vh, 2rem) clamp(1rem, 6vw, 2rem) 1.5rem;
+                background: #13151b;
+                border: 1px solid #2b313e;
+                border-radius: 1.125rem;
+                overflow-wrap: anywhere;
+            }
+            svg {
+                display: block;
+                margin: auto;
+            }
+            header svg {
+                width: clamp(4rem, 15vh, 7rem);
+            }
+            h1 {
+                margin: 0.75rem 0;
+                font-size: 2rem;
+                letter-spacing: -0.035em;
+            }
+            p,
+            footer {
+                margin: 0;
+                color: #b5bdce;
+                font-size: 0.9375rem;
+            }
+            .signal {
+                margin-top: clamp(1.25rem, 14vh - 3.5rem, 4rem);
+                width: 2.25rem;
+                color: #929eb6;
+            }
+            h2 {
+                margin: 0.875rem 0;
+                font-size: 1.1875rem;
+            }
+            #address {
+                color: #a6b2ca;
+                user-select: all;
+            }
+            button {
+                display: flex;
+                justify-content: center;
+                align-items: center;
+                gap: 0.5rem;
+                margin: 1rem 0;
+                width: 100%;
+                min-height: 3.25rem;
+                border: 0;
+                border-radius: 0.5rem;
+                font: inherit;
+                font-weight: 600;
+                font-size: 1.125rem;
+                color: #101c36;
+                background: #a9c3ff;
+                cursor: pointer;
+            }
+            button svg {
+                width: 1.125rem;
+                margin: 0;
+            }
+            button:hover {
+                background: #c2d5ff;
+            }
+            button:disabled {
+                opacity: 0.75;
+                cursor: progress;
+            }
+            footer {
+                margin-top: clamp(1.25rem, 14vh - 3.5rem, 4rem);
+            }
+            @media (max-height: 32rem) and (min-width: 36rem) {
+                main {
+                    width: min(100%, 42rem);
+                    display: grid;
+                    grid-template-columns: 1fr 1.25fr;
+                    column-gap: 1.25rem;
+                    align-items: center;
+                    padding: 1rem;
+                }
+                .signal {
+                    margin-top: 0;
+                }
+                footer {
+                    grid-column: 1 / -1;
+                    margin-top: 0.75rem;
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <main>
+            <header>
+                {{logo}}
+                <h1>JanusLens</h1>
+                <p>Observe. Compare. Review.</p>
+            </header>
+            <section>
+                <svg
+                    class="signal"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    aria-hidden="true"
+                >
+                    <path
+                        d="M2 2l20 20M2 8a16 16 0 0 1 4-2.5M10 4a16 16 0 0 1 12 4M5 12a11 11 0 0 1 5-2.6M15 9.5a11 11 0 0 1 4 2.5M8 16a6 6 0 0 1 8 0M12 20h.01"
+                    />
+                </svg>
+                <h2>Server unavailable</h2>
+                <p id="address"></p>
+                <button>
+                    <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                    >
+                        <path
+                            d="M3 11a9 9 0 0 1 15-6l2 2m0-5v5h-5M21 13a9 9 0 0 1-15 6l-2-2m0 5v-5h5"
+                        />
+                    </svg>
+                    Reconnect
+                </button>
+                <p role="status">Retrying every 10 seconds…</p>
+            </section>
+            <footer>A Pacific Wharf project</footer>
+        </main>
+        <script>
+            document.getElementById("address").textContent = location.origin
+            const button = document.querySelector("button")
+            const message = document.querySelector('[role="status"]')
+            async function reconnect() {
+                if (button.disabled) return
+                button.disabled = true
+                message.textContent = "Connecting…"
+                try {
+                    const response = await fetch("/api/status", {
+                        cache: "no-store",
+                        signal: AbortSignal.timeout?.(5000)
+                    })
+                    if (response.ok && (await response.json()).name === "januslens") {
+                        location.replace("/")
+                        return
+                    }
+                } catch {
+                    // The server may still be offline.
+                }
+                button.disabled = false
+                message.textContent = "Retrying every 10 seconds…"
+            }
+            button.addEventListener("click", reconnect)
+            window.addEventListener("online", reconnect)
+            setInterval(reconnect, 10000)
+        </script>
+    </body>
+</html>

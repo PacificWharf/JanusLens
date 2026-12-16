@@ -10,7 +10,11 @@
     "files": [
         "dist",
         "docs/januslens.svg",
+        "public/icons/*.png",
         "public/index.html",
+        "public/manifest.webmanifest",
+        "public/offline.html",
+        "public/sw.js",
         "public/trust.html",
         "public/viewer.css",
         "scripts/postinstall.js"

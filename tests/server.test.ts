@@ -1,5 +1,5 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, X509Certificate } from 'node:crypto'
 import { once } from 'node:events'
 import {
     chmodSync,
@@ -16,7 +16,7 @@ import { get as httpsGet, type RequestOptions } from 'node:https'
 import { type AddressInfo, Server as NetServer } from 'node:net'
 import { devNull, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { text as readText } from 'node:stream/consumers'
+import { buffer as readBuffer, text as readText } from 'node:stream/consumers'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
 import type { Express } from 'express'
@@ -280,8 +280,10 @@ describe('Express development server', () => {
     // Wait for an explicit result. Chromium virtual time can expire before IndexedDB opens.
     const chromium = process.env.JANUSLENS_CHROMIUM
     if (chromium) {
-        const runBrowser = async (base: string, script: string) => {
-            const app = listener!.listeners('request')[0] as Express
+        const runBrowser = async (base: string, script: string, flags: string[] = []) => {
+            const app = listener!
+                .listeners('request')
+                .find((handler) => 'get' in handler) as Express
             const result = Promise.withResolvers<string>()
             app.get('/result', (request, response) => {
                 response.end()
@@ -303,6 +305,7 @@ describe('Express development server', () => {
                     '--headless',
                     '--disable-background-networking',
                     '--no-first-run',
+                    ...flags,
                     `--user-data-dir=${join(sandbox.path, 'browser')}`,
                     `${base}/test`
                 ],
@@ -321,6 +324,52 @@ describe('Express development server', () => {
                 await closed
             }
         }
+        test('keeps only the offline screen and reconnects to the live HTTPS workspace', async () => {
+            const port = await reservePort()
+            await listener?.[Symbol.asyncDispose]()
+            listener = await startServer(file)
+            // Drop only the test navigation. Keep the real status and recovery routes online.
+            listener.prependListener('request', (request) => {
+                if (request.url === '/?offline') request.socket.destroy()
+            })
+            // Pin this fixture's ephemeral public key in the disposable browser profile.
+            const cert = new X509Certificate(
+                readFileSync(join(certificateDirectory(file), 'server.crt'))
+            )
+            const key = cert.publicKey.export({ format: 'der', type: 'spki' })
+            const pin = createHash('sha256').update(key).digest('base64')
+            await runBrowser(
+                `https://${host}:${port}`,
+                `
+                const frame = document.querySelector('iframe')
+                const find = selector => frame.contentDocument?.querySelector(selector)
+                const wait = async ready => {
+                    while (!ready()) await new Promise(resolve => setTimeout(resolve, 25))
+                }
+                const run = async () => {
+                    await navigator.serviceWorker.ready
+                    await wait(() => frames[0].navigator.serviceWorker.controller)
+                    frame.src = '/?offline'
+                    await wait(() => find('#address')?.textContent === location.origin)
+                    if (!find('header svg') || !find('h2').textContent.includes('Server unavailable'))
+                        throw Error('Incomplete fallback')
+                    find('button').click()
+                    await wait(() => find('#connection')?.textContent === 'Connected')
+                    await fetch('/api/repositories')
+                    const paths = []
+                    for (const name of await caches.keys()) {
+                        const cache = await caches.open(name)
+                        for (const request of await cache.keys()) paths.push(new URL(request.url).pathname)
+                    }
+                    if (paths.join() !== '/offline.html') throw Error('Unexpected cache: ' + paths)
+                    finish('passed')
+                }
+                run()
+                `,
+                [`--ignore-certificate-errors-spki-list=${pin}`]
+            )
+        }, 15000)
+
         test('keeps the filename and review controls visible while moving tools into drawers', async () => {
             const root = emptyRepository(join(sandbox.path, 'workspace'))
             const other = emptyRepository(join(sandbox.path, 'other'))
@@ -468,6 +517,71 @@ describe('Express development server', () => {
                 run()
             `
             )
+        }, 15000)
+
+        test('keeps the open document and retries only the last offline selection on reconnect', async () => {
+            const root = emptyRepository(join(sandbox.path, 'offline'))
+            for (const name of ['open.ts', 'other.ts', 'reviewed.ts']) {
+                writeFileSync(join(root, name), name)
+            }
+            const base = new URL(await serveRepositories([root])).origin
+            const app = listener!.listeners('request')[0] as Express
+            let offline = false
+            const loaded: string[] = []
+            app.get('/disconnect', (_request, response) => {
+                offline = true
+                response.end()
+            })
+            app.get('/restore', (_request, response) => {
+                writeFileSync(join(root, 'reviewed.ts'), 'updated')
+                offline = false
+                response.end()
+            })
+            listener!.prependListener('request', (request) => {
+                const url = new URL(request.url!, base)
+                if (!url.pathname.endsWith('/file')) return
+                if (offline) request.socket.destroy()
+                else loaded.push(url.searchParams.get('path')!)
+            })
+            await runBrowser(
+                base,
+                `
+                const frame = frames[0]
+                const find = selector => frame.document.querySelector(selector)
+                const wait = async ready => {
+                    while (!ready()) await new Promise(resolve => setTimeout(resolve, 25))
+                }
+                const open = name => find('#tree [data-file="' + name + '"]').click()
+                const unavailable = () => find('#file-message').textContent.includes('Server unavailable')
+                const run = async () => {
+                    await wait(() => find('#connection')?.textContent === 'Connected' && find('#tree [data-file]'))
+                    open('reviewed.ts')
+                    await wait(() => !find('#mark-reviewed').disabled)
+                    find('#mark-reviewed').click()
+                    await wait(() => find('#review-status').dataset.review === 'Reviewed')
+                    open('open.ts')
+                    await wait(() => find('#code').textContent === 'open.ts')
+                    const line = find('#code .line')
+                    frame.dispatchEvent(new Event('pagehide'))
+                    await fetch('/disconnect')
+                    if (find('#code .line') !== line || find('#source').hidden) throw Error('Lost document')
+                    open('other.ts')
+                    await wait(unavailable)
+                    open('reviewed.ts')
+                    await wait(unavailable)
+                    if (!find('#mark-reviewed').disabled) throw Error('Can review unseen content')
+                    await fetch('/restore')
+                    frame.dispatchEvent(new Event('pageshow'))
+                    await wait(() => find('#diff .addition')?.textContent.includes('updated'))
+                    if (find('#comparison').value !== 'checkpoint' ||
+                        !find('#diff .deletion').textContent.includes('reviewed.ts'))
+                        throw Error('Lost checkpoint')
+                    finish('passed')
+                }
+                run()
+                `
+            )
+            expect(loaded).toEqual(['reviewed.ts', 'open.ts', 'reviewed.ts'])
         }, 15000)
 
         test('reviews displayed text in IndexedDB across reload, replaces and clears it, and handles rollback', async () => {
@@ -1007,6 +1121,10 @@ describe('Express development server', () => {
         expect(page).toContain('Changed files')
         expect(page).toContain('name="color-scheme" content="dark"')
         expect(page).toContain('src="/januslens.svg"')
+        expect(page).not.toContain('rel="manifest"')
+        for (const path of ['/manifest.webmanifest', '/sw.js', '/offline.html']) {
+            expect((await fetch(base + path)).status).toBe(404)
+        }
         expect(page).not.toMatch(/https?:\/\//i)
         expect(page).toContain('src="/viewer.js"')
         expect(page).toContain('src="/highlight.js"')
@@ -1053,6 +1171,58 @@ describe('Express development server', () => {
         const other = await fetch(`${base}/package.json`)
         expect(other.status).toBe(404)
         await other.text()
+    })
+
+    test('serves installable metadata, sized PNGs and fresh assets over HTTPS', async () => {
+        const port = await reservePort()
+        await listener?.[Symbol.asyncDispose]()
+        listener = await startServer(file)
+        const ca = readFileSync(join(certificateDirectory(file), 'ca.crt'))
+        const asset = async (path: string, type: string) => {
+            const client = httpsGet(`https://${host}:${port}${path}`, { ca, agent: false })
+            const [response] = await once(client, 'response')
+            expect(response.statusCode).toBe(200)
+            expect(response.headers['content-type']).toContain(type)
+            expect(response.headers['cache-control']).toBe('no-store')
+            return readBuffer(response)
+        }
+        const page = await asset('/', 'text/html')
+        expect(page.toString()).toContain('rel="manifest" href="/manifest.webmanifest"')
+        expect(page.toString()).toContain('rel="icon" href="/januslens.svg"')
+        const manifest = JSON.parse(
+            (await asset('/manifest.webmanifest', 'application/manifest+json')).toString()
+        )
+        expect(manifest).toMatchObject({
+            name: 'JanusLens',
+            short_name: 'JanusLens',
+            description: 'Observe. Compare. Review.',
+            id: '/',
+            start_url: '/',
+            scope: '/',
+            display: 'standalone',
+            orientation: 'any',
+            theme_color: '#15181f',
+            background_color: '#101216'
+        })
+        expect(manifest.icons).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ sizes: '192x192' }),
+                expect.objectContaining({ sizes: '512x512' }),
+                expect.objectContaining({ purpose: 'maskable' })
+            ])
+        )
+        for (const icon of manifest.icons) {
+            const bytes = await asset(icon.src, 'image/png')
+            expect(bytes.toString('ascii', 1, 4)).toBe('PNG')
+            expect(`${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}`).toBe(icon.sizes)
+        }
+        for (const path of ['/sw.js', '/viewer.js']) await asset(path, 'javascript')
+        await asset('/viewer.css', 'text/css')
+        await asset('/api/status', 'application/json')
+        const offline = (await asset('/offline.html', 'text/html')).toString()
+        expect(offline).toContain('Observe. Compare. Review.')
+        expect(offline).toContain('<svg')
+        expect(offline).not.toMatch(/\b(?:src|href)=/)
     })
 
     test('serves the viewer and API over verified HTTPS and reuses the certificate on restart', async () => {

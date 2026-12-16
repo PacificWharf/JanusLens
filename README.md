@@ -11,7 +11,8 @@ A [Pacific Wharf project](https://github.com/PacificWharf/JanusLens) · [MIT lic
 
 > **Development status** — The CLI manages servers, listener settings and tracked repositories. The
 > browser lets you explore folders, read source, preview Markdown and compare changes against Git or
-> a personal review checkpoint. The sidebar updates live while the document stays in place.
+> a personal review checkpoint. The sidebar updates live while the document stays in place. On
+> trusted HTTPS you can [install the workspace](#install-the-web-app) as a standalone app.
 > Annotations and logs are planned.
 
 ## Try the CLI today
@@ -521,10 +522,33 @@ your preferences and checkpoints at the original HTTP address. JanusLens will no
 browser never sends saved versions to JanusLens. There is no account or synchronization. Clearing
 site data can erase reviews. Allow browser storage and check available space if a save fails.
 
-## Planned PWA installation
+## Install the web app
 
-Planned Progressive Web App installation includes a minimal offline home screen. Repository data and
-source files will stay out of the offline cache.
+1. [Trust the local CA](#set-up-a-reviewing-device) on the reviewing device. Open the **workspace**
+   at its usual HTTPS address (default port 9448). Resolve any certificate warnings first.
+2. In the browser menu or address bar, choose **Install app**. If your browser uses the Share menu,
+   choose **Add to Home Screen** and enable **Open as Web App** if offered.
+3. Launch JanusLens from the home screen or app launcher. Choose **Open in window** if prompted. The
+   same workspace supports portrait and landscape with no extra navigation bar.
+
+Installation is optional. Menu names and availability vary by browser and platform. HTTP and
+browsers without installation support still provide the normal website. JanusLens never prompts you
+to install.
+
+Use the same protocol, hostname and port to keep the same browser origin. Installation leaves
+preferences and checkpoints intact. Some platforms give installed apps separate storage, so an
+installed app may start with different settings and reviews.
+
+After the first successful HTTPS visit and service worker setup, opening JanusLens while the server
+is unreachable shows **Server unavailable** and the server address. Tap **Reconnect** or wait for
+the automatic retry every 10 seconds. Once the server responds, the workspace opens automatically.
+If the server disconnects while you’re reading, the current document stays visible. If you select
+another file while offline, JanusLens shows **Server unavailable** and retries your latest selection
+when it reconnects.
+
+Only the offline screen is saved for offline use. Each launch requests the current workspace from
+the server. Repository data, API responses, scripts and stylesheets for the workspace are never
+stored by the service worker. Offline code review is unavailable.
 
 ## Possible future work
 

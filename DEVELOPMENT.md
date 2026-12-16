@@ -183,7 +183,8 @@ code 1.
   version. Serve only the named assets `/januslens.svg`, `/viewer.css`, `/viewer.js`, `/source.js`,
   `/diff.js`, `/review.js`, `/live.js` and `/markdown.js`. Serve `/highlight.js`, `/jsdiff.js`,
   `/marked.js` and `/purify.js` from the installed `@highlightjs/cdn-assets`, `diff`, `marked` and
-  `dompurify` packages. No CDN or browser bundler is required.
+  `dompurify` packages. HTTPS also serves the [installation assets](#pwa-installation-implemented).
+  No CDN or browser bundler is required.
 - TypeScript compiles the viewer modules from `src/` to `dist/`. Use type-only imports for server
   types. For direct source launches, Node strips types before serving the modules. Restart after
   changing assets.
@@ -269,11 +270,33 @@ repository, configuration and private key routes inaccessible.
 Print the fingerprint in the terminal so the operator can independently compare it with the
 downloaded certificate before manual installation. Never modify trust stores.
 
-### PWA installation (planned)
+### PWA installation (implemented)
 
-Plan Progressive Web App installation from the HTTPS workspace with a minimal offline home screen.
-Keep repositories, API responses and source content out of offline caches. Existing browser-local
-review checkpoints remain independent of this feature.
+On trusted HTTPS, use the browser's install action for the
+[workspace](README.md#install-the-web-app). The [manifest](public/manifest.webmanifest) uses `/` for
+identity, scope and launch, standalone display and both orientations. Serve 192 and 512 px PNGs
+rendered from the existing SVG on `#101216`. The 512 px maskable version renders the SVG at 448 px
+centered on the same background. Keep the SVG favicon. Respect safe areas in the workspace and
+drawers. HTTP omits the manifest and installation routes and skips worker registration, including on
+loopback.
+
+- Send `Cache-Control: no-store` on workspace responses. The [service worker](public/sw.js) stores
+  only `/offline.html` in Cache Storage during installation. Embed the logo, styles and reconnect
+  script in that page. Include its digest in the worker script so a changed page triggers an update.
+- Intercept only same-origin GET navigations to `/`. Fetch the workspace from the network first. On
+  network failure or an eight-second timeout, return the offline screen. Leave HTTP errors, assets,
+  Git queries, files, API responses and WebSockets to the normal network path.
+- The [offline screen](public/offline.html) shows the current origin. Check `/api/status` on
+  **Reconnect**, when the browser comes online and every ten seconds while the page is active. Avoid
+  overlapping attempts. On a JanusLens response, replace the page with `/`. A disconnect inside the
+  workspace continues to use the existing live recovery behavior.
+- Installation never resets or migrates IndexedDB or localStorage. Storage depends on protocol,
+  hostname, port and browser profile. Platforms may isolate installed apps from browser tabs.
+  Offline availability requires a successful worker installation and retained browser storage.
+
+**Physical Android verification passed.** The maintainer installed JanusLens, confirmed standalone
+display over trusted HTTPS and verified the offline home screen, manual and automatic reconnection
+and recovery after restarting the server.
 
 ## Background server lifecycle
 
@@ -738,6 +761,11 @@ saved baseline too for checkpoint comparisons. For Git diffs, compare the HTTP `
 status and ETag with the displayed response so both sides count. Offer **New changes available**
 only for a changed view. Refresh intentionally to replace it. A live update never changes the target
 captured by **Mark reviewed**.
+
+If a new file or diff request fails because the server is unreachable, show **Server unavailable**
+and keep **Mark reviewed** disabled until a version loads. Retry only the latest failed selection on
+reconnect, using the usual file and checkpoint comparison logic. A successful load or a change of
+selection or repository cancels the pending retry. Never cache documents for recovery.
 
 **Physical mobile verification passed.** The maintainer tested a physical mobile browser against the
 Linux server. External edits triggered **New changes available** while the displayed version stayed
