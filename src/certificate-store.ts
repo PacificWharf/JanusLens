@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import {
     chmodSync,
+    copyFileSync,
     linkSync,
     lstatSync,
     mkdirSync,
@@ -21,6 +22,21 @@ import { certificateDirectory, configPath, readConfig } from './config.ts'
 
 const names = ['ca.crt', 'ca.key', 'server.crt', 'server.key'] as const
 type Material = Partial<Record<(typeof names)[number], string>>
+type Renewal = 'server' | 'ca'
+
+/**
+ * Check whether CA replacement needs confirmation before touching permissions or files.
+ *
+ * @param file - Active configuration path.
+ * @returns Whether any certificate material remains, including a partial or damaged set.
+ */
+export function hasCertificateMaterial(file: string) {
+    const directory = certificateDirectory(file)
+    const folder = lstatSync(directory, { throwIfNoEntry: false })
+    if (!folder) return false
+    if (!folder.isDirectory()) throw new Error('Expected a physical certificate directory.')
+    return names.some((name) => !!lstatSync(join(directory, name), { throwIfNoEntry: false }))
+}
 
 /**
  * Restrict access to the certificate directory and private keys to the current Windows user.
@@ -107,21 +123,25 @@ function readMaterial(directory: string): Material {
 }
 
 /**
- * Stage complete files privately. Exclusive links cannot clobber another initializer's CA.
- * Only an orphaned server file may be replaced, as the last operation.
+ * Stage complete files privately. Publish missing files exclusively and keep temporary
+ * copies of existing ones until every replacement succeeds.
  *
  * @param directory - Protected certificate directory.
  * @param current - Files present before generation.
  * @param generated - Validated new pairs.
  */
 function publish(directory: string, current: Material, generated: Material) {
-    using temporary = mkdtempDisposableSync(join(directory, '.new-'))
+    const temporary = mkdtempDisposableSync(join(directory, '.new-'))
     const created: string[] = []
+    const replaced: string[] = []
     const pending = names.filter((name) => generated[name] !== undefined)
-    for (const name of pending) {
-        writeFileSync(join(temporary.path, name), generated[name]!, { mode: 0o600, flag: 'wx' })
-    }
+    const backup = (name: string) => join(temporary.path, `previous-${name}`)
+    let keepTemporary = false
     try {
+        for (const name of pending) {
+            writeFileSync(join(temporary.path, name), generated[name]!, { mode: 0o600, flag: 'wx' })
+            if (current[name] !== undefined) copyFileSync(join(directory, name), backup(name))
+        }
         for (const name of pending) {
             if (current[name] === undefined) {
                 const path = join(directory, name)
@@ -129,14 +149,25 @@ function publish(directory: string, current: Material, generated: Material) {
                 created.push(path)
             }
         }
-        for (const name of ['server.crt', 'server.key'] as const) {
-            if (current[name] !== undefined && generated[name] !== undefined) {
+        for (const name of pending) {
+            if (current[name] !== undefined) {
                 renameSync(join(temporary.path, name), join(directory, name))
+                replaced.push(name)
             }
         }
     } catch (error) {
-        for (const path of created) unlinkSync(path)
+        try {
+            for (const name of replaced.reverse()) renameSync(backup(name), join(directory, name))
+            for (const path of created) unlinkSync(path)
+        } catch (cause) {
+            keepTemporary = true
+            throw new Error(`Rollback failed. Check the recovery files in ${temporary.path}.`, {
+                cause
+            })
+        }
         throw error
+    } finally {
+        if (!keepTemporary) temporary.remove()
     }
 }
 
@@ -144,25 +175,35 @@ function publish(directory: string, current: Material, generated: Material) {
  * Validate existing material before deciding whether anything can be generated.
  *
  * @param current - Files read from the private directory.
+ * @param renewal - Ignore only pairs explicitly selected for replacement.
  * @returns A verified CA and server pair when present.
  */
-function existingPairs(current: Material) {
-    if (!Object.keys(current).length) return {}
+function existingPairs(current: Material, renewal?: Renewal) {
+    if (renewal === 'ca' || !Object.keys(current).length) return {}
     const cert = current['ca.crt']
     const key = current['ca.key']
     if (!cert || !key) {
-        throw new Error('Restore the original ca.crt and ca.key together before retrying.')
+        throw new Error(
+            'Restore the original ca.crt and ca.key together before retrying, or run januslens config --recert-ca to replace the CA.'
+        )
     }
     const authority = { cert, key }
     let ca
     try {
         ca = verifyPair(authority)
     } catch (cause) {
-        throw new Error('Invalid CA. Restore the matching, valid ca.crt and ca.key together.', {
-            cause
-        })
+        throw new Error(
+            'Invalid CA. Restore the matching, valid ca.crt and ca.key together or run januslens config --recert-ca.',
+            {
+                cause
+            }
+        )
     }
-    if (current['server.crt'] === undefined || current['server.key'] === undefined) {
+    if (
+        renewal === 'server' ||
+        current['server.crt'] === undefined ||
+        current['server.key'] === undefined
+    ) {
         return { authority }
     }
     const server = { cert: current['server.crt'], key: current['server.key'] }
@@ -170,7 +211,7 @@ function existingPairs(current: Material) {
         verifyPair(server, ca)
     } catch (cause) {
         throw new Error(
-            'Invalid server certificate or key. Restore a valid server.crt and server.key signed by this CA.',
+            'Invalid server certificate or key. Restore the server pair or run januslens config --recert.',
             { cause }
         )
     }
@@ -178,17 +219,21 @@ function existingPairs(current: Material) {
 }
 
 /**
- * Initialize missing pairs, retaining the existing trust root and every valid server pair.
+ * Initialize missing pairs or renew explicitly requested certificates.
  *
  * @param file - Configuration path, initialized by the caller.
+ * @param renewal - Replace the server pair or, after caller confirmation, the CA and server pairs.
  * @returns Only the server certificate and key needed by a TLS listener.
  */
-export async function initializeCertificates(file = configPath()): Promise<CertificatePair> {
+export async function initializeCertificates(
+    file = configPath(),
+    renewal?: Renewal
+): Promise<CertificatePair> {
     const directory = certificateDirectory(file)
     try {
         mkdirSync(directory, { recursive: true, mode: 0o700 })
         const current = readMaterial(directory)
-        const { authority, server } = existingPairs(current)
+        const { authority, server } = existingPairs(current, renewal)
         if (server) return server
         let host
         try {
@@ -209,7 +254,7 @@ export async function initializeCertificates(file = configPath()): Promise<Certi
         try {
             publish(directory, current, generated)
         } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+            if (renewal || (error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
             // A concurrent initializer may have published a complete set first.
             const winner = existingPairs(readMaterial(directory))
             if (!winner.server) throw error

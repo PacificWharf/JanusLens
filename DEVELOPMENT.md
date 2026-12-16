@@ -96,6 +96,8 @@ checkout.
 | `januslens config --host <host>` | Save the listener IP address or hostname.                                  | Implemented  |
 | `januslens config --port <port>` | Save the listener port.                                                    | Implemented  |
 | `januslens config --secure true` | Save the HTTPS preference. Also accept `false`.                            | Implemented  |
+| `januslens config --recert`      | Issue a new server certificate and key using the existing CA.              | Implemented  |
+| `januslens config --recert-ca`   | Regenerate the CA and server pairs after confirming replacement.           | Implemented  |
 | `januslens version`              | Print the installed package version.                                       | Implemented  |
 | `januslens help [command]`       | Display the main menu or describe one command, including planned commands. | Implemented  |
 
@@ -132,6 +134,10 @@ Validate all arguments before submitting a single partial update to `writeConfig
 the file changed. Reject unknown options, missing or invalid values, repeated options and mixed
 display and update requests with exit code 2. Report failures reading, validating or replacing the
 stored file with exit code 1. Repository tracking remains separate from listener settings.
+
+Treat [certificate regeneration](#certificate-regeneration) options as standalone operations. Reject
+combinations with settings, display options, other commands or extra arguments before prompting or
+touching certificates.
 
 ### Repository management (implemented)
 
@@ -209,18 +215,34 @@ certificates.
   configuration. Restrict the directory to `0700` and keys to `0600` on POSIX. On Windows, use the
   current user's SID and a protected directory ACL inherited by new files. Protect existing keys
   explicitly. Reject redirected directories, non-regular files and multiply linked material.
-- Create a CA only if all four files are absent. Verify both existing pairs and return only the
-  server pair. Keep valid certificates even if hostnames or network addresses change. Never replace
-  an incomplete or invalid CA. If either server file is missing, generate a fresh pair under the
-  verified CA. Report a damaged or expired complete pair for explicit recovery.
-- Stage validated pairs in a private temporary directory. Publish missing files with exclusive hard
-  links on the same filesystem and replace a lone server file last by rename. Remove newly published
-  files on recoverable failure. A concurrent initializer can reuse a complete winner. This requires
-  hard-link support and does not make the four files a single crash-atomic update.
+- During automatic initialization, create a CA only if all four files are absent. Verify both
+  existing pairs and return only the server pair. Keep valid certificates even if hostnames or
+  network addresses change. Never automatically replace an incomplete or invalid CA. If either
+  server file is missing, generate a fresh pair under the verified CA. Report a damaged or expired
+  complete pair for explicit recovery.
+- Stage validated pairs and temporary copies of files being replaced in a private directory. Publish
+  missing files with exclusive hard links and replace existing files by rename. Restore replaced
+  files and remove new ones on failure. If rollback itself fails, retain the recovery directory and
+  report its location. A concurrent initializer can reuse a complete winner. This requires hard-link
+  support and does not make the four files a single crash-atomic update.
 - Exclude the physical certificate directory from HTTP inspection, directory listings, Git
   decorations and live notifications. Reject complete unencrypted PKCS#8 PEM blocks in working files
   and Git blobs so a hard link or staged copy cannot reveal private keys. This limited check does
   not provide general secret detection.
+
+### Certificate regeneration
+
+Both commands reuse `initializeCertificates` and the current configured host. Neither changes the
+saved settings, trust stores or running servers. An empty store uses ordinary first initialization.
+
+- `--recert` requires a valid existing CA whenever material exists. Replace just the server pair,
+  even if it is expired, damaged or incomplete. Refresh local DNS and IP names during issuance.
+- `--recert-ca` can recover from a broken CA. Before changing any existing material or permissions,
+  require terminal input and a visible prompt on stderr. Accept only `y` or `yes`, ignoring case and
+  surrounding whitespace. Reject piped confirmation, EOF, interruption and all other responses with
+  exit code 1. Leave the store untouched on cancellation.
+- Report when a restart is needed to load new material. After CA replacement, tell the operator to
+  install the new public CA certificate on each reviewing device.
 
 ## Background server lifecycle
 

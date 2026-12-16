@@ -47,6 +47,8 @@ With development dependencies installed, `npm run build` produces `dist/cli.js`.
 | `januslens config --host <host>` | Save a listening address or hostname.             |
 | `januslens config --port <port>` | Save a listening port.                            |
 | `januslens config --secure true` | Save the HTTPS preference. Also accepts `false`.  |
+| `januslens config --recert`      | Renew the server certificate and key.             |
+| `januslens config --recert-ca`   | Replace the CA and server certificates and keys.  |
 | `januslens version`              | Print the package version.                        |
 
 Use `help` and `version` as commands. The flags `--help` and `--version` are unsupported. Successful
@@ -434,9 +436,20 @@ is tracked. Other ignored files can still expose secrets.
 
 Upgrades preserve valid certificates. If a server file is missing, initialization issues a new
 server pair under the same CA. If the CA is incomplete or invalid, restore the original matching
-`ca.crt` and `ca.key` from a secure backup. JanusLens will not silently replace your CA. If the
-address you want to use is missing from the certificate, use a listed name or address until explicit
-certificate regeneration is available.
+`ca.crt` and `ca.key` from a secure backup to preserve device trust.
+
+**To renew the server certificate**, run `januslens config --recert`. Use this after a hostname or
+IP address changes, or when the server certificate expires. JanusLens generates a fresh server key
+and certificate using the current settings and network addresses. The CA stays the same.
+
+**To replace the CA**, run `januslens config --recert-ca` in an interactive terminal. This replaces
+both certificates and both keys. Confirm with `y` or `yes` only if you intend to install the new
+`ca.crt` on every reviewing device. Press Enter to cancel and keep the existing files. Piped input
+cannot authorize a replacement.
+
+Use each command on its own. If the store is empty, either command creates both pairs without
+prompting. Neither command restarts a server or changes device trust. The current server still uses
+HTTP. Once HTTPS is available, restart running HTTPS servers to load new certificates.
 
 ### Browser storage and planned settings
 

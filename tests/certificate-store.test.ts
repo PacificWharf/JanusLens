@@ -154,3 +154,60 @@ test('a failed server replacement preserves the orphan and both CA files', async
     await expect(initializeCertificates(file)).rejects.toThrow('simulated rename failure')
     expect(snapshot()).toEqual(before)
 })
+
+test('server renewal uses the latest host, replaces both server files and retains the CA', async () => {
+    seed()
+    const before = snapshot()
+    const pair = await initializeCertificates(file, 'server')
+    const after = snapshot()
+    expect(after.slice(0, 2)).toEqual(before.slice(0, 2))
+    expect(after[2]).not.toEqual(before[2])
+    expect(after[3]).not.toEqual(before[3])
+    const cert = new X509Certificate(pair.cert)
+    expect(cert.checkHost('review.example')).toBe('review.example')
+    expect(cert.verify(new X509Certificate(fixture['ca.crt']).publicKey)).toBe(true)
+    await initializeCertificates(file)
+    expect(snapshot()).toEqual(after)
+})
+
+test('server renewal can repair a damaged leaf but cannot replace a damaged CA', async () => {
+    seed()
+    fs.writeFileSync(path('server.key'), 'damaged')
+    await initializeCertificates(file, 'server')
+    await initializeCertificates(file)
+    fs.unlinkSync(path('ca.key'))
+    const before = snapshot()
+    await expect(initializeCertificates(file, 'server')).rejects.toThrow('--recert-ca')
+    expect(snapshot()).toEqual(before)
+    await initializeCertificates(file, 'ca')
+    const after = snapshot()
+    expect(after).toHaveLength(4)
+    for (const item of after) expect(before).not.toContainEqual(item)
+    await initializeCertificates(file)
+    expect(snapshot()).toEqual(after)
+})
+
+test.each(['server', 'ca'] as const)(
+    'rolls back a late failure during %s renewal',
+    async (renewal) => {
+        seed()
+        const before = snapshot()
+        const count = renewal === 'ca' ? 4 : 2
+        for (let i = 1; i < count; i++) rename.mockImplementationOnce(fs.renameSync)
+        rename.mockImplementationOnce(() => {
+            throw new Error('last replacement failed')
+        })
+        await expect(initializeCertificates(file, renewal)).rejects.toThrow(
+            'last replacement failed'
+        )
+        expect(snapshot()).toEqual(before)
+    }
+)
+
+test('preserves the previous set if certificate issuance cannot start', async () => {
+    seed()
+    const before = snapshot()
+    fs.writeFileSync(file, '{"host":null}')
+    await expect(initializeCertificates(file, 'ca')).rejects.toThrow('Check the configuration')
+    expect(snapshot()).toEqual(before)
+})

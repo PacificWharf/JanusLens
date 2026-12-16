@@ -290,8 +290,9 @@ Use the application listener for Express log retrieval and WebSocket monitoring.
       during global installation. Verify reuse, incomplete sets, concurrent initialization, rollback
       and exclusion from repository inspection. Native Windows ACL and macOS verification remain in
       phase 8.
-- [ ] **4.9.4** Implement `config --recert` and `config --recert-ca`. Verify CA preservation,
-      replacement confirmation and cancellation without changing running servers.
+- [x] **4.9.4** [Regenerate certificates](DEVELOPMENT.md#certificate-regeneration) with
+      `config --recert` and `config --recert-ca`. Verify CA preservation, interactive confirmation,
+      cancellation and rollback without restarting running servers.
 - [ ] **4.9.5** Verify status and duplicate detection across HTTP and HTTPS listeners, including
       mixed instances and certificate failures.
 - [ ] **4.9.6** Serve Express and WebSockets over one native HTTPS listener. Test TLS failures,

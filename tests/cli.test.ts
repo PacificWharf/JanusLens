@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { X509Certificate } from 'node:crypto'
+import { createHash, X509Certificate } from 'node:crypto'
 import {
     copyFileSync,
     existsSync,
@@ -67,6 +67,8 @@ describe('command discovery', () => {
             'config --host <host>',
             'config --port <port>',
             'config --secure <true|false>',
+            'config --recert',
+            'config --recert-ca',
             'version',
             'help [command]'
         ])
@@ -93,6 +95,8 @@ describe('command discovery', () => {
         expect(message).toContain('januslens config --path')
         expect(message).toContain('januslens config --host 127.0.0.1 --port 9448 --secure false')
         expect(message).toContain('This version still serves HTTP.')
+        expect(message).toContain('januslens config --recert-ca')
+        expect(message).toContain('Neither command restarts running servers.')
     })
 
     test('reads the package version', async () => {
@@ -374,6 +378,11 @@ describe('CLI process outside the project', () => {
         ['--host'],
         ['--port'],
         ['--secure'],
+        ['--recert', '--recert-ca'],
+        ['--recert-ca', 'yes'],
+        ['--recert', '--path'],
+        ['--port', '8080', '--recert-ca'],
+        ['--recert-ca', '--secure', 'false'],
         ['--secure', 'false', '--secure', 'true'],
         ['--secure', 'true', '--path'],
         ['--secure', '1'],
@@ -526,6 +535,73 @@ describe('CLI process outside the project', () => {
                 expect(readFileSync(file, 'utf8')).toBe(invalid)
             }
         })
+
+        test('compiled renewal preserves the CA and requires interactive approval to replace it', () => {
+            const args = [join(pkg.path, metadata.bin.januslens), 'config']
+            const directory = join(dirname(file), 'certificates')
+            const certificate = (name: string) =>
+                new X509Certificate(readFileSync(join(directory, name)))
+            const snapshot = () =>
+                readdirSync(directory)
+                    .sort()
+                    .map((name) => {
+                        const path = join(directory, name)
+                        return [
+                            name,
+                            createHash('sha256').update(readFileSync(path)).digest('hex'),
+                            statSync(path).mtimeMs
+                        ]
+                    })
+            expect(run([...args, '--recert']).status).toBe(0)
+            const initial = snapshot()
+            const ca = certificate('ca.crt')
+            const original = readFileSync(file, 'utf8')
+            const renewed = run([...args, '--recert'])
+            expect(renewed.status).toBe(0)
+            expect(renewed.stdout).toContain('The CA is unchanged.')
+            const before = snapshot()
+            expect(before.slice(0, 2)).toEqual(initial.slice(0, 2))
+            expect(certificate('server.crt').verify(ca.publicKey)).toBe(true)
+            // Simulate terminal streams in the child only. A real pipe must never authorize replacement.
+            const tty = 'process.stdin.isTTY = process.stderr.isTTY = true'
+            const replace = (input: string, interactive = true) => {
+                const flags = interactive
+                    ? ['--import', `data:text/javascript,${encodeURIComponent(tty)}`]
+                    : []
+                return spawnSync(process.execPath, [...flags, ...args, '--recert-ca'], {
+                    cwd: sandbox.path,
+                    env,
+                    input,
+                    encoding: 'utf8',
+                    timeout: 10000
+                })
+            }
+            const warning =
+                'Replacing the certificate authority will invalidate existing device trust for new server certificates. You will need to install the new CA certificate on each reviewing device. Continue? [y/N]'
+            expect(replace('y\n', false)).toMatchObject({
+                status: 1,
+                stdout: '',
+                stderr: expect.stringContaining('interactive terminal')
+            })
+            expect(snapshot()).toEqual(before)
+            for (const input of ['\n', 'n\n', 'maybe\n', '', '\x03']) {
+                const cancelled = replace(input)
+                expect(cancelled).toMatchObject({ status: 1, stdout: '' })
+                expect(cancelled.stderr).toContain(warning)
+                expect(cancelled.stderr).toContain('cancelled')
+                expect(snapshot()).toEqual(before)
+            }
+            const confirmed = replace('Y\n')
+            expect(confirmed.status).toBe(0)
+            expect(confirmed.stderr).toContain(warning)
+            expect(confirmed.stdout).toContain('Install the new ca.crt')
+            expect(confirmed.stdout).toContain('Restart')
+            const next = certificate('ca.crt')
+            expect(next.fingerprint256).not.toBe(ca.fingerprint256)
+            expect(certificate('server.crt').verify(next.publicKey)).toBe(true)
+            expect(certificate('server.crt').verify(ca.publicKey)).toBe(false)
+            expect(readFileSync(file, 'utf8')).toBe(original)
+        }, 30000)
 
         test('the install hook skips local installs, initializes globally and preserves upgrades', () => {
             const silent = { status: 0, stdout: '', stderr: '' }
