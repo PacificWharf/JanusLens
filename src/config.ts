@@ -13,7 +13,7 @@ import {
     writeFileSync
 } from 'node:fs'
 import { isIP } from 'node:net'
-import { homedir } from 'node:os'
+import os, { homedir } from 'node:os'
 import { dirname, join, posix, resolve, sep, win32 } from 'node:path'
 import { domainToASCII } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
@@ -31,6 +31,16 @@ export interface ParsedConfig {
 }
 
 const defaults: Config = { host: '0.0.0.0', port: 9448, secure: true, tracked: [] }
+
+/**
+ * Identify this machine independently of the listener address or HTTP Host header.
+ *
+ * @returns A hostname safe for certificates, download filenames, HTML and the web manifest.
+ */
+export function hostnameLabel() {
+    const name = os.hostname().replace(/[^a-zA-Z0-9.-]+/g, '-')
+    return /[a-zA-Z0-9]/.test(name) ? name : 'localhost'
+}
 
 /**
  * Locate the private certificate directory beside the per-user configuration.

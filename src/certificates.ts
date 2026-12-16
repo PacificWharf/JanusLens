@@ -4,7 +4,7 @@ import os from 'node:os'
 import { domainToASCII } from 'node:url'
 import { promisify } from 'node:util'
 import forge from 'node-forge'
-import { validHost } from './config.ts'
+import { hostnameLabel, validHost } from './config.ts'
 
 export interface CertificatePair {
     cert: string
@@ -13,16 +13,6 @@ export interface CertificatePair {
 
 const generateKeys = promisify(generateKeyPair)
 const { pki } = forge
-
-/**
- * Identify the issuing machine independently of the listener address or HTTP Host header.
- *
- * @returns A hostname safe for certificate labels, setup HTML and download filenames.
- */
-export function certificateHostname() {
-    const name = os.hostname().replace(/[^a-zA-Z0-9.-]+/g, '-')
-    return /[a-zA-Z0-9]/.test(name) ? name : 'localhost'
-}
 
 /**
  * Collect local identities without resolving names or probing the network.
@@ -70,7 +60,7 @@ async function newCertificate(label: string) {
     // A positive leading octet keeps all 128 random bits in the DER integer.
     certificate.serialNumber = `01${randomBytes(16).toString('hex')}`
     // Keep the common name within 64 characters without shortening any DNS names in the SAN.
-    const machine = certificateHostname().slice(0, 64 - label.length - 3)
+    const machine = hostnameLabel().slice(0, 64 - label.length - 3)
     certificate.setSubject([{ name: 'commonName', value: `${label} (${machine})` }])
     certificate.validity.notBefore = new Date()
     return { certificate, key: privateKey }

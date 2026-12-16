@@ -7,7 +7,13 @@ import { stripTypeScriptTypes } from 'node:module'
 import type { AddressInfo } from 'node:net'
 import express from 'express'
 import metadata from '../package.json' with { type: 'json' }
-import { certificatePaths, configPath, initializeConfig, readConfig } from './config.ts'
+import {
+    certificatePaths,
+    configPath,
+    hostnameLabel,
+    initializeConfig,
+    readConfig
+} from './config.ts'
 import {
     fileLimit,
     listDirectory,
@@ -60,12 +66,15 @@ export async function startServer(
     const { host, port, secure } = readConfig(file).config
     const useHttps = options.secure ?? secure
     const protectedPath = certificatePaths(file)
+    const machine = useHttps ? hostnameLabel() : ''
     const page = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8')
         .replace('{{version}}', metadata.version)
         .replace(
             '{{installation}}',
             useHttps
-                ? '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icons/192.png">'
+                ? `<link rel="manifest" href="/manifest.webmanifest">
+                   <link rel="apple-touch-icon" href="/icons/192.png">
+                   <meta name="apple-mobile-web-app-title" content="${machine}">`
                 : ''
         )
     const logo = readFileSync(new URL('../docs/januslens.svg', import.meta.url))
@@ -94,15 +103,16 @@ export async function startServer(
         const worker = `${script}\n// Offline page: ${contentId(offline)}`
         app.get('/sw.js', (_request, response) => response.type('js').send(worker))
         app.get('/offline.html', (_request, response) => response.type('html').send(offline))
-        for (const asset of [
-            'manifest.webmanifest',
-            'icons/192.png',
-            'icons/512.png',
-            'icons/maskable.png'
-        ]) {
+        const manifest = readFileSync(
+            new URL('../public/manifest.webmanifest', import.meta.url),
+            'utf8'
+        ).replaceAll('{{hostname}}', machine)
+        app.get('/manifest.webmanifest', (_request, response) =>
+            response.type('application/manifest+json').send(manifest)
+        )
+        for (const asset of ['icons/192.png', 'icons/512.png', 'icons/maskable.png']) {
             const bytes = readFileSync(new URL(`../public/${asset}`, import.meta.url))
-            const type = asset.endsWith('.png') ? 'image/png' : 'application/manifest+json'
-            app.get(`/${asset}`, (_request, response) => response.type(type).send(bytes))
+            app.get(`/${asset}`, (_request, response) => response.type('image/png').send(bytes))
         }
     }
     const libraries = {

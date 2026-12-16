@@ -9,9 +9,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals'
 import { initializeCertificates } from '../src/certificate-store.ts'
-import { certificateHostname } from '../src/certificates.ts'
 import { dispatch } from '../src/cli/dispatch.ts'
-import { certificateDirectory, configPath } from '../src/config.ts'
+import { certificateDirectory, configPath, hostnameLabel } from '../src/config.ts'
 import { startTrustServer } from '../src/trust.ts'
 
 const host = '127.0.0.1'
@@ -165,7 +164,7 @@ test('foreground trust initializes certificates, prints the matching fingerprint
         const [output] = await once(child.stdout, 'data', { signal: AbortSignal.timeout(8000) })
         const url = `http://${host}:${port}/`
         expect(output.toString()).toContain(url)
-        expect(output.toString()).toContain(`Server: ${certificateHostname()}`)
+        expect(output.toString()).toContain(`Server: ${hostnameLabel()}`)
         const ca = new X509Certificate(await (await fetch(`${url}ca.crt`)).text())
         expect(output.toString()).toContain(ca.fingerprint256)
         expect(output.toString()).not.toContain('PRIVATE KEY')

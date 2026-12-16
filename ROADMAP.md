@@ -324,6 +324,9 @@ Use the application listener for Express log retrieval and WebSocket monitoring.
       workspace assets after a server update and normal HTTP operation.
 - [x] **4.11.3** Verify existing preferences, review checkpoints and live notifications in an
       installed workspace using an isolated desktop browser profile.
+- [x] **4.11.4** Distinguish installed workspaces by machine hostname in the full app name and short
+      home screen label. Preserve the app identity, launch URL and icons. The maintainer confirmed
+      the hostname appeared under the existing icon after reinstalling the PWA on Android.
 
 Desktop Chromium verification used a temporary CA and browser profile. The maintainer verified
 installation on a physical Android device, standalone display over trusted HTTPS, the offline home

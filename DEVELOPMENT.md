@@ -288,6 +288,10 @@ centered on the same background. Keep the SVG favicon. Respect safe areas in the
 drawers. HTTP omits the manifest and installation routes and skips worker registration, including on
 loopback.
 
+- At HTTPS startup, use the same hostname label as the certificates and trust page. Set the manifest
+  name to `<hostname> — JanusLens` and use just the hostname for `short_name` and
+  `apple-mobile-web-app-title`. Keep these labels independent of the request address, selected
+  repository and browser tab title. Preserve the manifest URL and app identity across name changes.
 - Send `Cache-Control: no-store` on workspace responses. The [service worker](public/sw.js) stores
   only `/offline.html` in Cache Storage during installation. Embed the logo, styles and reconnect
   script in that page. Include its digest in the worker script so a changed page triggers an update.

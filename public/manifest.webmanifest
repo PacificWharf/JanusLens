@@ -1,7 +1,7 @@
 {
     "id": "/",
-    "name": "JanusLens",
-    "short_name": "JanusLens",
+    "name": "{{hostname}} — JanusLens",
+    "short_name": "{{hostname}}",
     "description": "Observe. Compare. Review.",
     "start_url": "/",
     "scope": "/",

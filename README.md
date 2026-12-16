@@ -138,6 +138,11 @@ For more reading space, install JanusLens as a standalone Progressive Web App (P
    choose **Add to Home Screen** and enable **Open as Web App** if offered.
 3. Launch JanusLens from the home screen or app launcher. Choose **Open in window** if prompted.
 
+If you use several servers, look for the machine's hostname on the home screen. For example, a
+server named `workstation` suggests **workstation** as its short label and **workstation —
+JanusLens** as its full name, even when you connect by IP address. Your browser controls when an
+existing installation picks up the new name.
+
 You can keep using the website over HTTP or HTTPS without installing it. Installation leaves
 preferences and checkpoints intact, though some platforms give installed apps separate storage.
 

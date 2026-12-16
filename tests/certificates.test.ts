@@ -6,11 +6,11 @@ import { connect, createServer } from 'node:tls'
 import { beforeAll, beforeEach, expect, jest, test } from '@jest/globals'
 import forge from 'node-forge'
 import {
-    certificateHostname,
     generateAuthority,
     generateServerCertificate,
     type CertificatePair
 } from '../src/certificates.ts'
+import { hostnameLabel } from '../src/config.ts'
 
 let authority: CertificatePair
 let server: CertificatePair
@@ -48,9 +48,9 @@ test('labels both certificates with the machine hostname and preserves its case'
 
 test('keeps unusual hostnames safe for setup HTML and attachment headers', () => {
     jest.spyOn(os, 'hostname').mockReturnValue('Lab"><test>\r\nHost')
-    expect(certificateHostname()).toBe('Lab-test-Host')
+    expect(hostnameLabel()).toBe('Lab-test-Host')
     jest.spyOn(os, 'hostname').mockReturnValue('')
-    expect(certificateHostname()).toBe('localhost')
+    expect(hostnameLabel()).toBe('localhost')
 })
 
 test('shortens long common names without truncating DNS coverage or changing the issuer', async () => {

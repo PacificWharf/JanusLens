@@ -4,8 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { initializeCertificates } from './certificate-store.ts'
-import { certificateHostname } from './certificates.ts'
-import { certificateDirectory, readConfig } from './config.ts'
+import { certificateDirectory, hostnameLabel, readConfig } from './config.ts'
 import { allowedRequest } from './monitor.ts'
 import { endpoint } from './status.ts'
 
@@ -24,7 +23,7 @@ export async function startTrustServer(file: string, port: number) {
     const ca = new X509Certificate(readFileSync(join(certificateDirectory(file), 'ca.crt')))
     const certificate = ca.toString()
     const fingerprint = ca.fingerprint256
-    const machine = certificateHostname()
+    const machine = hostnameLabel()
     const filename = `januslens-${machine}-ca.crt`
     const logo = readFileSync(new URL('../docs/januslens.svg', import.meta.url), 'utf8')
     const page = readFileSync(new URL('../public/trust.html', import.meta.url), 'utf8')

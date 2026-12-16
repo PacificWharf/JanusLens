@@ -14,7 +14,7 @@ import {
 import { createServer, type Server } from 'node:http'
 import { get as httpsGet, type RequestOptions } from 'node:https'
 import { type AddressInfo, Server as NetServer } from 'node:net'
-import { devNull, tmpdir } from 'node:os'
+import os, { devNull, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { buffer as readBuffer, text as readText } from 'node:stream/consumers'
 import { fileURLToPath } from 'node:url'
@@ -1177,6 +1177,7 @@ describe('Express development server', () => {
         expect(page).toContain('name="color-scheme" content="dark"')
         expect(page).toContain('src="/januslens.svg"')
         expect(page).not.toContain('rel="manifest"')
+        expect(page).not.toContain('apple-mobile-web-app-title')
         for (const path of ['/manifest.webmanifest', '/sw.js', '/offline.html']) {
             expect((await fetch(base + path)).status).toBe(404)
         }
@@ -1228,7 +1229,11 @@ describe('Express development server', () => {
         await other.text()
     })
 
-    test('serves installable metadata, sized PNGs and fresh assets over HTTPS', async () => {
+    test.each([
+        ['Workstation', 'Workstation'],
+        ['lab"><script>', 'lab-script-']
+    ])('serves PWA names and fresh HTTPS assets for %s', async (hostname, label) => {
+        jest.spyOn(os, 'hostname').mockReturnValue(hostname)
         const port = await reservePort()
         await listener?.[Symbol.asyncDispose]()
         listener = await startServer(file)
@@ -1243,13 +1248,15 @@ describe('Express development server', () => {
         }
         const page = await asset('/', 'text/html')
         expect(page.toString()).toContain('rel="manifest" href="/manifest.webmanifest"')
+        expect(page.toString()).toContain(`name="apple-mobile-web-app-title" content="${label}"`)
+        expect(page.toString()).toContain('<title>JanusLens</title>')
         expect(page.toString()).toContain('rel="icon" href="/januslens.svg"')
         const manifest = JSON.parse(
             (await asset('/manifest.webmanifest', 'application/manifest+json')).toString()
         )
         expect(manifest).toMatchObject({
-            name: 'JanusLens',
-            short_name: 'JanusLens',
+            name: `${label} — JanusLens`,
+            short_name: label,
             description: 'Observe. Compare. Review.',
             id: '/',
             start_url: '/',
