@@ -25,6 +25,7 @@ export class LogBuffer {
     #oldest = 0
     #size = 0
     #bytes = 0
+    #closed = false
 
     /**
      * Append a timestamped entry, evicting the oldest entries until both limits hold.
@@ -33,6 +34,7 @@ export class LogBuffer {
      * @param message - Diagnostic text suitable for reviewers.
      */
     append(severity: Severity, message: string): void {
+        if (this.#closed) return
         const entry = formatEntry(severity, message)
         while (this.#size === maxEntries || this.#bytes + entry.length > maxBytes) {
             this.#bytes -= this.#entries[this.#oldest]!.length
@@ -43,6 +45,14 @@ export class LogBuffer {
         this.#entries[(this.#oldest + this.#size) % maxEntries] = entry
         this.#size += 1
         this.#bytes += entry.length
+    }
+
+    /** Release the retained history and ignore late callbacks after server shutdown. */
+    close(): void {
+        this.#closed = true
+        this.#entries.fill(undefined)
+        this.#size = 0
+        this.#bytes = 0
     }
 
     /**

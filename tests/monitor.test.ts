@@ -3,17 +3,19 @@ import { once } from 'node:events'
 import {
     mkdirSync,
     mkdtempDisposableSync,
+    readdirSync,
     readFileSync,
     renameSync,
     rmSync,
     writeFileSync
 } from 'node:fs'
-import { createServer, get, type Server } from 'node:http'
+import { createServer, get } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { devNull, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
-import { afterEach, beforeEach, describe, expect, test } from '@jest/globals'
+import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
+import { FSWatcher } from 'chokidar'
 import { WebSocket } from 'ws'
 import { certificateDirectory } from '../src/config.ts'
 import { startServer } from '../src/server.ts'
@@ -26,7 +28,7 @@ describe('live repository notifications', () => {
     let second: string
     let config: string
     let port: number
-    let server: Server
+    let server: Awaited<ReturnType<typeof startServer>>
     let base: string
     const host = '127.0.0.1'
     const put = (path: string, text: string) => writeFileSync(join(root, path), text)
@@ -81,6 +83,93 @@ describe('live repository notifications', () => {
         const [message] = await once(client, 'message', { signal: AbortSignal.timeout(3000) })
         return JSON.parse(message.toString())
     }
+    test('isolates server histories and discards them on shutdown and restart without writing logs', async () => {
+        const reserved = createServer().listen(0, host)
+        await once(reserved, 'listening')
+        const { port: otherPort } = reserved.address() as AddressInfo
+        await reserved[Symbol.asyncDispose]()
+        const otherFile = join(sandbox.path, 'other.json')
+        writeFileSync(otherFile, JSON.stringify({ host, port: otherPort, secure: false }))
+        const files = () => readdirSync(sandbox.path, { recursive: true }).sort()
+        const before = files()
+        const original = readFileSync(config)
+        const other = await startServer(otherFile)
+        try {
+            server.emit('error', new Error('private listener detail'))
+            expect(server.recentLogs()).toEqual([
+                expect.stringContaining(`INFO  Server listening on ${base}.`),
+                expect.stringMatching(/ERROR Server listener failed\.$/)
+            ])
+            const stopped = server
+            await stopped[Symbol.asyncDispose]()
+            expect(stopped.recentLogs()).toEqual([])
+            expect(other.recentLogs()).toEqual([
+                expect.stringContaining(`http://${host}:${otherPort}`)
+            ])
+            server = await startServer(config)
+            expect(server.recentLogs()).toEqual([
+                expect.stringContaining(`INFO  Server listening on ${base}.`)
+            ])
+            expect(stopped.recentLogs()).toEqual([])
+        } finally {
+            await other[Symbol.asyncDispose]()
+        }
+        await server[Symbol.asyncDispose]()
+        expect(other.recentLogs()).toEqual([])
+        expect(files()).toEqual(before)
+        expect(readFileSync(config)).toEqual(original)
+    })
+    test('reports watcher failures without retaining error details or disabling HTTP', async () => {
+        await server[Symbol.asyncDispose]()
+        const add = jest.spyOn(FSWatcher.prototype, 'add')
+        server = await startServer(config)
+        const fail = (path: string) => {
+            const index = add.mock.calls.findIndex(([watched]) => watched === path)
+            const watcher = add.mock.contexts[index] as FSWatcher
+            watcher.emit('error', new Error('private watcher detail'))
+        }
+        fail(root)
+        fail(sandbox.path)
+        expect(server.recentLogs(2)).toEqual([
+            expect.stringContaining(
+                `ERROR Repository ${repositoryId(root).slice(0, 10)} watcher failed.`
+            ),
+            expect.stringContaining('ERROR Configuration watcher failed.')
+        ])
+        expect(server.recentLogs().join('\n')).not.toContain('private watcher detail')
+        expect((await fetch(`${base}/api/status`)).status).toBe(200)
+    })
+    test('records changed settings by name without logging their values or unchanged reloads', async () => {
+        const client = await subscribe(root)
+        write([root])
+        await next(client)
+        const settings = {
+            host: 'example.invalid',
+            port: port === 9448 ? 9449 : 9448,
+            tracked: [root]
+        }
+        writeFileSync(config, JSON.stringify(settings))
+        await next(client)
+        writeFileSync(config, JSON.stringify({ ...settings, extra: 'private' }))
+        await next(client)
+        expect(server.recentLogs()).toEqual([
+            expect.stringContaining('INFO  Server listening'),
+            expect.stringContaining('INFO  Configuration changed (tracked).'),
+            expect.stringContaining('INFO  Configuration changed (host, port, secure).')
+        ])
+        expect(server.recentLogs().join('\n')).not.toMatch(/private|example\.invalid/)
+    })
+    test('reports operational Git failures without retaining raw errors, paths or request data', async () => {
+        const id = repositoryId(root)
+        writeFileSync(join(root, '.git', 'config'), 'private broken config')
+        const result = await fetch(`${base}/api/repositories/${id}/status?private=query`)
+        expect(result.status).toBe(500)
+        const logs = server.recentLogs()
+        expect(logs).toHaveLength(2)
+        expect(logs[1]).toContain(`ERROR Repository ${id.slice(0, 10)}: Git status failed.`)
+        expect(logs[1]).not.toContain('private')
+        expect(logs[1]).not.toContain(root)
+    })
     test('coalesces ignored and working edits, skips dependencies and isolates subscriptions', async () => {
         const first = await subscribe(root)
         const also = await subscribe(root)
@@ -108,6 +197,11 @@ describe('live repository notifications', () => {
         expect((await next(first)).paths).toContain('new dir')
         rmSync(join(root, 'new dir'), { recursive: true })
         expect((await next(first)).paths).toContain('new dir')
+        const url = `${base}/api/repositories/${repositoryId(root)}`
+        for (const endpoint of ['status', 'file?path=AGENTS.md', 'versions?path=tracked']) {
+            expect((await fetch(`${url}/${endpoint}`)).status).toBe(200)
+        }
+        expect(server.recentLogs()).toEqual([expect.stringContaining('INFO  Server listening')])
         const close = once(first, 'close')
         const otherClose = once(also, 'close')
         await server[Symbol.asyncDispose]()
@@ -120,6 +214,9 @@ describe('live repository notifications', () => {
         const ca = readFileSync(join(certificateDirectory(config), 'ca.crt'))
         const url = `wss://${host}:${port}/ws`
         const origin = `https://${host}:${port}`
+        expect(server.recentLogs()).toEqual([
+            expect.stringContaining(`INFO  Server listening on ${origin}.`)
+        ])
         for (const denied of [undefined, base, `https://other.invalid:${port}`]) {
             const rejected = new WebSocket(url, { ca, origin: denied })
             const [error] = await once(rejected, 'error')
@@ -169,11 +266,25 @@ describe('live repository notifications', () => {
     })
     test('reloads atomic configuration replacements, stops removed watches and survives invalid JSON', async () => {
         const client = await subscribe(root)
+        writeFileSync(config, '{"port":"private value"}')
+        expect(await next(client)).toEqual({ type: 'configuration' })
+        expect(server.recentLogs(1)[0]).toContain('ERROR Cannot read or validate')
+        expect(server.recentLogs(1)[0]).not.toContain('private value')
         writeFileSync(config, '{')
         expect(await next(client)).toEqual({ type: 'configuration' })
         const fresh = emptyRepository(join(sandbox.path, 'fresh'))
-        write([fresh, join(sandbox.path, 'missing')])
+        const missing = join(sandbox.path, 'missing')
+        write([fresh, missing])
         expect(await next(client)).toEqual({ type: 'configuration' })
+        const history = server.recentLogs()
+        expect(history).toContainEqual(
+            expect.stringContaining('INFO  Configuration reloaded successfully.')
+        )
+        expect(history).toContainEqual(
+            expect.stringContaining(
+                `WARN  Repository ${repositoryId(missing).slice(0, 10)} is unavailable.`
+            )
+        )
         const status = await fetch(`${base}/api/repositories/${repositoryId(root)}/status`)
         expect(status.status).toBe(404)
         client.send(JSON.stringify({ type: 'subscribe', id: repositoryId(fresh) }))
@@ -195,10 +306,17 @@ describe('live repository notifications', () => {
             expect(event.type).toBe('configuration')
         }
         await configuration()
+        const label = `Repository ${repositoryId(root).slice(0, 10)}`
+        expect(server.recentLogs()).toContainEqual(
+            expect.stringContaining(`WARN  ${label} is unavailable.`)
+        )
         const list = await fetch(`${base}/api/repositories`)
         expect((await list.json())[0]).toMatchObject({ available: false })
         renameSync(moved, root)
         await configuration()
+        expect(server.recentLogs()).toContainEqual(
+            expect.stringContaining(`INFO  ${label} is available again.`)
+        )
         put('returned', 'new')
         expect(await next(client)).toMatchObject({ type: 'repository', paths: ['returned'] })
     }, 10000)

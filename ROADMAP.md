@@ -316,17 +316,23 @@ Native macOS, Windows and SSH disconnect verification remain in 8.3.3.
       a logging dependency. Test UTC timestamps, severity, UTF-8 byte accounting, explicit
       truncation of oversized entries and oldest-first eviction at 1,000 entries or 1 MiB, whichever
       comes first.
-- [ ] **4.7.2** Record startup, configuration changes, repository availability and operational
+- [x] **4.7.2** Record startup, configuration changes, repository availability and operational
       failures using `INFO`, `WARN` and `ERROR`. Exclude routine filesystem activity, Git refreshes,
       HTTP requests, WebSocket messages, source, file contents, credentials and review checkpoints.
 - [ ] **4.7.3** Report the first error, suppress identical repeats for 30 seconds and summarize
       suppressed occurrences. Test bursts, independent errors and recovery.
-- [ ] **4.7.4** Verify shutdown and restart discard history. Confirm no automatic log files,
+- [x] **4.7.4** Verify shutdown and restart discard history. Confirm no automatic log files,
       rotation or logging settings are introduced.
 
 **Linux verification of 4.7.1 passed.** The [buffer tests](tests/log-buffer.test.ts) cover
 independent histories, chronological snapshots across repeated wraparound, both retention limits and
 truncation at a multibyte character boundary.
+
+**Linux verification of 4.7.2 and 4.7.4 passed.** The [server tests](tests/monitor.test.ts) cover
+configuration changes and recovery, repository availability, simulated listener and watcher
+failures, Git errors and quiet routine activity. Two simultaneous servers retained independent
+histories. Closing one cleared its buffer and restarting on the same port produced only a fresh
+startup entry. The test found no new files or changes to the saved configuration.
 
 ### 4.8 CLI diagnostics
 

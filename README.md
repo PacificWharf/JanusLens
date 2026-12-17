@@ -324,6 +324,10 @@ after changing the port from 9448 to 9000, the server stays on 9448 until you re
 OS permissions can limit discovery and termination. Linux and macOS servers drain active HTTP
 requests on shutdown. Windows may terminate a server immediately.
 
+Each server keeps a short history of startup, configuration changes, repository availability and
+operational failures in memory only. Stopping or restarting the server discards that history.
+JanusLens never writes log files automatically.
+
 ## Configuration
 
 `januslens config` prints the saved JSON exactly as written. `januslens config --path` prints only
@@ -514,8 +518,8 @@ architecture, development conventions and testing instructions.
 
 The [roadmap](https://github.com/PacificWharf/JanusLens/blob/main/ROADMAP.md) includes review
 annotations, bulk review, previous and next file navigation, a read-only server information panel
-and in-memory diagnostics. `januslens logs` and `januslens monitor` appear in help as planned
-commands and are not implemented.
+and CLI access to server diagnostics. `januslens logs` and `januslens monitor` appear in help as
+planned commands and are not implemented.
 
 Other possibilities include search, checkpoint history, a commit graph and feedback export for
 coding agents.

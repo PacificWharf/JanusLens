@@ -24,6 +24,7 @@ import {
 } from './directory.ts'
 import { compareFile, compareHistoricalFile } from './git-diff.ts'
 import { commitFiles, commitHistory, committedFile, repositoryStatus } from './git-status.ts'
+import { LogBuffer } from './log-buffer.ts'
 import { allowedRequest, monitor, repositoryId } from './monitor.ts'
 import { describeRepository } from './repository.ts'
 import { endpoint, listenerFields, queryStatus, type Status } from './status.ts'
@@ -55,15 +56,17 @@ const fileVersions = async (root: string, input: unknown, includeHead: boolean) 
  * @param file - Per-user configuration path, initialized on first use.
  * @param options - Listener settings for this invocation only.
  * @param options.secure - Override the saved HTTPS preference for this launch.
- * @returns The listening server. The caller can close it with `server.close()`.
+ * @returns The listening server with in-memory snapshots via `recentLogs()` until close.
  * @throws If configuration, local assets, certificates or listener startup fail.
  */
 export async function startServer(
     file = configPath(),
     options: { secure?: boolean } = {}
-): Promise<Server> {
+): Promise<Server & { recentLogs: LogBuffer['recent'] }> {
     initializeConfig(file)
-    const { host, port, secure } = readConfig(file).config
+    const initial = readConfig(file).config
+    const { host, port, secure } = initial
+    const logs = new LogBuffer()
     const useHttps = options.secure ?? secure
     const insecureOverride = options.secure === false
     const protectedPath = certificatePaths(file)
@@ -207,6 +210,11 @@ export async function startServer(
         if (protectedPath(root) || (typeof path === 'string' && protectedPath(root, path))) {
             return response.status(403).json({ error: 'Private JanusLens certificate directory.' })
         }
+        // Use fixed operational diagnostics. Never include request data or Git stderr.
+        const failure = (status: number, error: string) => {
+            logs.append('ERROR', `Repository ${id.slice(0, 10)}: ${error}`)
+            return response.status(status).json({ error })
+        }
         if (fileId || imageId || diffId || versionId) {
             response.set('X-Content-Type-Options', 'nosniff')
             response.set('Content-Security-Policy', "sandbox; default-src 'none'")
@@ -260,9 +268,7 @@ export async function startServer(
                     code === 'ENOENT' &&
                     (error as NodeJS.ErrnoException).path === 'git'
                 ) {
-                    return response
-                        .status(503)
-                        .json({ error: 'Git was not found on the server PATH.' })
+                    return failure(503, 'Git was not found on the server PATH.')
                 }
                 if (code === 'ENOENT' || code === 'ENOTDIR') {
                     return response.status(404).json({
@@ -275,11 +281,12 @@ export async function startServer(
                         .status(403)
                         .json({ error: 'Permission denied. The server cannot read this file.' })
                 }
-                return response.status(500).json({
-                    error: diffId
+                return failure(
+                    500,
+                    diffId
                         ? 'Unable to read Git comparison. Check the repository and refresh.'
                         : 'Unable to read this file.'
-                })
+                )
             }
         }
         if (treeId) {
@@ -319,24 +326,24 @@ export async function startServer(
             const operation = historyId ? 'Git history' : 'Git status'
             const { code, killed } = error as NodeJS.ErrnoException & { killed?: boolean }
             if (code === 'ENOENT') {
-                return response.status(503).json({ error: 'Git was not found on the server PATH.' })
+                return failure(503, 'Git was not found on the server PATH.')
             }
             if (code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
-                return response
-                    .status(500)
-                    .json({ error: `${operation} output exceeded the size limit.` })
+                return failure(500, `${operation} output exceeded the size limit.`)
             }
-            if (killed) return response.status(504).json({ error: `${operation} timed out.` })
+            if (killed) return failure(504, `${operation} timed out.`)
             if (code === 'ERR_ENCODING_INVALID_ENCODED_DATA') {
-                return response.status(500).json({
-                    error: historyId
+                return failure(
+                    500,
+                    historyId
                         ? 'Git history contains invalid UTF-8.'
                         : 'Git status contains a non-UTF-8 name.'
-                })
+                )
             }
-            return response.status(500).json({
-                error: `${operation} failed. Check the working tree and server permissions.`
-            })
+            return failure(
+                500,
+                `${operation} failed. Check the working tree and server permissions.`
+            )
         }
     })
 
@@ -350,8 +357,15 @@ export async function startServer(
     try {
         server.listen(port, host)
         await once(server, 'listening')
-        monitor(server, file, host)
-        return server
+        server.once('close', () => logs.close())
+        server.on('error', () => logs.append('ERROR', 'Server listener failed.'))
+        const { address } = server.address() as AddressInfo
+        logs.append(
+            'INFO',
+            `Server listening on ${useHttps ? 'https' : 'http'}://${endpoint(address, port)}.`
+        )
+        monitor(server, file, initial, logs)
+        return Object.assign(server, { recentLogs: logs.recent.bind(logs) })
     } catch (cause) {
         const error = cause as NodeJS.ErrnoException
         const reason =

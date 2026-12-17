@@ -50,6 +50,14 @@ test('rejects invalid counts without disturbing retained entries', () => {
     expect(log.recent()).toEqual([`${prefix}retained`])
 })
 
+test('closing releases history and prevents late callbacks from restoring it', () => {
+    const log = new LogBuffer()
+    log.append('INFO', 'Started')
+    log.close()
+    log.append('ERROR', 'Late callback')
+    expect(log.recent()).toEqual([])
+})
+
 test('retains the latest 1,000 entries in order across repeated wraparound', () => {
     const log = new LogBuffer()
     for (let i = 0; i <= 2000; i++) log.append('INFO', String(i))

@@ -68,8 +68,8 @@ configuration display and listener settings updates. The configuration service i
 validates and atomically replaces settings. Express serves the repository, source, diff and Markdown
 viewer and its API in the foreground or through detached `start`. The CLI can inspect, stop and
 restart servers. The server watches repositories and settings and notifies subscribed browsers. The
-browser can inspect settings. The in-memory log buffer is implemented. Recording server events and
-exposing diagnostics remain planned.
+browser can inspect settings. Each server records operational events in memory. Access through HTTP,
+WebSockets and the CLI remains planned.
 
 ## Installation and command line
 
@@ -401,18 +401,30 @@ The buffer releases the oldest entries until the new one fits both limits. `rece
 snapshot of the newest requested entries in chronological order. Omitting the count returns all
 retained entries. Reading leaves the buffer intact.
 
-### Server integration and CLI diagnostics (planned)
+### Server events (implemented)
 
-Use one buffer per running server and the existing Express listener for HTTP log retrieval and
-WebSocket monitoring. Discard all history on termination, including restart. Use no dedicated
-logging dependency, automatic disk persistence, log files, rotation or logging settings.
+Each call to `startServer` creates a separate buffer. The returned server exposes a read-only
+snapshot through `recentLogs(count?)` in the same process. Closing the listener clears its history
+and prevents late callbacks from adding entries. Restarting creates a fresh buffer even on the same
+port. There are no log files, rotation or logging settings.
 
-- Record startup, configuration changes and failures, repository availability changes, watcher
-  failures and unexpected operational errors. Report the first error immediately, suppress identical
-  repeats for 30 seconds and summarize the suppressed occurrences. Keep unrelated errors
-  independent.
-- Exclude routine filesystem events, Git status refreshes, HTTP requests and WebSocket messages.
-  Never log source code, file contents, credentials or personal review checkpoints.
+- `INFO` records the listening address after startup succeeds, the names of changed settings,
+  recovery from invalid configuration and repositories becoming available again.
+- `WARN` identifies unavailable repositories, including those missing at startup.
+- `ERROR` records configuration read or validation failures, watcher and listener failures and
+  unexpected Git or file inspection failures. Startup failures still reach the invoking CLI
+  directly.
+
+Use the first ten characters of the repository ID for identification. Keep paths, raw exceptions,
+Git stderr, request data, credentials, file contents and review checkpoints out of diagnostics.
+Routine filesystem activity, Git refreshes, HTTP requests and WebSocket messages produce no entries.
+
+### Error suppression and CLI diagnostics (planned)
+
+Use the existing Express listener for HTTP log retrieval and WebSocket monitoring.
+
+- Report the first error immediately, suppress identical repeats for 30 seconds and summarize the
+  suppressed occurrences. Keep unrelated errors independent.
 - Both commands target the configured port unless the user supplies `--port <port>`. Support HTTP
   and verified HTTPS on the selected listener. Return retained entries through `GET /api/logs` in
   chronological order.

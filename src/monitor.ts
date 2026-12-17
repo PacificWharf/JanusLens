@@ -6,11 +6,14 @@ import { hostname } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { TLSSocket } from 'node:tls'
 import { domainToASCII } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 import { watch } from 'chokidar'
 import { WebSocket, WebSocketServer } from 'ws'
-import { certificatePaths, readConfig } from './config.ts'
+import { certificatePaths, readConfig, type Config } from './config.ts'
 import { gitDirectories } from './git-status.ts'
+import type { LogBuffer } from './log-buffer.ts'
 import { describeRepository } from './repository.ts'
+import { listenerFields } from './status.ts'
 
 /**
  * Use the configured path as the common key for HTTP and WebSocket subscriptions.
@@ -57,7 +60,8 @@ const observe = (
     root: string,
     protectedPath: (path: string) => boolean,
     changed: (paths: string[] | null, git: boolean) => void,
-    availability: () => void
+    availability: () => void,
+    onFailure: () => void
 ) => {
     const { available } = describeRepository(root)
     const marker = join(root, '.git')
@@ -104,8 +108,10 @@ const observe = (
         schedule()
     })
     const failed = () => {
+        if (watcher.closed) return
+        onFailure()
         full = true
-        if (!watcher.closed) schedule()
+        schedule()
     }
     watcher.on('error', failed)
     if (available) {
@@ -134,9 +140,12 @@ const observe = (
  *
  * @param server - Active HTTP or HTTPS listener.
  * @param file - Per-user configuration path.
- * @param host - Original listener host.
+ * @param initial - Effective configuration at startup.
+ * @param logs - Diagnostics for this listener.
  */
-export function monitor(server: Server, file: string, host: string) {
+export function monitor(server: Server, file: string, initial: Config, logs: LogBuffer) {
+    const { host } = initial
+    let previousConfig: Config | null = initial
     const protectedPath = certificatePaths(file)
     const socketOptions = { noServer: true, maxPayload: 1024, closeTimeout: 1000 }
     const sockets = new WebSocketServer(socketOptions)
@@ -160,14 +169,27 @@ export function monitor(server: Server, file: string, host: string) {
     }
     /** Keep only watches and subscriptions for roots in the latest valid settings. */
     function sync() {
-        let tracked: string[]
+        let settings: Config
         try {
-            ;({ tracked } = readConfig(file).config)
+            settings = readConfig(file).config
         } catch {
             // Wait for a valid edit. HTTP requests independently validate the current file.
+            logs.append('ERROR', 'Cannot read or validate the JanusLens configuration.')
+            previousConfig = null
             subscriptions.clear()
             return
         }
+        const { tracked } = settings
+        const before = previousConfig
+        if (before) {
+            const changed: string[] = listenerFields.filter((key) => before[key] !== settings[key])
+            if (!isDeepStrictEqual(before.tracked, tracked)) changed.push('tracked')
+            if (changed.length)
+                logs.append('INFO', `Configuration changed (${changed.join(', ')}).`)
+        } else {
+            logs.append('INFO', 'Configuration reloaded successfully.')
+        }
+        previousConfig = settings
         const configured = new Set(tracked.map(repositoryId))
         for (const [id, watcher] of roots) {
             if (!configured.has(id)) {
@@ -182,12 +204,16 @@ export function monitor(server: Server, file: string, host: string) {
             const previous = roots.get(id)
             if (previous?.available !== describeRepository(root).available) {
                 previous?.close()
+                const label = `Repository ${id.slice(0, 10)}`
                 const watcher = observe(
                     root,
                     protectedPath,
                     (paths, git) => send({ type: 'repository', id, paths, git }, id),
-                    reload
+                    reload,
+                    () => logs.append('ERROR', `${label} watcher failed.`)
                 )
+                if (!watcher.available) logs.append('WARN', `${label} is unavailable.`)
+                else if (previous) logs.append('INFO', `${label} is available again.`)
                 roots.set(id, watcher)
             }
         }
@@ -200,7 +226,11 @@ export function monitor(server: Server, file: string, host: string) {
     config.on('all', (_event, path) => {
         if (path === file) reload()
     })
-    config.on('error', reload)
+    config.on('error', () => {
+        if (config.closed) return
+        logs.append('ERROR', 'Configuration watcher failed.')
+        reload()
+    })
     config.once('ready', sync)
     sync()
 
