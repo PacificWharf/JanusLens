@@ -68,7 +68,8 @@ configuration display and listener settings updates. The configuration service i
 validates and atomically replaces settings. Express serves the repository, source, diff and Markdown
 viewer and its API in the foreground or through detached `start`. The CLI can inspect, stop and
 restart servers. The server watches repositories and settings and notifies subscribed browsers. The
-browser can inspect settings. In-memory diagnostics remain planned.
+browser can inspect settings. The in-memory log buffer is implemented. Recording server events and
+exposing diagnostics remain planned.
 
 ## Installation and command line
 
@@ -386,17 +387,26 @@ seconds to finish. Windows can terminate immediately. Poll the selected PIDs wit
 five seconds. Report permission failures and timeouts. `restart` calls `stop` and only after
 successful completion calls `start` once with current settings and any one-time HTTP override.
 
-## In-memory diagnostics (planned)
+## In-memory diagnostics
 
-Use the existing Express listener for HTTP log retrieval and WebSocket monitoring. Keep one circular
-buffer in each running server. Retain at most **1,000 entries and 1 MiB (1,048,576 bytes)**. Evict
-oldest entries as needed to satisfy both limits. Discard all history on termination, including
-restart. Use no dedicated logging dependency, automatic disk persistence, log files, rotation or
-logging settings.
+### Circular log buffer (implemented)
 
-- Format entries as a UTC timestamp, severity (`INFO`, `WARN` or `ERROR`) and message. Count the
-  UTF-8 bytes of the formatted entries. Truncate a single oversized entry at a character boundary
-  and include a truncation marker within the limit.
+Each [LogBuffer](src/log-buffer.ts) retains at most **1,000 entries and 1 MiB (1,048,576 bytes)**.
+`append` adds an ISO 8601 UTC timestamp with milliseconds, the severity (`INFO`, `WARN` or `ERROR`)
+and the message. The byte limit counts the complete UTF-8 entries, including spaces. Entries have no
+trailing separator. An oversized entry ends with ` [truncated]` within the limit, preserving
+complete UTF-8 characters.
+
+The buffer releases the oldest entries until the new one fits both limits. `recent(count)` returns a
+snapshot of the newest requested entries in chronological order. Omitting the count returns all
+retained entries. Reading leaves the buffer intact.
+
+### Server integration and CLI diagnostics (planned)
+
+Use one buffer per running server and the existing Express listener for HTTP log retrieval and
+WebSocket monitoring. Discard all history on termination, including restart. Use no dedicated
+logging dependency, automatic disk persistence, log files, rotation or logging settings.
+
 - Record startup, configuration changes and failures, repository availability changes, watcher
   failures and unexpected operational errors. Report the first error immediately, suppress identical
   repeats for 30 seconds and summarize the suppressed occurrences. Keep unrelated errors

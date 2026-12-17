@@ -312,10 +312,10 @@ Native macOS, Windows and SSH disconnect verification remain in 8.3.3.
 
 ### 4.7 In-memory server diagnostics
 
-- [ ] **4.7.1** Build the [circular buffer](DEVELOPMENT.md#in-memory-diagnostics-planned) without a
-      logging dependency. Test UTC timestamps, severity, UTF-8 byte accounting, explicit truncation
-      of oversized entries and oldest-first eviction at 1,000 entries or 1 MiB, whichever comes
-      first.
+- [x] **4.7.1** Build the [circular buffer](DEVELOPMENT.md#circular-log-buffer-implemented) without
+      a logging dependency. Test UTC timestamps, severity, UTF-8 byte accounting, explicit
+      truncation of oversized entries and oldest-first eviction at 1,000 entries or 1 MiB, whichever
+      comes first.
 - [ ] **4.7.2** Record startup, configuration changes, repository availability and operational
       failures using `INFO`, `WARN` and `ERROR`. Exclude routine filesystem activity, Git refreshes,
       HTTP requests, WebSocket messages, source, file contents, credentials and review checkpoints.
@@ -323,6 +323,10 @@ Native macOS, Windows and SSH disconnect verification remain in 8.3.3.
       suppressed occurrences. Test bursts, independent errors and recovery.
 - [ ] **4.7.4** Verify shutdown and restart discard history. Confirm no automatic log files,
       rotation or logging settings are introduced.
+
+**Linux verification of 4.7.1 passed.** The [buffer tests](tests/log-buffer.test.ts) cover
+independent histories, chronological snapshots across repeated wraparound, both retention limits and
+truncation at a multibyte character boundary.
 
 ### 4.8 CLI diagnostics
 
