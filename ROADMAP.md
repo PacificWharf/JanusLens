@@ -364,7 +364,7 @@ other platforms remains part of cross-platform validation.
       the same position in the history list.
 - [x] **5.1.2.3.3** Open historical file comparisons in the existing diff viewer. Clearly identify
       the base and target and preserve the active document during live changes.
-- [ ] **5.1.2.3.4** Choose two commits independently and compare their changed files. Verify
+- [x] **5.1.2.3.4** Choose two commits independently and compare their changed files. Verify
       comparison direction and navigation between comparisons.
 
 The [status viewer](DEVELOPMENT.md#repository-status-viewer-implemented) supports repository
@@ -395,6 +395,11 @@ Linux Chromium checks of historical diffs covered mobile and desktop layouts, ro
 deletions, empty, binary and oversized files, and late responses. A new commit and a manual refresh
 preserved the selected comparison. Returning to Explorer restored checkpoint comparisons. Unified
 and side-by-side views shared expanded context.
+
+Disposable Git repositories verified net changes in both directions, including reversed renames,
+restored content and equal revisions. Linux Chromium checks covered choosing across pages, swapping,
+replacing either commit, canceling, discarding late file lists and refreshing an open two-commit
+diff.
 
 Chromium checks of the compact workspace covered 280–1800 CSS pixels, including tablet widths. They
 verified both drawers, focus and dismissal, repository switching, long breadcrumbs, toolbar

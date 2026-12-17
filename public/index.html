@@ -236,18 +236,44 @@
                 </section>
                 <section id="history" aria-label="Commit history" hidden>
                     <div id="history-list">
+                        <div class="history-actions">
+                            <button id="compare-commits">
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <circle cx="6" cy="6" r="3" />
+                                    <circle cx="18" cy="18" r="3" />
+                                    <path
+                                        d="M6 9v6a3 3 0 0 0 3 3h3m-3-3 3 3-3 3M18 15V9a3 3 0 0 0-3-3h-3m3-3-3 3 3 3"
+                                    />
+                                </svg>
+                                Compare commits
+                            </button>
+                            <span id="pick-prompt" role="status"></span>
+                            <button id="cancel-compare" hidden>Cancel</button>
+                        </div>
                         <ol id="commits"></ol>
                         <p id="history-message" class="note" role="status"></p>
                         <button id="history-more" hidden>Load more commits</button>
                     </div>
                     <section id="commit-details" aria-label="Commit details" hidden>
-                        <button id="history-back">
-                            <svg viewBox="0 0 24 24" aria-hidden="true">
-                                <path d="M20 12H4m7-7-7 7 7 7" />
-                            </svg>
-                            Back to history
-                        </button>
-                        <div class="commit-info">
+                        <div class="history-actions">
+                            <button id="history-back">
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M20 12H4m7-7-7 7 7 7" />
+                                </svg>
+                                Back to history
+                            </button>
+                            <button id="swap-commits" title="Swap base and target" hidden>
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M4 8h16l-4-4M20 16H4l4 4" />
+                                </svg>
+                                Swap
+                            </button>
+                        </div>
+                        <div id="commit-pair" hidden>
+                            <button id="compare-base"></button>
+                            <button id="compare-target"></button>
+                        </div>
+                        <div id="commit-info" class="commit-info">
                             <p id="commit-message"></p>
                             <p id="commit-author"></p>
                             <p id="commit-id" class="commit-hash"></p>

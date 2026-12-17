@@ -567,12 +567,17 @@ main,
     padding: 0;
 }
 #commits button {
+    scroll-margin-top: 3.5rem;
     display: block;
     width: 100%;
     border-radius: 0;
     padding: 0.625rem 0.875rem;
     border-bottom: 1px solid var(--line);
     font-size: 0.875rem;
+}
+#commits button.pinned {
+    box-shadow: inset 3px 0 var(--accent);
+    background: #24344e;
 }
 .commit-subject {
     display: block;
@@ -604,7 +609,6 @@ main,
     display: none;
 }
 #history-more,
-#history-back,
 #commit-retry {
     width: 100%;
     justify-content: center;
@@ -612,17 +616,58 @@ main,
     font-size: 0.875rem;
     font-weight: 600;
 }
-#history-back {
+.history-actions {
     position: sticky;
     top: 0;
     z-index: 1;
-    justify-content: flex-start;
-    border-radius: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     border-bottom: 1px solid var(--line);
     background: #15181f;
+    font-size: 0.8125rem;
+    font-weight: 600;
 }
-#history-back:hover {
-    background: #242c3a;
+#history-list:has(#commits:empty) .history-actions {
+    display: none;
+}
+.history-actions button {
+    color: var(--accent);
+    padding-inline: 0.75rem;
+    border-radius: 0;
+}
+#history-back,
+#compare-commits {
+    flex: 1;
+}
+#pick-prompt {
+    padding-inline-start: 0.875rem;
+}
+#pick-prompt .commit-hash {
+    display: block;
+    font-size: 0.75rem;
+}
+#commit-pair button {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 3rem 1fr auto;
+    padding-inline: 0.875rem;
+    gap: 0.125rem 0.5rem;
+    border-radius: 0;
+    font-size: 0.8125rem;
+}
+#commit-pair .role {
+    color: var(--muted);
+}
+#commit-pair .commit-subject {
+    grid-column: 1 / 3;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+#commit-pair .arrow {
+    grid-column: 3;
+    grid-row: 1 / 3;
 }
 .commit-info {
     padding: 0.875rem;

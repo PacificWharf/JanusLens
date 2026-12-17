@@ -499,24 +499,34 @@ async function compareTrees(
 }
 
 /**
- * List paths changed by one commit in the configured working tree's current history.
+ * List the net changes from a chosen base or the first parent to a reachable commit.
  *
  * @param root - Configured working-tree root.
  * @param hash - Full commit ID from the history list.
- * @param query - Request parameters, checked before invoking Git.
- * @returns The commit, comparison parent and files, or an explicit request error.
+ * @param query - Optional full base commit ID.
+ * @returns The target hash, explicit base or default parent, and changed files.
  */
 export async function commitFiles(
     root: string,
     hash: unknown,
     query: Record<string, unknown> = {}
 ) {
-    if (typeof hash !== 'string' || !objectId.test(hash) || Object.keys(query).length) {
-        return { status: 400, error: 'Expected a full commit ID from history without parameters.' }
+    const { base } = query
+    if (
+        typeof hash !== 'string' ||
+        !objectId.test(hash) ||
+        Object.keys(query).some((key) => key !== 'base') ||
+        (base !== undefined && (typeof base !== 'string' || !objectId.test(base)))
+    ) {
+        return {
+            status: 400,
+            error: 'Expected a full commit ID and an optional full base commit ID.'
+        }
     }
-    const result = await compareTrees(root, hash, undefined, true)
+    const result = await compareTrees(root, hash, base, true)
     if (result.status !== undefined) return { status: result.status, error: result.error }
-    return { hash, parent: result.parent, files: parseCommitFiles(result.output) }
+    const files = parseCommitFiles(result.output)
+    return base === undefined ? { hash, parent: result.parent, files } : { hash, base, files }
 }
 
 /**

@@ -380,6 +380,58 @@ describe('Express development server', () => {
         )
     })
 
+    test('lists net changes between two commits in either direction', async () => {
+        const root = emptyRepository(join(sandbox.path, 'net'))
+        const put = (name: string, text: string) => writeFileSync(join(root, name), text)
+        put('old', 'original\n')
+        put('restored', 'same')
+        const first = commitFixture(root)
+        renameSync(join(root, 'old'), join(root, 'new name'))
+        put('restored', 'temporary')
+        put('added', 'one\n')
+        commitFixture(root)
+        put('restored', 'same')
+        put('added', 'one\ntwo\n')
+        const last = commitFixture(root)
+        put('added', 'working copy')
+        const url = await serveRepositories([root])
+        const [entry] = await repositories(url)
+        const files = async (base: string, target: string) => {
+            const response = await fetch(`${url}/${entry.id}/history/${target}/files?base=${base}`)
+            expect(response.status).toBe(200)
+            return response.json()
+        }
+        expect(await files(first, last)).toEqual({
+            hash: last,
+            base: first,
+            files: [
+                { path: 'added', change: 'added', additions: 2, deletions: 0 },
+                {
+                    path: 'new name',
+                    originalPath: 'old',
+                    change: 'renamed',
+                    additions: 0,
+                    deletions: 0
+                }
+            ]
+        })
+        expect(await files(last, first)).toEqual({
+            hash: first,
+            base: last,
+            files: [
+                { path: 'added', change: 'deleted', additions: 0, deletions: 2 },
+                {
+                    path: 'old',
+                    originalPath: 'new name',
+                    change: 'renamed',
+                    additions: 0,
+                    deletions: 0
+                }
+            ]
+        })
+        expect(await files(first, first)).toEqual({ hash: first, base: first, files: [] })
+    })
+
     test('compares latest, selected and explicit commits in the requested direction', async () => {
         const root = emptyRepository(join(sandbox.path, 'versions'))
         const path = process.platform === 'win32' ? '-雪 #.ts' : ':(glob)\t雪\n*.ts'
@@ -549,12 +601,16 @@ describe('Express development server', () => {
         expect((await fetch(`${diff}?path=working`)).status).toBe(404)
         expect((await fetch(endpoint)).status).toBe(404)
         writeFileSync(join(root, 'working'), 'here\n')
-        commitFixture(root)
+        const current = commitFixture(root)
+        const files = `${history}/${current}/files`
+        expect((await fetch(`${files}?base=${hash}`)).status).toBe(404)
+        expect((await fetch(`${files}?base=${current}&base=${current}`)).status).toBe(400)
         expect((await fetch(endpoint)).status).toBe(404)
         expect((await fetch(`${diff}?path=missing`)).status).toBe(404)
         expect((await fetch(`${diff}?path=working&base=${hash}`)).status).toBe(404)
         expect((await fetch(`${history}/${hash}/diff?path=working`)).status).toBe(404)
         for (const revision of ['HEAD', 'HEAD~1', '--all', hash.slice(0, 7), `${hash}^`]) {
+            expect((await fetch(`${files}?base=${revision}`)).status).toBe(400)
             expect((await fetch(`${history}/${revision}/files`)).status).toBe(400)
             expect((await fetch(`${history}/${revision}/diff?path=working`)).status).toBe(400)
             expect((await fetch(`${diff}?path=working&base=${revision}`)).status).toBe(400)
@@ -1147,6 +1203,112 @@ describe('Express development server', () => {
                         find('#diff .addition .diff-text').textContent !== 'same' ||
                         find('#tools').scrollWidth > find('#tools').clientWidth ||
                         !find('#more').offsetWidth) throw Error('Incorrect mobile root comparison')
+                    finish('passed')
+                }
+                run()
+            `
+            )
+        }, 15000)
+
+        test('selects two commits across History pages, swaps them and changes either endpoint', async () => {
+            const root = emptyRepository(join(sandbox.path, 'pairs'))
+            const commit = (value: string) => {
+                writeFileSync(join(root, 'file.txt'), value)
+                return commitFixture(root)
+            }
+            const first = commit('first')
+            const second = commit('second')
+            const third = commit('third')
+            const base = new URL(await serveRepositories([root])).origin
+            await runBrowser(
+                base,
+                `
+                const frame = document.querySelector('iframe')
+                frame.width = 320
+                frame.height = 600
+                const find = selector => frame.contentDocument.querySelector(selector)
+                const wait = async ready => {
+                    while (!ready()) await new Promise(resolve => setTimeout(resolve, 25))
+                }
+                const run = async () => {
+                    await wait(() => find('#sidebar')?.inert && find('#sidebar-name').textContent === 'pairs')
+                    const request = frames[0].fetch.bind(frames[0])
+                    let delayNext = false
+                    let release
+                    frames[0].fetch = async (url, options) => {
+                        const api = new URL(url, location.origin)
+                        if (api.pathname.endsWith('/history')) api.searchParams.set('limit', '2')
+                        if (api.pathname.endsWith('/files') && delayNext) {
+                            delayNext = false
+                            const response = await request(api)
+                            return new Promise(resolve => { release = () => resolve(response) })
+                        }
+                        return request(api, options)
+                    }
+                    const row = hash => find('#commits button[value="' + hash + '"]')
+                    const file = () => find('#commit-files button')
+                    const click = id => find('#' + id).click()
+                    const checkPair = async (base, target) => {
+                        await wait(file)
+                        if (find('#compare-base .commit-hash').textContent !== base.slice(0, 9) ||
+                            find('#compare-target .commit-hash').textContent !== target.slice(0, 9) ||
+                            find('#history').scrollWidth > find('#history').clientWidth)
+                            throw Error('Incorrect comparison header')
+                    }
+                    const checkDiff = async (before, after) => {
+                        await wait(() => find('#diff .addition'))
+                        if (find('#diff .deletion .diff-text').textContent !== before ||
+                            find('#diff .addition .diff-text').textContent !== after)
+                            throw Error('Wrong diff direction')
+                    }
+                    click('toggle')
+                    click('history-mode')
+                    await wait(() => row('${third}'))
+                    click('compare-commits')
+                    row('${third}').click()
+                    click('history-more')
+                    await wait(() => row('${first}'))
+                    if (!find('#pick-prompt').textContent.includes('target')) throw Error('Lost base')
+                    row('${first}').click()
+                    await checkPair('${third}', '${first}')
+                    file().click()
+                    await checkDiff('third', 'first')
+                    if (!find('#sidebar').inert) throw Error('Drawer stayed open')
+                    click('toggle')
+                    click('swap-commits')
+                    await checkPair('${first}', '${third}')
+                    await checkDiff('third', 'first')
+                    file().click()
+                    await checkDiff('first', 'third')
+                    frame.width = 1280
+                    await wait(() => !find('#sidebar').inert)
+                    click('compare-base')
+                    row('${second}').click()
+                    await checkPair('${second}', '${third}')
+                    if (file().getAttribute('aria-current') === 'true') throw Error('Stale selection')
+                    file().click()
+                    await checkDiff('second', 'third')
+                    click('compare-target')
+                    row('${first}').click()
+                    await checkPair('${second}', '${first}')
+                    file().click()
+                    await checkDiff('second', 'first')
+                    delayNext = true
+                    click('swap-commits')
+                    await wait(() => release)
+                    click('history-back')
+                    click('compare-commits')
+                    row('${third}').click()
+                    click('cancel-compare')
+                    row('${first}').click()
+                    await wait(file)
+                    release()
+                    await new Promise(resolve => setTimeout(resolve, 50))
+                    if (!find('#commit-pair').hidden || find('#commit-files .change').textContent !== 'Added')
+                        throw Error('Stale pair replaced root details')
+                    click('gear')
+                    click('refresh')
+                    await checkDiff('second', 'first')
                     finish('passed')
                 }
                 run()

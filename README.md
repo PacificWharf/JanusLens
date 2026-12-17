@@ -221,9 +221,18 @@ Untracked files appear as additions in both working-tree comparisons. Before the
 Git-detected renames show both paths. Ignored untracked files and unresolved conflicts have an
 explanation in Diff. Use Source to inspect their working files.
 
-In **History**, the arrow points from the parent to the selected commit. Merges use the first parent
-and the initial commit starts from **Empty tree**. Edits and new commits leave this diff in place.
-Open a file in **Explorer** or **Changes** to return to working files and checkpoint controls.
+In **History**, opening one commit compares it with its first parent. The initial commit starts from
+**Empty tree**.
+
+To compare any two commits, choose **Compare commits** in History. Select the **base** first, then
+the **target**. You can load older pages between selections. The list shows the net changes from
+base to target. A file edited and then restored to its original contents drops out of the list if
+its path and mode also match.
+
+Choose **Swap** to reverse direction, or tap **Base** or **Target** to replace just that commit.
+Select a file to open its diff. The arrow above the diff shows the direction of the open comparison.
+Changing the list or making new commits leaves that diff in place. Open a file in **Explorer** or
+**Changes** to return to working files and checkpoint controls.
 
 JanusLens compares raw Git contents with files on disk. Line endings or Git filters can produce
 differences from command-line diffs.
@@ -454,13 +463,15 @@ the files it changed. The response identifies the comparison parent and includes
 renames. Addition and deletion counts are null for binary files, symlinks and submodules. Merges
 show what changed on the receiving branch compared with its previous tip. A first commit shows all
 files as additions. If the parent is missing from the local history, the API returns an error
-explaining why the comparison is unavailable.
+explaining why the comparison is unavailable. Add `?base=<full-commit-hash>` to compare directly
+from a chosen commit to `:hash`. The response then identifies the starting commit as `base` instead
+of `parent`.
 
 To retrieve the two versions of a changed file, use
 `GET /api/repositories/:id/history/latest/diff?path=README.md`. Replace `latest` with a full commit
 hash to inspect an earlier commit. By default the comparison starts at the first parent. Add
 `&base=<full-commit-hash>` to choose a different starting point. Use the new path for renames and
-the previous path for deletions. Only the API currently supports choosing both commits.
+the previous path for deletions.
 
 See the
 [repository API documentation](https://github.com/PacificWharf/JanusLens/blob/main/DEVELOPMENT.md#repository-inspection)
@@ -486,10 +497,10 @@ architecture, development conventions and testing instructions.
 
 ## Future work
 
-The [roadmap](https://github.com/PacificWharf/JanusLens/blob/main/ROADMAP.md) includes choosing two
-commits to compare in History, review annotations, bulk review, previous and next file navigation,
-browser-based configuration editing and in-memory diagnostics. `januslens logs` and
-`januslens monitor` appear in help as planned commands and are not implemented.
+The [roadmap](https://github.com/PacificWharf/JanusLens/blob/main/ROADMAP.md) includes review
+annotations, bulk review, previous and next file navigation, browser-based configuration editing and
+in-memory diagnostics. `januslens logs` and `januslens monitor` appear in help as planned commands
+and are not implemented.
 
 Other possibilities include search, checkpoint history, a commit graph and feedback export for
 coding agents.

@@ -9,7 +9,7 @@ type Repository = ReturnType<typeof describeRepository> & { id: string }
 type Status = ReturnType<typeof parseStatus> & Repository
 type FileChange = Status['files'][number]
 type Commit = ReturnType<typeof parseHistory>[number]
-type HistoryRange = { base: string | null; target: string }
+type HistoryRange = { base: string | null; target: string; explicit: boolean }
 const states = ['staged', 'unstaged', 'untracked', 'conflicted'] as const
 
 /**
@@ -102,6 +102,7 @@ const renderCommit = (
     const { subject, hash, author, date } = commit
     const row = document.createElement('li')
     const button = document.createElement('button')
+    button.value = hash
     button.setAttribute('aria-controls', 'commit-details')
     button.addEventListener('click', () => open(commit, button))
     const meta = label('commit-meta', '')
@@ -943,6 +944,7 @@ const startViewer = async () => {
         const mode = historical ? 'history' : comparison.value
         const query = new URLSearchParams({ path })
         if (!historical) query.set('mode', mode)
+        else if (historical.explicit && historical.base) query.set('base', historical.base)
         const endpoint = historical
             ? `history/${encodeURIComponent(historical.target)}/diff`
             : 'diff'
@@ -1265,7 +1267,10 @@ const startViewer = async () => {
             button.setAttribute('aria-current', String(!historical && button.dataset.file === path))
         }
         for (const button of commitFiles.querySelectorAll('button')) {
-            const selected = historical?.target === button.dataset.commit && button.value === path
+            const selected =
+                historical?.target === button.dataset.commit &&
+                (historical?.base ?? '') === button.dataset.base &&
+                button.value === path
             button.setAttribute('aria-current', String(selected))
         }
     }
@@ -1371,40 +1376,55 @@ const startViewer = async () => {
     const moreCommits = element('history-more') as HTMLButtonElement
     const commitDetails = element('commit-details')
     const backToHistory = element('history-back')
+    const compareCommits = element('compare-commits')
+    const cancelCompare = element('cancel-compare')
+    const swapCommits = element('swap-commits')
+    const commitPair = element('commit-pair')
+    const pickPrompt = element('pick-prompt')
     const commitSummary = element('commit-summary')
     const retryCommit = element('commit-retry')
     let commitRequest: AbortController | undefined
     let historyScroll = 0
     let selectedRow: HTMLButtonElement | undefined
-    const loadCommitFiles = async ({ hash, parents }: Commit) => {
+    const loadCommitFiles = async ({ hash, parents }: Commit, from?: Commit) => {
         commitRequest?.abort()
         commitRequest = new AbortController()
         const { signal } = commitRequest
+        commitFiles.replaceChildren()
         retryCommit.hidden = true
         commitSummary.textContent = 'Loading changed files…'
         try {
-            const url = `/api/repositories/${encodeURIComponent(repoId)}/history/${encodeURIComponent(hash)}/files`
+            const query = from ? `?base=${encodeURIComponent(from.hash)}` : ''
+            const url = `/api/repositories/${encodeURIComponent(repoId)}/history/${encodeURIComponent(hash)}/files${query}`
             const data = await getJSON(url, signal)
             if (signal.aborted) return
+            const base = from?.hash ?? parents[0] ?? null
             if (
                 data.hash !== hash ||
-                data.parent !== (parents[0] ?? null) ||
+                (from ? data.base : data.parent) !== base ||
                 !Array.isArray(data.files)
             )
                 throw new Error('Unexpected changed files response.')
-            const base = parents.length > 1 ? 'First parent' : 'Parent'
-            element('commit-base').textContent = data.parent
-                ? `${base} · ${data.parent.slice(0, 9)}`
-                : 'Root commit'
+            if (!from) {
+                const parent = parents.length > 1 ? 'First parent' : 'Parent'
+                element('commit-base').textContent = base
+                    ? `${parent} · ${base.slice(0, 9)}`
+                    : 'Root commit'
+            }
             const rows = document.createDocumentFragment()
-            const range = { base: data.parent, target: hash }
+            const range = { base, target: hash, explicit: !!from }
             for (const file of data.files) {
                 const row = renderCommitFile(file)
                 const button = row.querySelector('button')!
                 button.dataset.commit = hash
+                button.dataset.base = base ?? ''
                 button.setAttribute(
                     'aria-current',
-                    String(historical?.target === hash && selection === file.path)
+                    String(
+                        historical?.target === hash &&
+                            historical.base === base &&
+                            selection === file.path
+                    )
                 )
                 button.addEventListener('click', () => openFile(button.value, range))
                 rows.append(row)
@@ -1420,11 +1440,92 @@ const startViewer = async () => {
             retryCommit.hidden = false
         }
     }
+    const closeCommit = () => {
+        commitRequest?.abort()
+        retryCommit.onclick = null
+        swapCommits.onclick = null
+        commitFiles.replaceChildren()
+        commitDetails.hidden = true
+        historyList.hidden = false
+    }
+    const returnToHistory = () => {
+        closeCommit()
+        historyPanel.scrollTop = historyScroll
+        const focusTarget = selectedRow ?? element('history-mode')
+        focusTarget.focus({ preventScroll: true })
+        selectedRow = undefined
+    }
+    backToHistory.addEventListener('click', returnToHistory)
+
+    let picking: { side: 'base' | 'target'; other?: Commit } | undefined
+    const pickCommit = (choice?: typeof picking) => {
+        picking = choice
+        compareCommits.hidden = !!choice
+        cancelCompare.hidden = !choice
+        pickPrompt.replaceChildren()
+        if (choice) {
+            pickPrompt.append(`Choose ${choice.side} commit`)
+            if (choice.other) {
+                const fixed = choice.side === 'base' ? 'Target' : 'Base'
+                pickPrompt.append(
+                    label('commit-hash', `${fixed} · ${choice.other.hash.slice(0, 9)}`)
+                )
+            }
+        }
+        for (const row of commits.querySelectorAll('button'))
+            row.classList.toggle('pinned', row.value === choice?.other?.hash)
+    }
+    compareCommits.addEventListener('click', () => {
+        pickCommit({ side: 'base' })
+        cancelCompare.focus({ preventScroll: true })
+    })
+    cancelCompare.addEventListener('click', () => {
+        pickCommit()
+        compareCommits.focus({ preventScroll: true })
+    })
+    const showPair = (base: Commit, targetCommit: Commit) => {
+        const endpoint = (side: 'base' | 'target', commit: Commit, other: Commit) => {
+            const button = element(`compare-${side}`)
+            button.title = `Change ${side} commit · ${commit.hash}`
+            button.replaceChildren(
+                label('role', capitalize(side)),
+                label('commit-hash', commit.hash.slice(0, 9)),
+                label('commit-subject', commit.subject || '(No subject)'),
+                label('arrow', '')
+            )
+            button.onclick = () => {
+                returnToHistory()
+                pickCommit({ side, other })
+            }
+        }
+        endpoint('base', base, targetCommit)
+        endpoint('target', targetCommit, base)
+        swapCommits.onclick = () => showPair(targetCommit, base)
+        retryCommit.onclick = () => loadCommitFiles(targetCommit, base)
+        historyPanel.scrollTop = 0
+        void loadCommitFiles(targetCommit, base)
+    }
     const openCommit = (commit: Commit, button: HTMLButtonElement) => {
+        if (picking && !picking.other) {
+            pickCommit({ side: 'target', other: commit })
+            return
+        }
         selectedRow = button
         historyScroll = historyPanel.scrollTop
         historyList.hidden = true
         commitDetails.hidden = false
+        commitPair.hidden = !picking
+        swapCommits.hidden = !picking
+        element('commit-info').hidden = !!picking
+        historyPanel.scrollTop = 0
+        backToHistory.focus({ preventScroll: true })
+        if (picking?.other) {
+            const { side, other } = picking
+            pickCommit()
+            if (side === 'base') showPair(commit, other)
+            else showPair(other, commit)
+            return
+        }
         const message = commit.message.trimEnd() || '(No message)'
         const title = message.split('\n', 1)[0]
         element('commit-message').replaceChildren(
@@ -1436,24 +1537,8 @@ const startViewer = async () => {
         element('commit-id').textContent = commit.hash
         element('commit-base').textContent = ''
         retryCommit.onclick = () => loadCommitFiles(commit)
-        historyPanel.scrollTop = 0
-        backToHistory.focus({ preventScroll: true })
         void loadCommitFiles(commit)
     }
-    const closeCommit = () => {
-        commitRequest?.abort()
-        retryCommit.onclick = null
-        commitFiles.replaceChildren()
-        commitDetails.hidden = true
-        historyList.hidden = false
-    }
-    backToHistory.addEventListener('click', () => {
-        closeCommit()
-        historyPanel.scrollTop = historyScroll
-        const focusTarget = selectedRow ?? element('history-mode')
-        focusTarget.focus({ preventScroll: true })
-        selectedRow = undefined
-    })
     let historyRequest: AbortController | undefined
     let cursor: string | null = null
     const resetHistory = (keepDetails = false) => {
@@ -1461,6 +1546,7 @@ const startViewer = async () => {
         historyRequest = undefined
         cursor = null
         commits.replaceChildren()
+        pickCommit()
         selectedRow = undefined
         historyScroll = 0
         if (!keepDetails) closeCommit()

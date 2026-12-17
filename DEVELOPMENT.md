@@ -562,13 +562,18 @@ returns a null `head`, an empty list and a null cursor.
 
 `GET /api/repositories/:id/history/:hash/files` returns `hash`, `parent` and `files`. Supply the
 full lowercase commit ID from the history list. Reject revision expressions, abbreviated hashes and
-unexpected query parameters with 400. Return 404 if the commit is unavailable or no longer reachable
-from the current `HEAD`.
+unexpected query parameters with 400. Return 404 if either selected commit is unavailable or no
+longer reachable from the current `HEAD`.
 
-- Compare against the first parent, including for merges. This shows what the merge brought into the
-  receiving branch. For a genuine root commit, return `parent: null` and list additions against an
-  empty tree. Read the parent from the raw commit header because Git may hide it at a shallow
-  boundary. Return 409 if that parent is unavailable locally. Never fetch missing history.
+- By default compare against the first parent, including for merges. This shows what the merge
+  brought into the receiving branch. For a genuine root commit, return `parent: null` and list
+  additions against an empty tree. Read the parent from the raw commit header because Git may hide
+  it at a shallow boundary. Return 409 if that parent is unavailable locally. Never fetch missing
+  history.
+- With `?base=<full-commit-hash>`, return `hash`, `base` and `files`. Compare the two trees directly
+  in the requested direction, even when the base is newer. Check both IDs against the same captured
+  tip. Equal trees yield an empty list. Do not accumulate changes across intervening commits or
+  substitute a common ancestor.
 - Compare committed trees only. Each file has a repository-relative `path`, a `change` using the
   status API vocabulary, and `additions` and `deletions` counts. Renames include `originalPath`.
   Exclude entries when either path falls inside the private certificate directory.
@@ -674,8 +679,8 @@ repository.
 ### Historical file comparisons (implemented)
 
 `GET /api/repositories/:id/history/:target/diff?path=src/cli.ts` returns one comparison using
-committed versions only. History opens a changed file against the selected commit's first parent or
-the empty tree. Choosing two commits independently in the workspace remains planned.
+committed versions only. History opens a changed file against the selected commit's first parent,
+the empty tree or an explicitly selected base.
 
 - Use `latest` to select the current tip or pass a full lowercase commit hash from history. Omit
   `base` for the [first-parent and root rules](#files-changed-by-a-commit). An optional `base` takes
@@ -910,6 +915,12 @@ the comparison parent, explicitly labeling the first parent for merges. Show pat
 rename origins and available line counts, including zero. Render all Git text as text. Keep the
 drawer and active document open until the user selects a changed file.
 
+**Compare commits** uses the same paginated list. Choose a base, then a target. Keep the first
+choice visible while browsing older pages. Show the two roles, abbreviated hashes and subjects above
+the changed files. Allow replacing either choice or swapping the direction. Cancel returns to
+ordinary commit browsing. Abort obsolete file lists and keep selections local to the active
+repository. A new tip resets a pending choice and preserves an open comparison.
+
 **Back to history** cancels any pending file request and restores the loaded pages, scroll position
 and keyboard focus. A live tip change refreshes the list while leaving open commit details in place.
 In that case Back shows the newest page.
@@ -958,7 +969,10 @@ Selecting a changed file in **History** closes the mobile drawer and opens the e
 Request the full commit ID and exact path. Verify the returned path, target and base against the
 selection. Show the abbreviated base → target IDs, using **Empty tree** for a root. Use the commit's
 change type and rename paths. Keep the comparison fixed during live updates and request the same
-commit on manual refresh. Report unavailable history without falling back to working files.
+commit on manual refresh. For two chosen commits, pass the same explicit base when requesting the
+list and each file diff. Match the selected file by both revisions and path. Changing the sidebar
+comparison alone must leave the displayed document intact. Report unavailable history without
+falling back to working files.
 
 Historical diffs are read-only. Keep working-file controls and checkpoints separate while review
 semantics for history remain open. Preserve the saved working path and comparison preference. Select
