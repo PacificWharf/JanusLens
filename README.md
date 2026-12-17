@@ -440,6 +440,13 @@ commits by default. Use `?limit=10` for a smaller page and pass the URL-encoded 
 `cursor` for the next page. A null cursor means you've reached the end. If `HEAD` changes between
 pages, start again without a cursor.
 
+Use a commit's full `hash` from that list in `GET /api/repositories/:id/history/:hash/files` to see
+the files it changed. The response identifies the comparison parent and includes both paths for
+renames. Addition and deletion counts are null for binary files, symlinks and submodules. Merges
+show what changed on the receiving branch compared with its previous tip. A first commit shows all
+files as additions. If the parent is missing from the local history, the API returns an error
+explaining why the comparison is unavailable.
+
 See the
 [repository API documentation](https://github.com/PacificWharf/JanusLens/blob/main/DEVELOPMENT.md#repository-inspection)
 for parameters, response fields and limits.

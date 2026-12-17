@@ -232,14 +232,19 @@ export async function readBlob(root: string, id: string, limit: number) {
     return stdout
 }
 
-// Only use an object ID resolved by Git in the configured working tree as a revision.
+// Pin the current tip before traversing its history.
 const currentHead = async (root: string) => {
-    const { stdout } = await execute(
+    const result = await execute(
         'git',
         [...gitArgs(root), 'rev-parse', '--verify', '--quiet', 'HEAD'],
         gitOptions()
-    )
-    const head = stdout.trim()
+    ).catch((error) => {
+        // rev-parse --verify --quiet exits 1 on an unborn branch.
+        if (error.code === 1) return null
+        throw error
+    })
+    if (!result) return null
+    const head = result.stdout.trim()
     if (!objectId.test(head)) throw new Error('Invalid HEAD.')
     return head
 }
@@ -286,11 +291,7 @@ export async function commitHistory(root: string, query: Record<string, unknown>
     if (cursor !== undefined && (!position || !objectId.test(position[1]) || offset > 2147483647)) {
         return { status: 400, error: 'Invalid history cursor.' }
     }
-    const head = await currentHead(root).catch((error) => {
-        // rev-parse --verify --quiet exits 1 on an unborn branch.
-        if (error.code === 1) return null
-        throw error
-    })
+    const head = await currentHead(root)
     if (position && position[1] !== head) {
         return { status: 409, error: 'HEAD changed. Reload history from the first page.' }
     }
@@ -327,6 +328,148 @@ export async function commitHistory(root: string, query: Record<string, unknown>
 }
 
 /**
+ * Pair Git's raw change records with the following numstat records, in the same order.
+ *
+ * @param output - NUL-delimited diff-tree output without a commit header.
+ * @returns Changed paths, change types and line counts where meaningful.
+ */
+export function parseCommitFiles(output: string) {
+    const records = output.split('\0')
+    const invalid = new Error('Invalid Git commit file list.')
+    if (records.pop() !== '') throw invalid
+    const entries = []
+    let i = 0
+    const take = () => {
+        if (i >= records.length) throw invalid
+        i += 1
+        return records[i - 1]
+    }
+    while (records[i]?.startsWith(':')) {
+        const [oldMode, newMode, , , code] = take().slice(1).split(' ')
+        const change = changes[code?.[0]]
+        if (!change) throw invalid
+        const paired = change === 'renamed' || change === 'copied'
+        const originalPath = paired ? take() : undefined
+        const path = take()
+        if (!path || (paired && !originalPath)) throw invalid
+        const regular = [oldMode, newMode].every(
+            (mode) => mode === '000000' || mode.startsWith('100')
+        )
+        entries.push({ path, originalPath, change, regular })
+    }
+    const files = entries.map(({ path, originalPath, change, regular }) => {
+        // Only the first two tabs delimit counts. Filenames may contain tabs and newlines.
+        const counts = /^(\d+|-)\t(\d+|-)\t(.*)$/s.exec(take())
+        if (!counts || (counts[1] === '-') !== (counts[2] === '-')) throw invalid
+        if (originalPath) {
+            if (counts[3] || take() !== originalPath || take() !== path) throw invalid
+        } else if (counts[3] !== path) throw invalid
+        const counted = regular && counts[1] !== '-'
+        return {
+            path,
+            originalPath,
+            change,
+            additions: counted ? Number(counts[1]) : null,
+            deletions: counted ? Number(counts[2]) : null
+        }
+    })
+    if (i !== records.length) throw invalid
+    return files
+}
+
+// A full object ID alone does not prove that a commit belongs to the current history.
+const reachableCommit = async (root: string, hash: string) => {
+    const head = await currentHead(root)
+    if (!head || hash.length !== head.length) return false
+    if (hash === head) return true
+    try {
+        const { stdout } = await execute(
+            'git',
+            [...gitArgs(root), 'merge-base', hash, head],
+            gitOptions()
+        )
+        return stdout.trim() === hash
+    } catch (error) {
+        // No common ancestor, unknown object or non-commit.
+        const { code } = error as { code?: number }
+        if (code === 1 || code === 128) return false
+        throw error
+    }
+}
+
+/**
+ * List paths changed by one commit in the configured working tree's current history.
+ *
+ * @param root - Configured working-tree root.
+ * @param hash - Full commit ID from the history list.
+ * @param query - Request parameters, checked before invoking Git.
+ * @returns The commit, comparison parent and files, or an explicit request error.
+ */
+export async function commitFiles(
+    root: string,
+    hash: unknown,
+    query: Record<string, unknown> = {}
+) {
+    if (typeof hash !== 'string' || !objectId.test(hash) || Object.keys(query).length) {
+        return { status: 400, error: 'Expected a full commit ID from history without parameters.' }
+    }
+    if (!(await reachableCommit(root, hash))) {
+        return { status: 404, error: 'Commit not found in the current history.' }
+    }
+
+    const args = gitArgs(root)
+    const options = gitOptions()
+    // Read the original headers. Git log hides parents at a shallow boundary.
+    const { stdout: commit } = await execute('git', [...args, 'cat-file', 'commit', hash], options)
+    // The first parent records the receiving branch before a merge.
+    const header = commit.split('\n\n', 1)[0]
+    const parent = /^parent (.*)$/m.exec(header)?.[1] ?? null
+    if (parent !== null && (!objectId.test(parent) || parent.length !== hash.length)) {
+        throw new Error('Invalid commit parent.')
+    }
+    const comparison = await execute(
+        'git',
+        [
+            ...args,
+            'diff-tree',
+            '-r',
+            '--no-commit-id',
+            '--raw',
+            '--numstat',
+            '-z',
+            '--find-renames',
+            '--no-ext-diff',
+            '--no-textconv',
+            '--no-color',
+            '--ignore-submodules=none',
+            parent ?? '--root',
+            hash,
+            '--'
+        ],
+        { ...options, encoding: 'buffer' }
+    ).catch(async (error) => {
+        if (!parent || error.code !== 128) throw error
+        // Only probe for a missing parent after a failure. Other Git errors must still surface.
+        const missing = await execute('git', [...args, 'cat-file', '-e', parent], options).then(
+            () => false,
+            (failure) => failure.code === 1
+        )
+        if (!missing) throw error
+        return null
+    })
+    if (!comparison) {
+        return {
+            status: 409,
+            error: 'Parent commit unavailable. Check for incomplete local history.'
+        }
+    }
+    const files = parseCommitFiles(
+        new TextDecoder('utf-8', { fatal: true }).decode(comparison.stdout)
+    )
+    return { hash, parent, files }
+}
+
+/**
  * Inspect the exact path at the current tip, even for a clean working tree.
  * Distinguish an absent file from a blob we cannot safely inspect.
  *
@@ -339,6 +482,7 @@ export async function committedFile(root: string, path: string, limit: number) {
     const args = gitArgs(root)
     const options = gitOptions()
     const head = await currentHead(root)
+    if (!head) throw new Error('No committed version.')
     const { stdout: entry } = await execute(
         'git',
         [...args, '--literal-pathspecs', 'ls-tree', '-z', head, '--', path],

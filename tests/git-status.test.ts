@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals'
-import { parseHistory, parseStatus } from '../src/git-status.ts'
+import { parseCommitFiles, parseHistory, parseStatus } from '../src/git-status.ts'
 
 const head = 'a'.repeat(40)
 const modes = '100644 100644 100644'
@@ -38,6 +38,66 @@ describe('Git commit history', () => {
         expect(() => parseHistory(`${record.replace(head, 'HEAD')}\0`)).toThrow(
             'Invalid Git commit'
         )
+    })
+})
+
+describe('Git commit file lists', () => {
+    const raw = (code: string, mode = '100644') => `:100644 ${mode} ${head} ${head} ${code}`
+
+    test('pairs unusual paths and rename records with their exact counts', () => {
+        const path = ':first\t雪\n'
+        const from = '-from\n'
+        const to = ' to\t'
+        const records = [
+            raw('M'),
+            path,
+            raw('R080'),
+            from,
+            to,
+            `12\t3\t${path}`,
+            '0\t0\t',
+            from,
+            to,
+            ''
+        ]
+        expect(parseCommitFiles(records.join('\0'))).toEqual([
+            { path, change: 'modified', additions: 12, deletions: 3 },
+            { path: to, originalPath: from, change: 'renamed', additions: 0, deletions: 0 }
+        ])
+    })
+
+    test('omits line counts for binary files, symlinks and submodules', () => {
+        const records = [
+            raw('M'),
+            'image',
+            raw('T', '120000'),
+            'link',
+            raw('T', '160000'),
+            'module',
+            '-\t-\timage',
+            '1\t1\tlink',
+            '1\t1\tmodule',
+            ''
+        ]
+        const counts = { additions: null, deletions: null }
+        expect(parseCommitFiles(records.join('\0'))).toMatchObject([
+            { path: 'image', change: 'modified', ...counts },
+            { path: 'link', change: 'type-changed', ...counts },
+            { path: 'module', change: 'type-changed', ...counts }
+        ])
+    })
+
+    test('distinguishes an empty comparison from missing or mismatched records', () => {
+        expect(parseCommitFiles('')).toEqual([])
+        for (const records of [
+            [raw('M'), 'a'],
+            [raw('M'), 'a', '1\t2\tb'],
+            [raw('M'), 'a', '-\t2\ta'],
+            [raw('R100'), 'a', 'b', '0\t0\t', 'b', 'a'],
+            ['1\t1\tmissing']
+        ]) {
+            expect(() => parseCommitFiles([...records, ''].join('\0'))).toThrow('Invalid Git')
+        }
     })
 })
 

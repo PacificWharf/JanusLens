@@ -553,10 +553,29 @@ returns a null `head`, an empty list and a null cursor.
   `date`, `subject` and full `message`. Treat all text as untrusted data.
 - Resolve the tip locally on every request. The cursor carries the previous tip and offset. If the
   tip changed, return 409 and ask the caller to restart at the first page. Reject malformed or
-  unsupported parameters with 400. Never pass a client-supplied revision to Git.
+  unsupported parameters with 400. The history list never accepts a client-supplied revision.
 - Read one extra record to determine whether more commits exist. Use bounded, NUL-delimited
   `git log` output without patches, notes, signature verification or external diff helpers. Listing
   history does not choose a merge parent for comparisons.
+
+### Files changed by a commit
+
+`GET /api/repositories/:id/history/:hash/files` returns `hash`, `parent` and `files`. Supply the
+full lowercase commit ID from the history list. Reject revision expressions, abbreviated hashes and
+unexpected query parameters with 400. Return 404 if the commit is unavailable or no longer reachable
+from the current `HEAD`.
+
+- Compare against the first parent, including for merges. This shows what the merge brought into the
+  receiving branch. For a genuine root commit, return `parent: null` and list additions against an
+  empty tree. Read the parent from the raw commit header because Git may hide it at a shallow
+  boundary. Return 409 if that parent is unavailable locally. Never fetch missing history.
+- Compare committed trees only. Each file has a repository-relative `path`, a `change` using the
+  status API vocabulary, and `additions` and `deletions` counts. Renames include `originalPath`.
+  Exclude entries when either path falls inside the private certificate directory.
+- Use native `git diff-tree` with rename detection, NUL-delimited raw records and numeric
+  statistics. Match both paths before assigning counts. Preserve zero counts for empty text files
+  and return null counts for Git-reported binary changes, symlinks and submodules. Disable external
+  diff and text conversion helpers. No patches or file contents are returned.
 
 ### Directory listings (implemented)
 
@@ -625,8 +644,8 @@ local Markdown resources. See [Trust and safety](#trust-and-safety).
 Show the selected baseline and target clearly. Preserve the distinction between a missing file and
 an empty file. Present new and deleted files as one-sided changes and show both paths for renames.
 Describe binary changes without decoding arbitrary bytes as text or inventing line counts. A root
-commit or repository without `HEAD` must not crash the viewer. Parent selection for merge commits is
-open.
+commit or repository without `HEAD` must not crash the viewer. Use a merge's first parent when
+showing what the merge introduced. Explain missing history when the baseline is unavailable.
 
 Unified diffs are the primary mobile presentation. Offer an optional side-by-side view on larger
 displays. Both views must agree on content, line numbers and expandable unchanged sections.
@@ -1036,8 +1055,6 @@ implementation details can follow the conventions above.
 - **Diagnostics.** Decide how to select servers for logs and monitoring when several are running.
   Define entry formatting and byte accounting, handling of a single oversized message, error
   deduplication and rate limits, and monitor behavior on unexpected disconnection.
-- **Historical comparisons.** Define parent selection for merges and handling of missing historical
-  baselines.
 - **Review semantics.** Specify checkpoint behavior for historical views, bulk eligibility for
   partially displayed files, note lifecycle, storage limits and quota failures. Preserve the
   displayed-version guarantee in every case.

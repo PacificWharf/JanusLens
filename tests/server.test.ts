@@ -8,7 +8,9 @@ import {
     mkdtempDisposableSync,
     readdirSync,
     readFileSync,
+    renameSync,
     symlinkSync,
+    unlinkSync,
     writeFileSync
 } from 'node:fs'
 import { createServer, type Server } from 'node:http'
@@ -310,6 +312,116 @@ describe('Express development server', () => {
         expect(await failure.json()).toEqual({
             error: 'Git history failed. Check the working tree and server permissions.'
         })
+    })
+
+    test('compares a genuine first commit against an empty tree', async () => {
+        const root = emptyRepository(join(sandbox.path, 'first commit'))
+        writeFileSync(join(root, 'empty'), '')
+        writeFileSync(join(root, 'lines'), 'one\ntwo\n')
+        writeFileSync(join(root, 'picture'), '\0image')
+        commitFixture(root)
+        const url = await serveRepositories([root])
+        const [entry] = await repositories(url)
+        const history = `${url}/${entry.id}/history`
+        const { head } = await (await fetch(history)).json()
+        const response = await fetch(`${history}/${head}/files`)
+        expect(response.status).toBe(200)
+        expect(await response.json()).toEqual({
+            hash: head,
+            parent: null,
+            files: [
+                { path: 'empty', change: 'added', additions: 0, deletions: 0 },
+                { path: 'lines', change: 'added', additions: 2, deletions: 0 },
+                { path: 'picture', change: 'added', additions: null, deletions: null }
+            ]
+        })
+    })
+
+    test('lists just the selected commit with rename paths, counts and binary changes', async () => {
+        const root = emptyRepository(join(sandbox.path, 'file list'))
+        const put = (name: string, text: string) => writeFileSync(join(root, name), text)
+        const originalPath = process.platform === 'win32' ? 'old name' : ' old\nname'
+        const path = process.platform === 'win32' ? '-new 雪' : '-new\t雪'
+        put(originalPath, 'one\ntwo\nthree\n')
+        put('deleted', 'delete\nme\n')
+        put('modified', 'before\n')
+        put('binary', '\0before')
+        commitFixture(root)
+        renameSync(join(root, originalPath), join(root, path))
+        put(path, 'one\ntwo\nfour\n')
+        unlinkSync(join(root, 'deleted'))
+        put('empty', '')
+        put('modified', 'after\nmore\n')
+        put('binary', '\0after')
+        commitFixture(root)
+        put('later', 'later commit\n')
+        commitFixture(root)
+        put('modified', 'working copy\n')
+
+        const url = await serveRepositories([root])
+        const [entry] = await repositories(url)
+        const history = `${url}/${entry.id}/history`
+        const { commits } = await (await fetch(history)).json()
+        const response = await fetch(`${history}/${commits[1].hash}/files`)
+        expect(response.status).toBe(200)
+        expect(response.headers.get('cache-control')).toBe('no-store')
+        const result = await response.json()
+        expect(result.hash).toBe(commits[1].hash)
+        expect(result.parent).toBe(commits[2].hash)
+        expect(result.files).toHaveLength(5)
+        expect(result.files).toEqual(
+            expect.arrayContaining([
+                { path, originalPath, change: 'renamed', additions: 1, deletions: 1 },
+                { path: 'deleted', change: 'deleted', additions: 0, deletions: 2 },
+                { path: 'empty', change: 'added', additions: 0, deletions: 0 },
+                { path: 'modified', change: 'modified', additions: 2, deletions: 1 },
+                { path: 'binary', change: 'modified', additions: null, deletions: null }
+            ])
+        )
+    })
+
+    test('hides both sides of historical renames across the certificate boundary', async () => {
+        const root = emptyRepository(dirname(file))
+        const store = join(root, 'certificates')
+        mkdirSync(store)
+        writeFileSync(join(store, 'private'), 'private fixture')
+        writeFileSync(join(root, 'incoming'), 'another fixture')
+        commitFixture(root)
+        renameSync(join(store, 'private'), join(root, 'outgoing'))
+        renameSync(join(root, 'incoming'), join(store, 'hidden'))
+        writeFileSync(join(root, 'visible'), 'ordinary file')
+        commitFixture(root)
+        const url = await serveRepositories([root])
+        const [entry] = await repositories(url)
+        const history = `${url}/${entry.id}/history`
+        const { head } = await (await fetch(history)).json()
+        const response = await fetch(`${history}/${head}/files`)
+        expect(response.status).toBe(200)
+        expect((await response.json()).files).toEqual([
+            { path: 'visible', change: 'added', additions: 1, deletions: 0 }
+        ])
+    })
+
+    test('rejects revision expressions and commits outside the configured history', async () => {
+        const root = emptyRepository(join(sandbox.path, 'allowed'))
+        const other = emptyRepository(join(sandbox.path, 'other'))
+        writeFileSync(join(other, 'other'), 'private\n')
+        commitFixture(other)
+        const hash = readFileSync(join(other, '.git/refs/heads/main'), 'utf8').trim()
+        const url = await serveRepositories([root])
+        const [entry] = await repositories(url)
+        const history = `${url}/${entry.id}/history`
+        const endpoint = `${history}/${hash}/files`
+        expect((await fetch(endpoint)).status).toBe(404)
+        writeFileSync(join(root, 'working'), 'here\n')
+        commitFixture(root)
+        expect((await fetch(endpoint)).status).toBe(404)
+        for (const revision of ['HEAD', 'HEAD~1', '--all', hash.slice(0, 7), `${hash}^`]) {
+            expect((await fetch(`${history}/${revision}/files`)).status).toBe(400)
+        }
+        expect((await fetch(`${endpoint}?revision=HEAD`)).status).toBe(400)
+        writeFileSync(file, '{}')
+        expect((await fetch(endpoint)).status).toBe(404)
     })
 
     test('reports bounded working and HEAD identifiers for literal paths without accepting revisions', async () => {

@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globa
 import { fileLimit, listDirectory, readSource } from '../src/directory.ts'
 import { compareFile } from '../src/git-diff.ts'
 import {
+    commitFiles,
     commitHistory,
     committedFile,
     gitDirectories,
@@ -152,6 +153,12 @@ describe('read-only repository inspection', () => {
         const last = await commitHistory(root, { cursor: first.nextCursor })
         expect(last.commits).toMatchObject([{ hash: first.commits?.[0].parents[0], parents: [] }])
         expect(last.nextCursor).toBeNull()
+        expectUnchanged()
+    })
+
+    test('lists committed changes without running diff drivers or touching the index', async () => {
+        const result = await commitFiles(root, head)
+        expect(result.files).toEqual([{ path, change: 'modified', additions: 1, deletions: 1 }])
         expectUnchanged()
     })
 

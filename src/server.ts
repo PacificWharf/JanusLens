@@ -23,7 +23,7 @@ import {
     repositoryPath
 } from './directory.ts'
 import { compareFile } from './git-diff.ts'
-import { commitHistory, committedFile, repositoryStatus } from './git-status.ts'
+import { commitFiles, commitHistory, committedFile, repositoryStatus } from './git-status.ts'
 import { allowedRequest, monitor, repositoryId } from './monitor.ts'
 import { describeRepository } from './repository.ts'
 import { endpoint, queryStatus, type Status } from './status.ts'
@@ -146,6 +146,7 @@ export async function startServer(
         '/api/repositories',
         '/api/repositories/:id/status',
         '/api/repositories/:historyId/history',
+        '/api/repositories/:historyId/history/:hash/files',
         '/api/repositories/:treeId/tree',
         '/api/repositories/:versionId/versions',
         '/api/repositories/:diffId/diff',
@@ -262,6 +263,15 @@ export async function startServer(
             }
         }
         try {
+            const visible = (item: { path: string; originalPath?: string }) =>
+                !protectedPath(root, item.path) &&
+                !(item.originalPath && protectedPath(root, item.originalPath))
+            if (request.params.hash) {
+                const result = await commitFiles(root, request.params.hash, request.query)
+                if (result.status !== undefined)
+                    return response.status(result.status).json({ error: result.error })
+                return response.json({ ...result, files: result.files.filter(visible) })
+            }
             if (historyId) {
                 const history = await commitHistory(root, request.query)
                 if (history.status)
@@ -269,11 +279,7 @@ export async function startServer(
                 return response.json(history)
             }
             const status = await repositoryStatus(root)
-            status.files = status.files.filter(
-                (item) =>
-                    !protectedPath(root, item.path) &&
-                    !(item.originalPath && protectedPath(root, item.originalPath))
-            )
+            status.files = status.files.filter(visible)
             return response.json({ id, ...repository, ...status })
         } catch (error) {
             const operation = historyId ? 'Git history' : 'Git status'

@@ -176,8 +176,10 @@ all 11 changed files, including 8 unstaged modifications and 3 untracked files.
 - [x] **3.4.2.1** Retrieve [paginated commit history](DEVELOPMENT.md#commit-history-api-implemented)
       from the current `HEAD`. Verify page boundaries, empty history, changes to `HEAD` between
       requests and read-only inspection.
-- [ ] **3.4.2.2** List files changed by a selected commit, including renames and per-file counts
-      where meaningful. Cover root commits, missing baselines and the agreed merge-parent behavior.
+- [x] **3.4.2.2** List
+      [files changed by a selected commit](DEVELOPMENT.md#files-changed-by-a-commit), including
+      renames and per-file counts where meaningful. Compare merges against their first parent. Show
+      root commits as additions and report missing parents explicitly.
 - [ ] **3.4.2.3** Retrieve historical file versions for the latest commit, a selected commit or two
       chosen commits. Verify additions, deletions, renames, binary files and size limits.
 - [x] **3.4.3** Verify meaningful per-file counts, one-sided changes and both paths for renames.
