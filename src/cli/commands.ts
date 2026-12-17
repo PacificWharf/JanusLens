@@ -2,6 +2,7 @@ import metadata from '../../package.json' with { type: 'json' }
 import { configCommand } from './config.ts'
 import { commandHelp, mainHelp } from './help.ts'
 import { restart, status, stop } from './lifecycle.ts'
+import { logsCommand } from './logs.ts'
 import { repositories } from './repositories.ts'
 import { start } from './start.ts'
 import { trustCommand } from './trust.ts'
@@ -10,7 +11,7 @@ export type Result = { code: 0 | 1 | 2; message: string; verbatim?: boolean }
 
 export interface Command {
     name: string
-    argument?: 'path' | 'count' | 'command' | 'options' | '--insecure'
+    argument?: 'path' | 'command' | 'options' | '--insecure'
     summary: string
     details: string
     run?: (args: readonly string[]) => Result | Promise<Result>
@@ -87,13 +88,7 @@ const groups: CommandGroup[] = [
     {
         title: 'Diagnostics',
         commands: [
-            {
-                name: 'logs',
-                argument: 'count',
-                summary: 'Show recent server log entries.',
-                details:
-                    'Show the latest 20 entries by default. Use a positive integer to request\nup to that many recent entries, or all for the entire in-memory buffer.\nHistory is limited to 1,000 entries or 1 MiB and ends on shutdown.'
-            },
+            logsCommand,
             {
                 name: 'monitor',
                 summary: 'Follow new server log entries.',

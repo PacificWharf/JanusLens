@@ -69,7 +69,7 @@ validates and atomically replaces settings. Express serves the repository, sourc
 viewer and its API in the foreground or through detached `start`. The CLI can inspect, stop and
 restart servers. The server watches repositories and settings and notifies subscribed browsers. The
 browser can inspect settings. Each server records operational events in memory and serves retained
-entries over HTTP or HTTPS. CLI retrieval and live log streaming remain planned.
+entries over HTTP or HTTPS. The CLI can print a snapshot. Live log streaming remains planned.
 
 ## Installation and command line
 
@@ -92,8 +92,8 @@ checkout.
 | `januslens track [path]`          | Add the containing Git working tree.                                       | Implemented  |
 | `januslens untrack [path]`        | Remove the containing working tree from configuration.                     | Implemented  |
 | `januslens list`                  | List configured repositories.                                              | Implemented  |
-| `januslens logs [count]`          | Show recent retained messages, defaulting to 20.                           | Planned      |
-| `januslens logs all`              | Print the full retained buffer.                                            | Planned      |
+| `januslens logs [count]`          | Show recent retained messages, defaulting to 20.                           | Implemented  |
+| `januslens logs all`              | Print the full retained buffer.                                            | Implemented  |
 | `januslens monitor`               | Stream new messages over WebSockets.                                       | Planned      |
 | `januslens config`                | Print the saved configuration text verbatim.                               | Implemented  |
 | `januslens config --path`         | Print only the absolute configuration file path and a newline.             | Implemented  |
@@ -446,23 +446,31 @@ Reading neither consumes entries nor generates new ones. Use the listener's exis
 checks and `Cache-Control: no-store`. Read directly from memory so that diagnostics remain available
 if the saved configuration becomes unreadable or invalid.
 
-### CLI diagnostics (planned)
+### CLI log retrieval (implemented)
 
-Use the existing Express listener for HTTP log retrieval and WebSocket monitoring.
+[`januslens logs`](src/cli/logs.ts) reads the configured host and port. Accept one optional
+`--port <port>` before or after the count or `all`. Require a decimal port from 1 through 65535. The
+override applies to this invocation only. Use loopback for wildcard addresses.
 
-- Both commands target the configured port unless the user supplies `--port <port>`. Support HTTP
-  and verified HTTPS on the selected listener.
-- `logs` prints the most recent 20 entries. `logs <count>` returns at most the requested number from
-  the retained entries. `logs all` returns everything retained. Requests above the retained count
-  simply return available entries.
-- `monitor` follows new log messages over WebSockets. Allow multiple clients at once. Ctrl+C
-  disconnects that client without interrupting the server or other monitors. Report an unexpected
-  disconnection on stderr and exit with code 1.
-- Write log output to stdout so users can choose to save or pipe it. Keep CLI errors on stderr.
-  Startup failures must reach the caller even when no buffer or monitoring connection exists.
+Request `GET /api/logs` using the [same HTTP and verified HTTPS handling as status](src/status.ts).
+Detect the active protocol independently of saved settings. Bound the JSON response, validate the
+entry count and reject malformed lines or terminal control characters before printing anything.
+Print the latest 20 entries by default, up to the requested count or all available entries, oldest
+first. Write each line to stdout with a trailing newline. Empty history produces no output. Send
+usage errors and operational failures to stderr.
 
 ```sh
 januslens logs all > debug.log
+```
+
+### Live log streaming (planned)
+
+`monitor` follows new log messages over WebSockets on the application listener. Use the configured
+port or `--port <port>`. Allow multiple clients at once. Ctrl+C disconnects that client without
+interrupting the server or other monitors. Report an unexpected disconnection on stderr and exit
+with code 1. Write entries to stdout for redirection and piping.
+
+```sh
 januslens monitor >> debug.log
 januslens monitor | tee -a debug.log
 ```

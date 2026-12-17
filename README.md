@@ -262,6 +262,8 @@ follow them. JanusLens sanitizes the preview and loads images only from the same
 | `januslens track [path]`          | Save the containing Git working-tree root.        |
 | `januslens untrack [path]`        | Remove a saved root from the list.                |
 | `januslens list`                  | Show tracked names and absolute paths.            |
+| `januslens logs [count]`          | Print recent server logs, defaulting to 20.       |
+| `januslens logs all`              | Print all retained entries.                       |
 | `januslens config`                | Print the saved configuration JSON.               |
 | `januslens config --path`         | Print only the absolute configuration path.       |
 | `januslens config --host <host>`  | Save a listening address or hostname.             |
@@ -324,10 +326,27 @@ after changing the port from 9448 to 9000, the server stays on 9448 until you re
 OS permissions can limit discovery and termination. Linux and macOS servers drain active HTTP
 requests on shutdown. Windows may terminate a server immediately.
 
+### Read server logs
+
 Each server keeps a short history of startup, configuration changes, repository availability and
 operational failures in memory only. It records the first error immediately and summarizes identical
 repeats after 30 seconds. Stopping or restarting the server discards that history. JanusLens never
 writes log files automatically.
+
+Run `januslens logs` on the host for the latest 20 entries, oldest first. Specify a positive count
+or `all` to read up to the retained limit of 1,000 entries or 1 MiB. Use `--port` to select a
+different port for this command only. The CLI detects HTTP or HTTPS on the selected listener and
+verifies HTTPS with your local JanusLens CA.
+
+```sh
+januslens logs
+januslens logs 5
+januslens logs all --port 9000
+januslens logs all > debug.log
+```
+
+Only log entries go to standard output. Errors go to standard error. The last example saves a
+snapshot to a file you manage.
 
 Anyone who can reach the workspace can read its server diagnostics. Open `/api/logs` for the latest
 20 entries, `/api/logs?count=5` for the latest five or `/api/logs?count=all` for the full retained
@@ -524,8 +543,7 @@ architecture, development conventions and testing instructions.
 
 The [roadmap](https://github.com/PacificWharf/JanusLens/blob/main/ROADMAP.md) includes review
 annotations, bulk review, previous and next file navigation, a read-only server information panel
-and CLI access to server diagnostics. `januslens logs` and `januslens monitor` appear in help as
-planned commands and are not implemented.
+and live log streaming. `januslens monitor` appears in help as a planned command.
 
 Other possibilities include search, checkpoint history, a commit graph and feedback export for
 coding agents.

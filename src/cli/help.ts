@@ -2,6 +2,12 @@ import type { Command, CommandGroup } from './commands.ts'
 
 const forms = ({ name, argument, summary }: Command) => {
     if (name === 'trust') return [{ syntax: 'trust [--port <port>]', summary }]
+    if (name === 'logs') {
+        return [
+            { syntax: 'logs [count] [--port <port>]', summary },
+            { syntax: 'logs all [--port <port>]', summary: 'Show all retained entries.' }
+        ]
+    }
     if (name === 'config') {
         return [
             { syntax: name, summary },
@@ -17,9 +23,7 @@ const forms = ({ name, argument, summary }: Command) => {
         ]
     }
     const syntax = argument ? `${name} [${argument}]` : name
-    const rows = [{ syntax, summary }]
-    if (name === 'logs') rows.push({ syntax: 'logs all', summary: 'Show all retained entries.' })
-    return rows
+    return [{ syntax, summary }]
 }
 
 /**

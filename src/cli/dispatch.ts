@@ -26,9 +26,6 @@ export async function dispatch(args: readonly string[]): Promise<Result> {
         if (command.argument === 'path' && (!value.trim() || value.startsWith('-'))) {
             return invalid('Expected a file or directory path. Use ./ for names starting with "-".')
         }
-        if (command.argument === 'count' && value !== 'all' && !/^0*[1-9][0-9]*$/.test(value)) {
-            return invalid('Expected a positive integer or "all".')
-        }
     }
     if (!command.run) return { code: 1, message: `"januslens ${name}" is not yet implemented.` }
     return command.run(args.slice(1))

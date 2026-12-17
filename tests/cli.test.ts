@@ -60,8 +60,8 @@ describe('command discovery', () => {
             'track [path]',
             'untrack [path]',
             'list',
-            'logs [count]',
-            'logs all',
+            'logs [count] [--port <port>]',
+            'logs all [--port <port>]',
             'monitor',
             'config',
             'config --path',
@@ -81,7 +81,7 @@ describe('command discovery', () => {
         const { code, message } = await dispatch(['help', name])
         expect(code).toBe(0)
         expect(message).toContain(`Usage: januslens ${name}`)
-        expect(message.includes('not yet implemented')).toBe(['logs', 'monitor'].includes(name))
+        expect(message.includes('not yet implemented')).toBe(name === 'monitor')
     })
 
     test.each(['start', 'restart'])('explains the temporary HTTP override for %s', async (name) => {
@@ -93,7 +93,8 @@ describe('command discovery', () => {
     test('explains the default log count, all form and monitor interruption', async () => {
         const { message } = await dispatch(['help', 'logs'])
         expect(message).toContain('20 entries')
-        expect(message).toContain('januslens logs all')
+        expect(message).toContain('januslens logs all [--port <port>]')
+        expect(message).toContain('> debug.log')
         expect((await dispatch(['help', 'monitor'])).message).toContain('Ctrl+C')
     })
 
@@ -113,15 +114,29 @@ describe('command discovery', () => {
 })
 
 describe('argument validation', () => {
-    test.each([['monitor'], ['logs'], ['logs', '1'], ['logs', '2000'], ['logs', 'all']])(
-        'recognizes %s without claiming success (case %#)',
-        async (...args) => {
-            const { code, message } = await dispatch(args)
-            expect(code).toBe(1)
-            expect(message).toContain(`januslens ${args[0]}`)
-            expect(message).toContain('not yet implemented')
-        }
-    )
+    test('recognizes monitor without claiming success', async () => {
+        const { code, message } = await dispatch(['monitor'])
+        expect(code).toBe(1)
+        expect(message).toContain('januslens monitor')
+        expect(message).toContain('not yet implemented')
+    })
+
+    test.each([
+        ['--port'],
+        ['--port', '0'],
+        ['--port', '65536'],
+        ['--port', '1.5'],
+        ['--port', '1e3'],
+        ['--port', 'all'],
+        ['--port', '80', '--port', '81'],
+        ['1', 'all'],
+        ['all', '--port', '80', '2'],
+        ['--port', '80', '0']
+    ])('rejects invalid log arguments (case %#)', async (...args) => {
+        const { code, message } = await dispatch(['logs', ...args])
+        expect(code).toBe(2)
+        expect(message).toContain('Usage: januslens logs [count] [--port <port>]')
+    })
 
     test.each(['--help', '--version', '-h', '-v', 'unknown', 'toString', '__proto__', '', 'HELP'])(
         'rejects %j as both a command and a help topic',

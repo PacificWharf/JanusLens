@@ -1,5 +1,5 @@
-const maxEntries = 1000
-const maxBytes = 1024 * 1024
+export const maxEntries = 1000
+export const maxBytes = 1024 * 1024
 const repeatWindowMs = 30_000
 const marker = ' [truncated]'
 

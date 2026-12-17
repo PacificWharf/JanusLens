@@ -346,7 +346,7 @@ Use the application listener for Express log retrieval and WebSocket monitoring.
 - [x] **4.8.1.1** Serve the most recent requested entries or all retained entries in chronological
       order at `GET /api/logs`. Test empty history, invalid requests, counts exceeding retention and
       the existing host and origin checks.
-- [ ] **4.8.1.2** Implement `logs`, `logs <count>` and `logs all`. Test the default of 20 entries,
+- [x] **4.8.1.2** Implement `logs`, `logs <count>` and `logs all`. Test the default of 20 entries,
       the configured port and `--port` override, HTTP and HTTPS, unavailable servers and
       redirection.
 - [ ] **4.8.2** Stream new messages to simultaneous `monitor` clients over WebSockets. Test port
@@ -358,6 +358,11 @@ Use the application listener for Express log retrieval and WebSocket monitoring.
 full histories, invalid requests, Host and Origin checks and verified HTTPS. With 25 entries, the
 compiled HTTP server returned the latest 20 by default, the latest five for `?count=5` and all 25
 for `?count=all`. Repeated reads left the history unchanged.
+
+**Linux verification of 4.8.1.2 passed.** The [CLI tests](tests/logs.test.ts) cover recent and
+complete snapshots, empty history, HTTP overrides, verified HTTPS, certificate failures, unavailable
+listeners and invalid responses. The compiled CLI retrieved 20 of 25 entries by default, selected
+another port without modifying settings and passed shell redirection and piping checks.
 
 ### 4.9 Native HTTPS and certificate management
 

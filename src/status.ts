@@ -49,14 +49,16 @@ function localAuthority(): Buffer[] {
 }
 
 /**
- * Ask one local listener for its status. Both protocols share one deadline.
+ * Read bounded JSON from a JanusLens listener without following redirects.
+ * Both protocols share one deadline.
  *
- * @param address - Bound address from the OS, including wildcard listeners.
+ * @param address - Configured host or bound address, including wildcards.
  * @param port - Listening TCP port.
- * @returns The observed protocol and status, a TLS diagnostic or undefined for an unknown listener.
+ * @param path - Read-only API path including any query string.
+ * @param limit - Maximum response length in characters.
+ * @returns The protocol and untrusted JSON, a TLS diagnostic or undefined on failure.
  */
-export async function queryStatus(address: string, port: number): Promise<Probe | undefined> {
-    if (!isIP(address)) return undefined
+export async function queryListener(address: string, port: number, path: string, limit: number) {
     let host = address
     if (host === '0.0.0.0') host = '127.0.0.1'
     if (host === '::') host = '::1'
@@ -64,7 +66,7 @@ export async function queryStatus(address: string, port: number): Promise<Probe 
     const options = {
         host,
         port,
-        path: '/api/status',
+        path,
         agent: false as const,
         signal: AbortSignal.timeout(1000)
     }
@@ -75,10 +77,16 @@ export async function queryStatus(address: string, port: number): Promise<Probe 
                 ? httpGet(options, resolve)
                 : httpsGet({ ...options, ca: localAuthority(), rejectUnauthorized: true }, resolve)
         request.on('error', reject)
+        let response: IncomingMessage | undefined
         try {
-            const response = await promise
-            const status = await readStatus(response)
-            return status && { protocol, status }
+            response = await promise
+            if (response.statusCode !== 200) return undefined
+            let body = ''
+            for await (const chunk of response.setEncoding('utf8')) {
+                body += chunk
+                if (body.length > limit) return undefined
+            }
+            return { protocol, data: JSON.parse(body) as unknown }
         } catch (error) {
             if (request.socket instanceof TLSSocket && request.socket.authorizationError) {
                 return {
@@ -86,7 +94,11 @@ export async function queryStatus(address: string, port: number): Promise<Probe 
                 }
             }
             // Only retry when a plain HTTP connection resets before headers, as Node HTTPS does.
-            if (protocol !== 'http' || (error as NodeJS.ErrnoException).code !== 'ECONNRESET') {
+            if (
+                response ||
+                protocol !== 'http' ||
+                (error as NodeJS.ErrnoException).code !== 'ECONNRESET'
+            ) {
                 return undefined
             }
         } finally {
@@ -97,40 +109,35 @@ export async function queryStatus(address: string, port: number): Promise<Probe 
 }
 
 /**
- * Accept a small JanusLens response without following redirects.
+ * Ask one local listener for its status.
  *
- * @param response - Listener response with untrusted JSON.
- * @returns Validated public status fields, if present.
+ * @param address - Bound address from the OS, including wildcard listeners.
+ * @param port - Listening TCP port.
+ * @returns The observed protocol and status, a TLS diagnostic or undefined for an unknown listener.
  */
-async function readStatus(response: IncomingMessage): Promise<Status | undefined> {
-    try {
-        if (response.statusCode !== 200) return undefined
-        let body = ''
-        for await (const chunk of response.setEncoding('utf8')) {
-            body += chunk
-            if (body.length > 4096) return undefined
+export async function queryStatus(address: string, port: number): Promise<Probe | undefined> {
+    if (!isIP(address)) return undefined
+    const reply = await queryListener(address, port, '/api/status', 4096)
+    if (!reply) return undefined
+    if (reply.error !== undefined) return { error: reply.error }
+    const status = reply.data as Status | null
+    if (
+        status?.name === 'januslens' &&
+        Number.isSafeInteger(status.pid) &&
+        status.pid > 0 &&
+        typeof status.version === 'string' &&
+        /^[\w.+-]+$/.test(status.version) &&
+        Number.isSafeInteger(status.uptime) &&
+        status.uptime >= 0
+    ) {
+        const { name, pid, version, uptime, pendingRestart, insecureOverride } = status
+        const result: Status = { name, pid, version, uptime }
+        if (pendingRestart === null) result.pendingRestart = null
+        else if (Array.isArray(pendingRestart)) {
+            result.pendingRestart = listenerFields.filter((key) => pendingRestart.includes(key))
         }
-        const status = JSON.parse(body)
-        if (
-            status?.name === 'januslens' &&
-            Number.isSafeInteger(status.pid) &&
-            status.pid > 0 &&
-            typeof status.version === 'string' &&
-            /^[\w.+-]+$/.test(status.version) &&
-            Number.isSafeInteger(status.uptime) &&
-            status.uptime >= 0
-        ) {
-            const { name, pid, version, uptime, pendingRestart, insecureOverride } = status
-            const result: Status = { name, pid, version, uptime }
-            if (pendingRestart === null) result.pendingRestart = null
-            else if (Array.isArray(pendingRestart)) {
-                result.pendingRestart = listenerFields.filter((key) => pendingRestart.includes(key))
-            }
-            if (typeof insecureOverride === 'boolean') result.insecureOverride = insecureOverride
-            return result
-        }
-    } catch {
-        // An unrelated or unavailable service may close, time out or return arbitrary text.
+        if (typeof insecureOverride === 'boolean') result.insecureOverride = insecureOverride
+        return { protocol: reply.protocol, status: result }
     }
     return undefined
 }
