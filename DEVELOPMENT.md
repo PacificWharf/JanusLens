@@ -674,8 +674,8 @@ repository.
 ### Historical file comparisons (implemented)
 
 `GET /api/repositories/:id/history/:target/diff?path=src/cli.ts` returns one comparison using
-committed versions only. History lists commits and their changed files. Historical diff controls
-remain planned.
+committed versions only. History opens a changed file against the selected commit's first parent or
+the empty tree. Choosing two commits independently in the workspace remains planned.
 
 - Use `latest` to select the current tip or pass a full lowercase commit hash from history. Omit
   `base` for the [first-parent and root rules](#files-changed-by-a-commit). An optional `base` takes
@@ -908,7 +908,7 @@ Selecting a commit opens its full message, author, local date and time, and full
 sidebar. Fetch [changed files](#files-changed-by-a-commit) on selection. Identify a root commit or
 the comparison parent, explicitly labeling the first parent for merges. Show paths, change types,
 rename origins and available line counts, including zero. Render all Git text as text. Keep the
-drawer and active document open. File comparisons from History remain planned.
+drawer and active document open until the user selects a changed file.
 
 **Back to history** cancels any pending file request and restores the loaded pages, scroll position
 and keyboard focus. A live tip change refreshes the list while leaving open commit details in place.
@@ -953,6 +953,16 @@ requests on selection, refresh or repository change and ignore their late respon
 Offer **Diff** beside Source for every file. Keep the selected comparison while browsing files and
 on manual refresh. Abort superseded requests and check their signals before updating the view. Keep
 the Markdown preference independent. Reuse the source font size and wrapping preferences.
+
+Selecting a changed file in **History** closes the mobile drawer and opens the existing diff viewer.
+Request the full commit ID and exact path. Verify the returned path, target and base against the
+selection. Show the abbreviated base → target IDs, using **Empty tree** for a root. Use the commit's
+change type and rename paths. Keep the comparison fixed during live updates and request the same
+commit on manual refresh. Report unavailable history without falling back to working files.
+
+Historical diffs are read-only. Keep working-file controls and checkpoints separate while review
+semantics for history remain open. Preserve the saved working path and comparison preference. Select
+a file in Explorer or Changes to resume working-tree review.
 
 - [Prepare the diff](src/diff.ts) from two texts in the browser. Use jsdiff for line alignment,
   addition and deletion counts and changed words, with three context lines beside each change. Keep

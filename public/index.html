@@ -274,7 +274,7 @@
                     <h2 id="breadcrumb" tabindex="0">
                         <span id="file-path"></span><bdi id="file-name"></bdi>
                     </h2>
-                    <p id="file-hint">Choose a file in Explorer or Changes.</p>
+                    <p id="file-hint">Choose a file in Explorer, Changes or History.</p>
                     <span id="file-status"></span>
                     <div id="tools" role="group" aria-label="File controls">
                         <div id="view-modes" role="group" aria-label="File view">
@@ -401,6 +401,14 @@
                         <span id="feedback" role="status"></span>
                     </div>
                     <div id="diff-bar" hidden>
+                        <span id="history-range" role="group" hidden>
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M3 11a9 9 0 1 1 2.6 7.4M3 5v6h6M12 7v5l3 2" />
+                            </svg>
+                            <span id="history-base"></span>
+                            <span aria-hidden="true">→</span>
+                            <span id="history-target"></span>
+                        </span>
                         <button
                             id="comparison"
                             aria-label="Git comparison"

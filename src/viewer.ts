@@ -9,6 +9,7 @@ type Repository = ReturnType<typeof describeRepository> & { id: string }
 type Status = ReturnType<typeof parseStatus> & Repository
 type FileChange = Status['files'][number]
 type Commit = ReturnType<typeof parseHistory>[number]
+type HistoryRange = { base: string | null; target: string }
 const states = ['staged', 'unstaged', 'untracked', 'conflicted'] as const
 
 /**
@@ -124,7 +125,9 @@ const renderCommit = (
 const renderCommitFile = (file: ReturnType<typeof parseCommitFiles>[number]) => {
     const { path, originalPath, change, additions, deletions } = file
     const row = document.createElement('li')
-    row.className = 'change-row'
+    const button = document.createElement('button')
+    button.className = 'change-row'
+    button.value = path
     const name = label('commit-path', path)
     if (originalPath) name.append(label('original', `from ${originalPath}`))
     const action = label('change', capitalize(change.replace('-', ' ')))
@@ -136,7 +139,8 @@ const renderCommitFile = (file: ReturnType<typeof parseCommitFiles>[number]) => 
         counts.append(label('plus', `+${additions}`), label('minus', `−${deletions}`))
         stats.append(counts)
     }
-    row.append(name, stats)
+    button.append(name, stats)
+    row.append(button)
     return row
 }
 
@@ -520,6 +524,7 @@ const startViewer = async () => {
     let statusFiles: FileChange[] = []
     let expanded = new Set<string>()
     let selection = ''
+    let historical: HistoryRange | undefined
     let fileRequest: AbortController | undefined
     let original = ''
     let sourceId = ''
@@ -533,6 +538,9 @@ const startViewer = async () => {
     let renderSvg = true
     const modes = element('markdown-modes')
     const diff = element('diff')
+    const diffBar = element('diff-bar')
+    const historyRange = element('history-range')
+    const commitFiles = element('commit-files')
     const comparison = element('comparison') as HTMLButtonElement
     const selectComparison = setupPicker(comparison)
     selectComparison('working')
@@ -653,7 +661,7 @@ const startViewer = async () => {
                 const row = renderFile(path)
                 row.querySelector('button')!.setAttribute(
                     'aria-current',
-                    String(selection === path)
+                    String(!historical && selection === path)
                 )
                 list.append(row)
             }
@@ -669,6 +677,11 @@ const startViewer = async () => {
         updateSidebar()
     })
     const updateReview = () => {
+        if (historical) {
+            mark.disabled = true
+            clear.disabled = true
+            return
+        }
         const saved = reviews.get(selection)
         const status = element('review-status')
         const state = stateOf(selection)
@@ -801,18 +814,19 @@ const startViewer = async () => {
     }
 
     const showControls = () => {
-        const preview = !comparing && !modes.hidden && (raster || (svg ? renderSvg : rendered))
-        element('raw').hidden = preview || comparing
+        const showingDiff = comparing || !!historical
+        const preview = !showingDiff && !modes.hidden && (raster || (svg ? renderSvg : rendered))
+        element('raw').hidden = preview || showingDiff
         article.hidden = !preview || raster || svg
         image.hidden = !preview || !(raster || svg)
-        diff.hidden = !comparing
-        element('diff-bar').hidden = !comparing
-        copy.hidden = comparing || raster
+        diff.hidden = !showingDiff
+        diffBar.hidden = !showingDiff
+        copy.hidden = showingDiff || raster
         element('view-source').hidden = raster
         element('view-diff').setAttribute('aria-pressed', String(comparing))
         element('view-rendered').setAttribute('aria-pressed', String(preview))
         element('view-source').setAttribute('aria-pressed', String(!preview && !comparing))
-        element('language').hidden = !modes.hidden || comparing
+        element('language').hidden = !modes.hidden || showingDiff
         element('font-controls').hidden = preview
         wrap.hidden = preview
     }
@@ -899,7 +913,7 @@ const startViewer = async () => {
             fileMessage('')
             pane.scrollTo(position ?? { top: 0, left: 0 })
         }
-        target = after
+        if (!historical) target = after
     }
     const trail = element('breadcrumb')
     let followName = true
@@ -926,18 +940,31 @@ const startViewer = async () => {
         // A checkpoint lookup may have received source before requesting this Git diff.
         displayed = undefined
         fileMessage('Comparing versions…')
-        const query = new URLSearchParams({ path, mode: comparison.value })
+        const mode = historical ? 'history' : comparison.value
+        const query = new URLSearchParams({ path })
+        if (!historical) query.set('mode', mode)
+        const endpoint = historical
+            ? `history/${encodeURIComponent(historical.target)}/diff`
+            : 'diff'
         const data = await getJSON(
-            `/api/repositories/${encodeURIComponent(repoId)}/diff?${query}`,
+            `/api/repositories/${encodeURIComponent(repoId)}/${endpoint}?${query}`,
             signal,
             remember
         )
         if (signal.aborted) return
-        if (data.path !== path || data.mode !== comparison.value)
+        if (
+            data.path !== path ||
+            data.mode !== mode ||
+            (historical && (data.target !== historical.target || data.base !== historical.base))
+        )
             throw new Error('Unexpected comparison response.')
         if (data.originalPath) breadcrumb(path, data.originalPath)
         const status = element('file-status')
-        if (!status.hasChildNodes()) {
+        if (historical && data.change) {
+            const action = label('change', capitalize(data.change.replace('-', ' ')))
+            action.dataset.change = data.change
+            status.replaceChildren(action)
+        } else if (!status.hasChildNodes()) {
             if (data.state === 'ignored') status.textContent = 'Ignored'
             else if (data.state === 'unchanged') status.textContent = 'Unchanged'
         }
@@ -961,7 +988,8 @@ const startViewer = async () => {
         ) {
             throw new Error('Unexpected file versions.')
         }
-        if (data.mode !== 'staged' && reviews.has(path)) working.set(path, data.contentId)
+        if (!historical && data.mode !== 'staged' && reviews.has(path))
+            working.set(path, data.contentId)
         displayDiff(path, data.before, { content: data.after, contentId: data.contentId }, position)
     }
 
@@ -995,8 +1023,8 @@ const startViewer = async () => {
         fileRequest?.abort()
         fileRequest = new AbortController()
         const { signal } = fileRequest
-        const saved = reviews.get(path)
-        if (comparison.value === 'checkpoint' && !saved) selectComparison('working')
+        const saved = historical ? undefined : reviews.get(path)
+        if (!historical && comparison.value === 'checkpoint' && !saved) selectComparison('working')
         newer.hidden = true
         displayed = undefined
         target = undefined
@@ -1010,7 +1038,7 @@ const startViewer = async () => {
         image.replaceChildren()
         raster = isRaster(path)
         svg = /\.svg$/i.test(path)
-        if (opening && (raster || svg)) {
+        if (!historical && opening && (raster || svg)) {
             comparing = false
             renderSvg = true
         }
@@ -1022,9 +1050,14 @@ const startViewer = async () => {
         breadcrumb(path)
         showControls()
         const status = element('file-status')
-        const changes = showFileStatus(path)
         fileMessage('Loading file…')
         try {
+            if (historical) {
+                status.replaceChildren()
+                await loadDiff(path, signal, position)
+                return
+            }
+            const changes = showFileStatus(path)
             if (raster && !comparing) {
                 const response = await fetch(
                     `/api/repositories/${encodeURIComponent(repoId)}/image?path=${encodeURIComponent(path)}`,
@@ -1105,7 +1138,7 @@ const startViewer = async () => {
             if (!signal.aborted) {
                 loadingFile = false
                 updateReview()
-                if (reviews.has(path)) updateSidebar()
+                if (saved) updateSidebar()
                 void flushUpdates()
             }
         }
@@ -1142,7 +1175,7 @@ const startViewer = async () => {
         const previous = reviews.get(path)
         const { signal } = active!
         const baseline = currentHead
-        if (saving || !storageAvailable) return
+        if (historical || saving || !storageAvailable) return
         storageError('')
         const change = async () => {
             if (remove && previous) {
@@ -1150,7 +1183,7 @@ const startViewer = async () => {
                 if (signal.aborted) return
                 reviews.delete(path)
                 working.delete(path)
-                if (path === selection) {
+                if (!historical && path === selection) {
                     selectComparison('working')
                     if (comparing || !target) loadFile(path)
                 }
@@ -1200,6 +1233,22 @@ const startViewer = async () => {
             .filter(Boolean)
             .join(' — ')
     }
+    const showHistoryRange = (range?: HistoryRange) => {
+        historical = range
+        const tools = element('tools')
+        tools.classList.toggle('historical', !!range)
+        comparison.hidden = !!range
+        historyRange.hidden = !range
+        if (range) {
+            // Use the space normally occupied by working-file modes and checkpoint actions.
+            tools.prepend(diffBar)
+            const base = range.base ?? 'Empty tree'
+            element('history-base').textContent = range.base?.slice(0, 9) ?? base
+            element('history-target').textContent = range.target.slice(0, 9)
+            historyRange.title = `Commit diff from ${base} to ${range.target}`
+            historyRange.setAttribute('aria-label', historyRange.title)
+        } else if (tools.contains(diffBar)) tools.after(diffBar)
+    }
     const select = (path: string, position?: ScrollToOptions, opening = true) => {
         document.body.classList.toggle('reading', !!path)
         element('file-message').hidden = true
@@ -1213,7 +1262,11 @@ const startViewer = async () => {
             loadFile(path, position, opening)
         } else breadcrumb('')
         for (const button of sidebar.querySelectorAll<HTMLElement>('[data-file]')) {
-            button.setAttribute('aria-current', String(button.dataset.file === path))
+            button.setAttribute('aria-current', String(!historical && button.dataset.file === path))
+        }
+        for (const button of commitFiles.querySelectorAll('button')) {
+            const selected = historical?.target === button.dataset.commit && button.value === path
+            button.setAttribute('aria-current', String(selected))
         }
     }
 
@@ -1290,7 +1343,10 @@ const startViewer = async () => {
                     folderToggle(button, entry)
                 } else {
                     item.replaceChildren(button)
-                    button.setAttribute('aria-current', String(entry.path === selection))
+                    button.setAttribute(
+                        'aria-current',
+                        String(!historical && entry.path === selection)
+                    )
                     decorate(button)
                 }
             }
@@ -1316,7 +1372,6 @@ const startViewer = async () => {
     const commitDetails = element('commit-details')
     const backToHistory = element('history-back')
     const commitSummary = element('commit-summary')
-    const commitFiles = element('commit-files')
     const retryCommit = element('commit-retry')
     let commitRequest: AbortController | undefined
     let historyScroll = 0
@@ -1331,14 +1386,29 @@ const startViewer = async () => {
             const url = `/api/repositories/${encodeURIComponent(repoId)}/history/${encodeURIComponent(hash)}/files`
             const data = await getJSON(url, signal)
             if (signal.aborted) return
-            if (data.hash !== hash || !Array.isArray(data.files))
+            if (
+                data.hash !== hash ||
+                data.parent !== (parents[0] ?? null) ||
+                !Array.isArray(data.files)
+            )
                 throw new Error('Unexpected changed files response.')
             const base = parents.length > 1 ? 'First parent' : 'Parent'
             element('commit-base').textContent = data.parent
                 ? `${base} · ${data.parent.slice(0, 9)}`
                 : 'Root commit'
             const rows = document.createDocumentFragment()
-            for (const file of data.files) rows.append(renderCommitFile(file))
+            const range = { base: data.parent, target: hash }
+            for (const file of data.files) {
+                const row = renderCommitFile(file)
+                const button = row.querySelector('button')!
+                button.dataset.commit = hash
+                button.setAttribute(
+                    'aria-current',
+                    String(historical?.target === hash && selection === file.path)
+                )
+                button.addEventListener('click', () => openFile(button.value, range))
+                rows.append(row)
+            }
             commitFiles.replaceChildren(rows)
             const count = data.files.length
             commitSummary.textContent = count
@@ -1449,10 +1519,12 @@ const startViewer = async () => {
      * Keep document links and sidebar selections in the same workspace.
      *
      * @param path - Repository-relative file to open.
+     * @param range - Pinned commit comparison, independent of the saved working file.
      */
-    function openFile(path: string) {
+    function openFile(path: string, range?: HistoryRange) {
+        showHistoryRange(range)
         select(path)
-        savePreference(`selected.${repoId}`, path)
+        if (!range) savePreference(`selected.${repoId}`, path)
         closeDrawer()
     }
     sidebar.addEventListener('click', (event) => {
@@ -1515,7 +1587,7 @@ const startViewer = async () => {
             const row = renderFile(file)
             row.querySelector('button')!.setAttribute(
                 'aria-current',
-                String(file.path === selection)
+                String(!historical && file.path === selection)
             )
             rows.append(row)
         }
@@ -1671,7 +1743,10 @@ const startViewer = async () => {
                     element('files').scrollTop = same ? scroll.files : 0
                     element('selection').hidden = false
                     if (same) select(selection, position, reviewedTarget && !comparing)
-                    else select(readPreference(`selected.${repoId}`) ?? '')
+                    else {
+                        showHistoryRange()
+                        select(readPreference(`selected.${repoId}`) ?? '')
+                    }
                     historyMessage.textContent = ''
                     ensureSidebar()
                 } else document.body.classList.remove('reading')
@@ -1761,7 +1836,7 @@ const startViewer = async () => {
         showStatus(status, replaceFiles)
         if (!replaceFiles) updateSidebar()
         updateReview()
-        if (changedPaths.has(selection) && !showFileStatus(selection).length)
+        if (!historical && changedPaths.has(selection) && !showFileStatus(selection).length)
             element('file-status').textContent = 'Unchanged'
         const folders = new Set<string>()
         for (const path of touched) {
@@ -1783,6 +1858,7 @@ const startViewer = async () => {
         }
         if (
             selection &&
+            !historical &&
             (all ||
                 touched.has(selection) ||
                 tipChanged ||

@@ -168,8 +168,8 @@ button beside the logo.
 - **History** lists commits reachable from the current branch or detached HEAD. Choose **Load more
   commits** for older entries. Select a commit to see its full message, author, date, hash and
   changed files without leaving your open document. Each file shows its change type and line counts
-  when available. Merges compare against the first parent. **Back to history** restores your place
-  in the list. If the branch tip moved, you'll see the newest page instead.
+  when available. Select a changed file to open its commit diff. **Back to history** restores your
+  place in the list. If the branch tip moved, you'll see the newest page instead.
 
 Look for modified (`M`), added (`A`), untracked (`U`), deleted (`D`), renamed (`R`), conflicted
 (`!`) and ignored (`I`) files. On narrow screens, `S·M` means a staged modification and `W·M` means
@@ -220,6 +220,10 @@ Untracked files appear as additions in both working-tree comparisons. Before the
 `HEAD` comparisons start from an empty tree. Select a deleted file to see the removed lines.
 Git-detected renames show both paths. Ignored untracked files and unresolved conflicts have an
 explanation in Diff. Use Source to inspect their working files.
+
+In **History**, the arrow points from the parent to the selected commit. Merges use the first parent
+and the initial commit starts from **Empty tree**. Edits and new commits leave this diff in place.
+Open a file in **Explorer** or **Changes** to return to working files and checkpoint controls.
 
 JanusLens compares raw Git contents with files on disk. Line endings or Git filters can produce
 differences from command-line diffs.
@@ -456,7 +460,7 @@ To retrieve the two versions of a changed file, use
 `GET /api/repositories/:id/history/latest/diff?path=README.md`. Replace `latest` with a full commit
 hash to inspect an earlier commit. By default the comparison starts at the first parent. Add
 `&base=<full-commit-hash>` to choose a different starting point. Use the new path for renames and
-the previous path for deletions. Historical comparisons are currently available through the API.
+the previous path for deletions. Only the API currently supports choosing both commits.
 
 See the
 [repository API documentation](https://github.com/PacificWharf/JanusLens/blob/main/DEVELOPMENT.md#repository-inspection)
@@ -482,9 +486,9 @@ architecture, development conventions and testing instructions.
 
 ## Future work
 
-The [roadmap](https://github.com/PacificWharf/JanusLens/blob/main/ROADMAP.md) includes opening
-historical diffs in the workspace, review annotations, bulk review, previous and next file
-navigation, browser-based configuration editing and in-memory diagnostics. `januslens logs` and
+The [roadmap](https://github.com/PacificWharf/JanusLens/blob/main/ROADMAP.md) includes choosing two
+commits to compare in History, review annotations, bulk review, previous and next file navigation,
+browser-based configuration editing and in-memory diagnostics. `januslens logs` and
 `januslens monitor` appear in help as planned commands and are not implemented.
 
 Other possibilities include search, checkpoint history, a commit graph and feedback export for

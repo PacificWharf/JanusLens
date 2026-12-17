@@ -362,7 +362,7 @@ other platforms remains part of cross-platform validation.
       loading, errors and refreshed history without mixing repositories.
 - [x] **5.1.2.3.2** Show the selected commit's details and changed files. Verify navigation back to
       the same position in the history list.
-- [ ] **5.1.2.3.3** Open historical file comparisons in the existing diff viewer. Clearly identify
+- [x] **5.1.2.3.3** Open historical file comparisons in the existing diff viewer. Clearly identify
       the base and target and preserve the active document during live changes.
 - [ ] **5.1.2.3.4** Choose two commits independently and compare their changed files. Verify
       comparison direction and navigation between comparisons.
@@ -390,6 +390,11 @@ Linux Chromium checks verified root commit details, line counts and returning to
 position and focused commit across loaded pages. A new commit left the selected details and open
 document intact. Simulated mobile responses covered merge parents, renames, unavailable counts,
 empty changes, untrusted text, retries and late results after Back.
+
+Linux Chromium checks of historical diffs covered mobile and desktop layouts, root commits, renames,
+deletions, empty, binary and oversized files, and late responses. A new commit and a manual refresh
+preserved the selected comparison. Returning to Explorer restored checkpoint comparisons. Unified
+and side-by-side views shared expanded context.
 
 Chromium checks of the compact workspace covered 280–1800 CSS pixels, including tablet widths. They
 verified both drawers, focus and dismissal, repository switching, long breadcrumbs, toolbar

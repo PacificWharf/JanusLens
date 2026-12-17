@@ -951,7 +951,7 @@ describe('Express development server', () => {
                     let release
                     frames[0].fetch = async (url, options) => {
                         if (url.endsWith('/history'))
-                            return Response.json({commits: [commit, {...commit, hash: parent}], nextCursor: null})
+                            return Response.json({commits: [commit, {...commit, hash: parent, parents: []}], nextCursor: null})
                         if (url.endsWith('/history/' + parent + '/files'))
                             return Response.json({hash: parent, parent: null, files: []})
                         if (!url.endsWith('/history/' + hash + '/files')) return request(url, options)
@@ -988,6 +988,165 @@ describe('Express development server', () => {
                     await new Promise(resolve => setTimeout(resolve, 50))
                     if (find('#commit-files li') || summary.textContent !== 'No files changed.' ||
                         find('#commit-id').textContent !== parent) throw Error('Stale file list')
+                    finish('passed')
+                }
+                run()
+            `
+            )
+        }, 15000)
+
+        test('pins a History diff across live commits and refresh without changing working reviews', async () => {
+            const root = emptyRepository(join(sandbox.path, 'pinned'))
+            const path = 'sample #1.ts'
+            const source = join(root, path)
+            const commit = (n: number) => {
+                writeFileSync(source, `${'// context\n'.repeat(10)}const value = ${n}\n`)
+                return commitFixture(root)
+            }
+            const first = commit(1)
+            const second = commit(2)
+            writeFileSync(source, 'uncommitted')
+            const base = new URL(await serveRepositories([root])).origin
+            const app = listener!.listeners('request')[0] as Express
+            app.get('/advance', (_request, response) => response.send(commit(3)))
+            await runBrowser(
+                base,
+                `
+                const frame = document.querySelector('iframe')
+                frame.width = 1366
+                frame.height = 640
+                const find = selector => frame.contentDocument.querySelector(selector)
+                const wait = async ready => {
+                    while (!ready()) await new Promise(resolve => setTimeout(resolve, 25))
+                }
+                const run = async () => {
+                    const {checkpoints} = await import('/review.js')
+                    await wait(() => find('#tree [data-file]') && find('#connection').textContent === 'Connected')
+                    const id = find('#repositories').value
+                    find('#tree [data-file]').click()
+                    await wait(() => !find('#mark-reviewed').disabled)
+                    find('#mark-reviewed').click()
+                    await wait(() => find('#review-status').dataset.review === 'Reviewed')
+                    find('#history-mode').click()
+                    await wait(() => find('#commits button'))
+                    find('#commits button').click()
+                    await wait(() => find('#commit-files button'))
+                    const button = find('#commit-files button')
+                    button.click()
+                    const added = () => find('#diff .addition .diff-text')
+                    await wait(() => added())
+                    if (added().textContent !== 'const value = 2' ||
+                        find('#diff .deletion .diff-text').textContent !== 'const value = 1' ||
+                        !find('#diff .hljs-keyword') || !find('#diff mark') ||
+                        find('#history-base').textContent !== '${first.slice(0, 9)}' ||
+                        find('#history-target').textContent !== '${second.slice(0, 9)}' ||
+                        find('#file-status').textContent !== 'Modified' ||
+                        find('#diff-counts').textContent !== '+1−1' || button.getAttribute('aria-current') !== 'true' ||
+                        find('#mark-reviewed').offsetWidth || find('#clear-checkpoint').offsetWidth ||
+                        find('#comparison').offsetWidth || find('#view-source').offsetWidth)
+                        throw Error('History mixed with working file')
+                    find('#diff .expand-lines').click()
+                    find('#split').click()
+                    if (!find('#diff.split') || find('#diff .expand-lines')) throw Error('Lost expanded context')
+                    const line = added()
+                    const latest = await (await fetch('/advance')).text()
+                    await wait(() => find('#head').title === latest &&
+                        find('#tree .review-symbol')?.dataset.review === 'Changed since review')
+                    if (added() !== line || find('#file-status').textContent !== 'Modified' ||
+                        !find('#new-changes').hidden || find('#commit-details').hidden)
+                        throw Error('Live update disturbed the historical diff')
+                    find('#gear').click()
+                    find('#refresh').click()
+                    await wait(() => added() && added() !== line)
+                    if (added().textContent !== 'const value = 2' || !find('#diff.split') ||
+                        (await checkpoints(id))[0]?.content !== 'uncommitted')
+                        throw Error('Refresh changed the target or the checkpoint')
+                    find('#explorer-mode').click()
+                    await wait(() => find('#tree [data-file]'))
+                    find('#tree [data-file]').click()
+                    await wait(() => find('#comparison').value === 'checkpoint' && added())
+                    if (!find('#diff').textContent.includes('uncommitted') ||
+                        !find('#diff').textContent.includes('const value = 3') ||
+                        !find('#mark-reviewed').offsetWidth || !find('#history-range').hidden)
+                        throw Error('Failed to restore working comparison')
+                    finish('passed')
+                }
+                run()
+            `
+            )
+        }, 15000)
+
+        test('opens historical files on mobile and discards superseded comparisons', async () => {
+            const root = emptyRepository(join(sandbox.path, 'mobile'))
+            const put = (path: string, text: string) => writeFileSync(join(root, path), text)
+            put('old', 'same')
+            put('gone', 'removed')
+            const first = commitFixture(root)
+            renameSync(join(root, 'old'), join(root, 'new name'))
+            unlinkSync(join(root, 'gone'))
+            put('empty', '')
+            put('image.png', '\0image')
+            put('large', 'a'.repeat(1024 * 1024 + 1))
+            commitFixture(root)
+            const base = new URL(await serveRepositories([root])).origin
+            await runBrowser(
+                base,
+                `
+                const frame = document.querySelector('iframe')
+                frame.width = 320
+                frame.height = 640
+                const find = selector => frame.contentDocument.querySelector(selector)
+                const wait = async ready => {
+                    while (!ready()) await new Promise(resolve => setTimeout(resolve, 25))
+                }
+                const run = async () => {
+                    await wait(() => find('#sidebar')?.inert && find('#sidebar-name').textContent === 'mobile')
+                    const open = path => {
+                        if (find('#sidebar').inert) find('#toggle').click()
+                        find('#commit-files button[value="' + path + '"]').click()
+                        if (!find('#sidebar').inert) throw Error('Drawer stayed open')
+                    }
+                    find('#toggle').click()
+                    find('#history-mode').click()
+                    await wait(() => find('#commits button'))
+                    find('#commits button').click()
+                    await wait(() => find('#commit-files button'))
+                    const message = find('#file-message')
+                    open('new name')
+                    await wait(() => message.textContent.includes('Renamed without'))
+                    if (find('#breadcrumb').title !== 'old → new name') throw Error('Missing rename')
+                    open('image.png')
+                    await wait(() => message.textContent.includes('Binary'))
+                    open('large')
+                    await wait(() => message.textContent.includes('1 MiB'))
+                    open('empty')
+                    await wait(() => message.textContent === 'Empty file added.')
+                    const request = frames[0].fetch.bind(frames[0])
+                    let release
+                    frames[0].fetch = async (url, options) => {
+                        if (!url.endsWith('/diff?path=empty')) return request(url, options)
+                        const response = await request(url)
+                        return new Promise(resolve => { release = () => resolve(response) })
+                    }
+                    open('empty')
+                    await wait(() => release)
+                    open('gone')
+                    await wait(() => find('#diff .deletion'))
+                    release()
+                    await new Promise(resolve => setTimeout(resolve, 50))
+                    if (!message.hidden || find('#diff .deletion .diff-text').textContent !== 'removed' ||
+                        find('#file-status').textContent !== 'Deleted') throw Error('Late diff replaced deletion')
+                    find('#toggle').click()
+                    find('#history-back').click()
+                    find('#commits li:last-child button').click()
+                    await wait(() => find('#commit-files button[value="old"]'))
+                    open('old')
+                    await wait(() => find('#diff .addition'))
+                    if (find('#history-base').textContent !== 'Empty tree' ||
+                        find('#history-target').textContent !== '${first.slice(0, 9)}' ||
+                        find('#diff .addition .diff-text').textContent !== 'same' ||
+                        find('#tools').scrollWidth > find('#tools').clientWidth ||
+                        !find('#more').offsetWidth) throw Error('Incorrect mobile root comparison')
                     finish('passed')
                 }
                 run()

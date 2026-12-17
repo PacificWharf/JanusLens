@@ -654,6 +654,7 @@ main,
     font-weight: 600;
 }
 #commit-files .change-row {
+    min-height: 44px;
     padding: 0.5rem 0.875rem;
 }
 #commit-files .pair {
@@ -1563,6 +1564,33 @@ h1,
     align-items: center;
     border-top: 1px solid var(--line);
     min-width: 0;
+}
+#tools.historical
+    :is(#view-modes, #review-status, #review-detail, #mark-reviewed, #clear-checkpoint) {
+    display: none;
+}
+#tools.historical #diff-bar {
+    flex: 1;
+    flex-wrap: wrap;
+    border: none;
+    margin-right: 0.5rem;
+    padding-block: 0.25rem;
+    row-gap: 0.125rem;
+}
+#history-range {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    font: 0.75rem var(--mono);
+}
+#history-target {
+    color: var(--accent);
+    font-weight: 600;
+}
+@container (max-width: 22rem) {
+    #history-range svg {
+        display: none;
+    }
 }
 #comparison {
     min-width: 0;
