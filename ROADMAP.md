@@ -133,8 +133,14 @@ that unrelated configuration settings were preserved.
 
 - [x] **3.1.1** Invoke native Git with separate arguments and machine-readable output. Preserve
       unusual filenames, including newlines and leading dashes.
-- [ ] **3.1.2** Verify inspection leaves files, the index and history unchanged. Test that
+- [x] **3.1.2** Verify inspection leaves files, the index and history unchanged. Test that
       repository code and repository-controlled helpers cannot run.
+
+**Linux verification of 3.1.2 passed.** The [inspection tests](tests/git-inspection.test.ts) compare
+the working tree and Git metadata before and after discovery, status, directory and source reads,
+all three diff modes and checkpoint baseline checks. The index, `HEAD`, branch refs and commit
+objects stayed unchanged. Neither the sample code nor the configured filters, filesystem monitor,
+index hook, external diff driver or text conversion helper ran.
 
 ### 3.2 Repository identity and status
 
@@ -147,7 +153,7 @@ The [status API](DEVELOPMENT.md#repository-status-api-implemented) uses native G
 Loopback tests cover disposable unborn repositories, unusual paths, ignore rules, changing
 configuration and unavailable roots. Porcelain fixtures cover detached HEAD, mixed changes, renames
 and conflicts. A Linux check of both compiled endpoints confirmed that `HEAD`, the index, Git status
-and working files stayed unchanged. The broader helper isolation tests in 3.1.2 remain open.
+and working files stayed unchanged.
 
 **Manual verification of 3.2.1 and 3.2.2 passed.** The maintainer confirmed that the listing and
 status endpoints reported the correct JanusLens repository identity, absolute path, availability and
