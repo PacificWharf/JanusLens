@@ -210,10 +210,10 @@ export async function repositoryStatus(root: string, detailPath?: string) {
 }
 
 /**
- * Read an exact blob named by porcelain, without revisions, conversion or diff drivers.
+ * Read an exact blob named by Git, without revisions, conversion or diff drivers.
  *
  * @param root - Configured working tree.
- * @param id - Full object ID from the selected status record.
+ * @param id - Full object ID from a status or tree comparison record.
  * @param limit - Maximum bytes allowed for this version.
  * @returns The raw blob, or undefined if it is too large.
  */
@@ -328,12 +328,12 @@ export async function commitHistory(root: string, query: Record<string, unknown>
 }
 
 /**
- * Pair Git's raw change records with the following numstat records, in the same order.
+ * Read complete rename pairs before selecting a path or consuming line counts.
  *
- * @param output - NUL-delimited diff-tree output without a commit header.
- * @returns Changed paths, change types and line counts where meaningful.
+ * @param output - NUL-delimited raw changes, optionally followed by numstat records.
+ * @returns The change entries and a reader positioned at the first count record.
  */
-export function parseCommitFiles(output: string) {
+function rawChanges(output: string) {
     const records = output.split('\0')
     const invalid = new Error('Invalid Git commit file list.')
     if (records.pop() !== '') throw invalid
@@ -345,7 +345,7 @@ export function parseCommitFiles(output: string) {
         return records[i - 1]
     }
     while (records[i]?.startsWith(':')) {
-        const [oldMode, newMode, , , code] = take().slice(1).split(' ')
+        const [oldMode, newMode, oldId, newId, code] = take().slice(1).split(' ')
         const change = changes[code?.[0]]
         if (!change) throw invalid
         const paired = change === 'renamed' || change === 'copied'
@@ -355,8 +355,20 @@ export function parseCommitFiles(output: string) {
         const regular = [oldMode, newMode].every(
             (mode) => mode === '000000' || mode.startsWith('100')
         )
-        entries.push({ path, originalPath, change, regular })
+        entries.push({ path, originalPath, change, regular, oldMode, newMode, oldId, newId })
     }
+    return { entries, take, done: () => i === records.length }
+}
+
+/**
+ * Pair Git's raw change records with the following numstat records, in the same order.
+ *
+ * @param output - NUL-delimited diff-tree output without a commit header.
+ * @returns Changed paths, change types and line counts where meaningful.
+ */
+export function parseCommitFiles(output: string) {
+    const { entries, take, done } = rawChanges(output)
+    const invalid = new Error('Invalid Git commit file counts.')
     const files = entries.map(({ path, originalPath, change, regular }) => {
         // Only the first two tabs delimit counts. Filenames may contain tabs and newlines.
         const counts = /^(\d+|-)\t(\d+|-)\t(.*)$/s.exec(take())
@@ -373,14 +385,13 @@ export function parseCommitFiles(output: string) {
             deletions: counted ? Number(counts[2]) : null
         }
     })
-    if (i !== records.length) throw invalid
+    if (!done()) throw invalid
     return files
 }
 
 // A full object ID alone does not prove that a commit belongs to the current history.
-const reachableCommit = async (root: string, hash: string) => {
-    const head = await currentHead(root)
-    if (!head || hash.length !== head.length) return false
+const reachableCommit = async (root: string, hash: string, head: string) => {
+    if (hash.length !== head.length) return false
     if (hash === head) return true
     try {
         const { stdout } = await execute(
@@ -398,35 +409,54 @@ const reachableCommit = async (root: string, hash: string) => {
 }
 
 /**
- * List paths changed by one commit in the configured working tree's current history.
+ * Read the original parent even when Git hides it at a shallow boundary.
  *
- * @param root - Configured working-tree root.
- * @param hash - Full commit ID from the history list.
- * @param query - Request parameters, checked before invoking Git.
- * @returns The commit, comparison parent and files, or an explicit request error.
+ * @param root - Configured repository root.
+ * @param hash - Verified commit ID.
+ * @returns The first parent recorded in the commit, or null for a genuine root.
  */
-export async function commitFiles(
-    root: string,
-    hash: unknown,
-    query: Record<string, unknown> = {}
-) {
-    if (typeof hash !== 'string' || !objectId.test(hash) || Object.keys(query).length) {
-        return { status: 400, error: 'Expected a full commit ID from history without parameters.' }
-    }
-    if (!(await reachableCommit(root, hash))) {
-        return { status: 404, error: 'Commit not found in the current history.' }
-    }
-
-    const args = gitArgs(root)
-    const options = gitOptions()
-    // Read the original headers. Git log hides parents at a shallow boundary.
-    const { stdout: commit } = await execute('git', [...args, 'cat-file', 'commit', hash], options)
+async function firstParent(root: string, hash: string) {
+    const { stdout: commit } = await execute(
+        'git',
+        [...gitArgs(root), 'cat-file', 'commit', hash],
+        gitOptions()
+    )
     // The first parent records the receiving branch before a merge.
     const header = commit.split('\n\n', 1)[0]
     const parent = /^parent (.*)$/m.exec(header)?.[1] ?? null
     if (parent !== null && (!objectId.test(parent) || parent.length !== hash.length)) {
         throw new Error('Invalid commit parent.')
     }
+    return parent
+}
+
+/**
+ * Resolve both revisions against the same tip even if the branch moves during a request.
+ *
+ * @param root - Configured repository root.
+ * @param target - Full commit ID or latest.
+ * @param base - Full commit ID, omitted for a first-parent comparison.
+ * @param counts - Request line counts only for the changed-file list.
+ * @returns The selected revisions and raw changes, or an explicit request error.
+ */
+async function compareTrees(
+    root: string,
+    target: string,
+    base: string | undefined,
+    counts: boolean
+) {
+    const head = await currentHead(root)
+    if (!head) return { status: 404, error: 'No commits in the current history.' }
+    const hash = target === 'latest' ? head : target
+    if (!(await reachableCommit(root, hash, head))) {
+        return { status: 404, error: 'Commit not found in the current history.' }
+    }
+    if (base && !(await reachableCommit(root, base, head))) {
+        return { status: 404, error: 'Base commit not found in the current history.' }
+    }
+    const parent = base ?? (await firstParent(root, hash))
+    const args = gitArgs(root)
+    const options = gitOptions()
     const comparison = await execute(
         'git',
         [
@@ -435,7 +465,8 @@ export async function commitFiles(
             '-r',
             '--no-commit-id',
             '--raw',
-            '--numstat',
+            '--no-abbrev',
+            ...(counts ? ['--numstat'] : []),
             '-z',
             '--find-renames',
             '--no-ext-diff',
@@ -463,10 +494,86 @@ export async function commitFiles(
             error: 'Parent commit unavailable. Check for incomplete local history.'
         }
     }
-    const files = parseCommitFiles(
-        new TextDecoder('utf-8', { fatal: true }).decode(comparison.stdout)
+    const output = new TextDecoder('utf-8', { fatal: true }).decode(comparison.stdout)
+    return { hash, parent, output }
+}
+
+/**
+ * List paths changed by one commit in the configured working tree's current history.
+ *
+ * @param root - Configured working-tree root.
+ * @param hash - Full commit ID from the history list.
+ * @param query - Request parameters, checked before invoking Git.
+ * @returns The commit, comparison parent and files, or an explicit request error.
+ */
+export async function commitFiles(
+    root: string,
+    hash: unknown,
+    query: Record<string, unknown> = {}
+) {
+    if (typeof hash !== 'string' || !objectId.test(hash) || Object.keys(query).length) {
+        return { status: 400, error: 'Expected a full commit ID from history without parameters.' }
+    }
+    const result = await compareTrees(root, hash, undefined, true)
+    if (result.status !== undefined) return { status: result.status, error: result.error }
+    return { hash, parent: result.parent, files: parseCommitFiles(result.output) }
+}
+
+/**
+ * Resolve a historical path to the two blob records selected by Git.
+ *
+ * @param root - Configured repository root.
+ * @param target - Full commit ID or the literal latest.
+ * @param base - Optional full commit ID to compare against instead of the first parent.
+ * @param path - Validated path on the target side, or the deleted path.
+ * @returns Pinned revisions and the matching change, or an explicit request error.
+ */
+export async function historicalChange(root: string, target: unknown, base: unknown, path: string) {
+    if (
+        typeof target !== 'string' ||
+        (target !== 'latest' && !objectId.test(target)) ||
+        (base !== undefined && (typeof base !== 'string' || !objectId.test(base)))
+    ) {
+        return {
+            status: 400,
+            error: 'Use a full commit ID for each revision or latest for the target.'
+        }
+    }
+    const result = await compareTrees(root, target, base, false)
+    if (result.status !== undefined) return { status: result.status, error: result.error }
+    const { entries, done } = rawChanges(result.output)
+    if (!done()) throw new Error('Invalid historical comparison.')
+    const file = entries.find((entry) => entry.path === path)
+    const revisions = { target: result.hash, base: result.parent }
+    if (!file) {
+        const entry = await treeEntry(root, result.hash, path)
+        if (!entry) return { status: 404, error: 'File not found in this comparison.' }
+        return { ...revisions, state: entry.regular ? 'unchanged' : 'unsupported' }
+    }
+    return { ...revisions, file }
+}
+
+/**
+ * Look up one literal path without reading its contents or following a link.
+ *
+ * @param root - Configured repository root.
+ * @param head - Pinned commit ID.
+ * @param path - Validated repository-relative path.
+ * @returns The object ID and regular-file flag, or null for an absent path.
+ */
+async function treeEntry(root: string, head: string, path: string) {
+    const { stdout: entry } = await execute(
+        'git',
+        [...gitArgs(root), '--literal-pathspecs', 'ls-tree', '-z', head, '--', path],
+        gitOptions()
     )
-    return { hash, parent, files }
+    if (!entry) return null
+    const [mode, type, id] = entry.slice(0, entry.indexOf('\t')).split(' ')
+    const regular =
+        mode.startsWith('100') &&
+        type === 'blob' &&
+        entry.slice(entry.indexOf('\t') + 1) === `${path}\0`
+    return { regular, id }
 }
 
 /**
@@ -479,22 +586,9 @@ export async function commitFiles(
  * @returns Pinned commit and raw file, or null for an absent path.
  */
 export async function committedFile(root: string, path: string, limit: number) {
-    const args = gitArgs(root)
-    const options = gitOptions()
     const head = await currentHead(root)
     if (!head) throw new Error('No committed version.')
-    const { stdout: entry } = await execute(
-        'git',
-        [...args, '--literal-pathspecs', 'ls-tree', '-z', head, '--', path],
-        options
-    )
+    const entry = await treeEntry(root, head, path)
     if (!entry) return { head, bytes: null }
-    const [mode, type, id] = entry.slice(0, entry.indexOf('\t')).split(' ')
-    if (
-        !mode.startsWith('100') ||
-        type !== 'blob' ||
-        entry.slice(entry.indexOf('\t') + 1) !== `${path}\0`
-    )
-        return { head, bytes: undefined }
-    return { head, bytes: await readBlob(root, id, limit) }
+    return { head, bytes: entry.regular ? await readBlob(root, entry.id, limit) : undefined }
 }

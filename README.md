@@ -447,6 +447,12 @@ show what changed on the receiving branch compared with its previous tip. A firs
 files as additions. If the parent is missing from the local history, the API returns an error
 explaining why the comparison is unavailable.
 
+To retrieve the two versions of a changed file, use
+`GET /api/repositories/:id/history/latest/diff?path=README.md`. Replace `latest` with a full commit
+hash to inspect an earlier commit. By default the comparison starts at the first parent. Add
+`&base=<full-commit-hash>` to choose a different starting point. Use the new path for renames and
+the previous path for deletions. Historical comparisons are currently available through the API.
+
 See the
 [repository API documentation](https://github.com/PacificWharf/JanusLens/blob/main/DEVELOPMENT.md#repository-inspection)
 for parameters, response fields and limits.

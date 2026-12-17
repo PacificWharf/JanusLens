@@ -653,9 +653,9 @@ displays. Both views must agree on content, line numbers and expandable unchange
 ### Git comparisons (implemented)
 
 `GET /api/repositories/:id/diff?path=src/cli.ts&mode=working` accepts a validated relative file path
-and one of `working` (default), `unstaged` or `staged`. Historical diffs remain planned. The browser
-handles checkpoint comparisons locally. [Resolve the Git versions](src/git-diff.ts) from fresh
-status for the configured repository.
+and one of `working` (default), `unstaged` or `staged`. The browser handles checkpoint comparisons
+locally. [Resolve the Git versions](src/git-diff.ts) from fresh status for the configured
+repository.
 
 - Detect renames across the whole repository before selecting the exact path. Use the modes and full
   object IDs from porcelain v2 for the relevant sides. Accept no revision or object ID from the
@@ -670,6 +670,26 @@ status for the configured repository.
 - Report `unchanged`, `metadata` (rename or mode only), `binary`, `ignored`, `conflict` or
   `unsupported` separately. Unresolved index stages have no ordinary two-way comparison. Leave
   Source available for regular working files.
+
+### Historical file comparisons (implemented)
+
+`GET /api/repositories/:id/history/:target/diff?path=src/cli.ts` returns one comparison using
+committed versions only. The browser History tab and historical diff controls remain planned.
+
+- Use `latest` to select the current tip or pass a full lowercase commit hash from history. Omit
+  `base` for the [first-parent and root rules](#files-changed-by-a-commit). An optional `base` takes
+  a full commit hash and compares directly from that commit to the target in the requested
+  direction. Both IDs must be reachable from the same captured `HEAD`.
+- Pass the URL-encoded target path, or the former path for a deletion. Detect renames across the
+  whole comparison before selecting the exact path. Use the raw Git blob IDs and modes internally.
+  Exclude private certificate paths on both sides, Git metadata, links and submodule contents.
+- Return `mode: history`, resolved `target` and `base` IDs (null base for a root), `path`, `state`
+  and, where applicable, `change` and `originalPath`. Reuse the working diff's text, binary,
+  metadata, unchanged and unsupported states. Text includes `before`, `after`, `modeChanged` and the
+  target `contentId`. A missing side is null and an empty text file is an empty string.
+- Reject malformed requests with 400. Return 404 for unavailable selections, an unborn branch or an
+  absent file, 409 for a missing first parent and 413 if either changed version exceeds 1 MiB. Never
+  substitute a working file or index entry.
 
 ## Review checkpoints and annotations
 

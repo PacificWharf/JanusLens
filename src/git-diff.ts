@@ -1,8 +1,64 @@
 import { decodeText, fileLimit, readFileBytes, repositoryPath, resolveEntry } from './directory.ts'
-import { ignoredPaths, readBlob, repositoryStatus } from './git-status.ts'
+import { historicalChange, ignoredPaths, readBlob, repositoryStatus } from './git-status.ts'
 
 const missing = '000000'
 const oversized = { status: 413, error: 'A file version exceeds the 1 MiB viewing limit.' }
+
+/**
+ * Decode a pair only when both existing versions are viewable text.
+ *
+ * @param before - Base contents, or null for an addition.
+ * @param after - Target contents, or null for a deletion.
+ * @param modeChanged - Whether the file mode also changed.
+ * @returns Both texts or a binary indication without contents.
+ */
+function textVersions(before: Buffer | null, after: Buffer | null, modeChanged: boolean) {
+    const oldText = before && decodeText(before)
+    const newText = after && decodeText(after)
+    if (oldText === undefined || newText === undefined) return { state: 'binary' }
+    return { state: 'text', before: oldText, after: newText, modeChanged }
+}
+
+/**
+ * Read a historical comparison from committed blobs without consulting working files.
+ *
+ * @param root - Configured repository root.
+ * @param target - Full commit ID or latest.
+ * @param query - Relative target path and optional base commit ID.
+ * @param protectedPath - Exclude the private certificate directory on both sides of a rename.
+ * @returns Pinned revisions and file comparison, or a request error.
+ */
+export async function compareHistoricalFile(
+    root: string,
+    target: unknown,
+    query: Record<string, unknown>,
+    protectedPath: (...parts: string[]) => boolean
+) {
+    if (Object.keys(query).some((key) => key !== 'path' && key !== 'base')) {
+        return { status: 400, error: 'Historical comparisons accept only path and base.' }
+    }
+    const path = repositoryPath(query.path)
+    const result = await historicalChange(root, target, query.base, path)
+    if ('error' in result && result.error !== undefined)
+        return { status: result.status, error: result.error }
+    const info = { mode: 'history', path, base: result.base, target: result.target }
+    if ('state' in result) return { ...info, state: result.state }
+    const { file } = result
+    const originalPath = file.originalPath && repositoryPath(file.originalPath)
+    if (protectedPath(root, path) || (originalPath && protectedPath(root, originalPath))) {
+        return { status: 403, error: 'Private JanusLens certificate directory.' }
+    }
+    const detail = { ...info, originalPath, change: file.change }
+    if (!file.regular) return { ...detail, state: 'unsupported' }
+    const before = file.oldMode === missing ? null : await readBlob(root, file.oldId, fileLimit)
+    if (before === undefined) return oversized
+    const modeChanged =
+        file.oldMode !== missing && file.newMode !== missing && file.oldMode !== file.newMode
+    if (file.oldId === file.newId) return { ...detail, state: 'metadata', modeChanged }
+    const after = file.newMode === missing ? null : await readBlob(root, file.newId, fileLimit)
+    if (after === undefined) return oversized
+    return { ...detail, ...textVersions(before, after, modeChanged) }
+}
 
 /**
  * Resolve only the two versions for a fixed Git comparison. A missing side is distinct
@@ -78,8 +134,5 @@ export async function compareFile(root: string, input: unknown, mode: unknown = 
     const modeChanged = !!(before && after && newMode && oldMode !== newMode && !untracked)
     if (same && !modeChanged && !renamed) return unchanged
     if (same) return { ...info, state: 'metadata', modeChanged }
-    const oldText = before && decodeText(before)
-    const newText = after && decodeText(after)
-    if (oldText === undefined || newText === undefined) return { ...info, state: 'binary' }
-    return { ...info, state: 'text', before: oldText, after: newText, modeChanged }
+    return { ...info, ...textVersions(before, after, modeChanged) }
 }

@@ -13,7 +13,7 @@ import { devNull, tmpdir } from 'node:os'
 import { join, normalize } from 'node:path'
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
 import { fileLimit, listDirectory, readSource } from '../src/directory.ts'
-import { compareFile } from '../src/git-diff.ts'
+import { compareFile, compareHistoricalFile } from '../src/git-diff.ts'
 import {
     commitFiles,
     commitHistory,
@@ -159,6 +159,18 @@ describe('read-only repository inspection', () => {
     test('lists committed changes without running diff drivers or touching the index', async () => {
         const result = await commitFiles(root, head)
         expect(result.files).toEqual([{ path, change: 'modified', additions: 1, deletions: 1 }])
+        expectUnchanged()
+    })
+
+    test('reads historical blobs without running helpers or including local changes', async () => {
+        const result = await compareHistoricalFile(root, 'latest', { path }, () => false)
+        expect(result).toMatchObject({
+            path,
+            target: head,
+            state: 'text',
+            before: code('first'),
+            after: committed
+        })
         expectUnchanged()
     })
 

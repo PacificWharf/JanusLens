@@ -180,8 +180,10 @@ all 11 changed files, including 8 unstaged modifications and 3 untracked files.
       [files changed by a selected commit](DEVELOPMENT.md#files-changed-by-a-commit), including
       renames and per-file counts where meaningful. Compare merges against their first parent. Show
       root commits as additions and report missing parents explicitly.
-- [ ] **3.4.2.3** Retrieve historical file versions for the latest commit, a selected commit or two
-      chosen commits. Verify additions, deletions, renames, binary files and size limits.
+- [x] **3.4.2.3** Retrieve
+      [historical file versions](DEVELOPMENT.md#historical-file-comparisons-implemented) for the
+      latest commit, a selected commit or two chosen commits. Verify comparison direction,
+      additions, deletions, renames, binary files and size limits.
 - [x] **3.4.3** Verify meaningful per-file counts, one-sided changes and both paths for renames.
       Avoid text diffs and invented line counts for binary files.
 
@@ -208,7 +210,7 @@ started outside the checkout. See [4.6](#46-background-server-control) for lifec
       [file reads](DEVELOPMENT.md#file-retrieval-implemented) over HTTP. Reject invalid input,
       unconfigured roots, traversal and Git metadata access. Ignored files are intentionally
       readable. The [comparison endpoint](DEVELOPMENT.md#git-comparisons-implemented) supports
-      uncommitted changes. Commit listing is available through 3.4.2.1.
+      uncommitted changes. See 3.4.2.1–3.4.2.3 for history, changed files and historical diffs.
 - [x] **4.2.2** Test the agreed host and origin policy against legitimate LAN requests,
       inappropriate cross-origin requests and DNS rebinding for HTTP and WebSocket handshakes.
 

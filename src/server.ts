@@ -22,7 +22,7 @@ import {
     readSource,
     repositoryPath
 } from './directory.ts'
-import { compareFile } from './git-diff.ts'
+import { compareFile, compareHistoricalFile } from './git-diff.ts'
 import { commitFiles, commitHistory, committedFile, repositoryStatus } from './git-status.ts'
 import { allowedRequest, monitor, repositoryId } from './monitor.ts'
 import { describeRepository } from './repository.ts'
@@ -147,6 +147,7 @@ export async function startServer(
         '/api/repositories/:id/status',
         '/api/repositories/:historyId/history',
         '/api/repositories/:historyId/history/:hash/files',
+        '/api/repositories/:diffId/history/:target/diff',
         '/api/repositories/:treeId/tree',
         '/api/repositories/:versionId/versions',
         '/api/repositories/:diffId/diff',
@@ -190,10 +191,17 @@ export async function startServer(
                     return response.json(await fileVersions(root, path, request.query.head === '1'))
                 }
                 if (diffId) {
-                    const diff = await compareFile(root, path, request.query.mode)
+                    const diff = request.params.target
+                        ? await compareHistoricalFile(
+                              root,
+                              request.params.target,
+                              request.query,
+                              protectedPath
+                          )
+                        : await compareFile(root, path, request.query.mode)
                     if (
                         'originalPath' in diff &&
-                        diff.originalPath &&
+                        typeof diff.originalPath === 'string' &&
                         protectedPath(root, diff.originalPath)
                     ) {
                         throw new RangeError('Private certificate path.')
@@ -201,7 +209,9 @@ export async function startServer(
                     if ('error' in diff)
                         return response.status(diff.status).json({ error: diff.error })
                     return response.json(
-                        'after' in diff ? { ...diff, contentId: contentId(diff.after) } : diff
+                        'after' in diff && (typeof diff.after === 'string' || diff.after === null)
+                            ? { ...diff, contentId: contentId(diff.after) }
+                            : diff
                     )
                 }
                 const read = imageId ? readImage : readSource
