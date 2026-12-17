@@ -325,8 +325,9 @@ OS permissions can limit discovery and termination. Linux and macOS servers drai
 requests on shutdown. Windows may terminate a server immediately.
 
 Each server keeps a short history of startup, configuration changes, repository availability and
-operational failures in memory only. Stopping or restarting the server discards that history.
-JanusLens never writes log files automatically.
+operational failures in memory only. It records the first error immediately and summarizes identical
+repeats after 30 seconds. Stopping or restarting the server discards that history. JanusLens never
+writes log files automatically.
 
 ## Configuration
 

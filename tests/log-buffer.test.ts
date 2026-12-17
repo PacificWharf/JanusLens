@@ -27,6 +27,86 @@ test('timestamps entries when appended and aligns all three severities', () => {
     ])
 })
 
+test('reports a burst immediately and summarizes only repeats at the original deadline', () => {
+    const log = new LogBuffer()
+    log.append('ERROR', 'Watcher failed')
+    const first = `${timestamp} ERROR Watcher failed`
+    expect(log.recent()).toEqual([first])
+    for (let i = 0; i < 99; i++) log.append('ERROR', 'Watcher failed')
+    jest.advanceTimersByTime(29_999)
+    log.append('ERROR', 'Watcher failed')
+    expect(log.recent()).toEqual([first])
+    jest.advanceTimersByTime(1)
+    expect(log.recent()).toEqual([
+        first,
+        '2026-12-17T18:00:30.123Z INFO  Suppressed 100 repeats of error: Watcher failed'
+    ])
+    log.append('ERROR', 'Watcher failed')
+    expect(log.recent(1)).toEqual(['2026-12-17T18:00:30.123Z ERROR Watcher failed'])
+    jest.advanceTimersByTime(30_000)
+    expect(log.recent()).toHaveLength(3)
+    expect(jest.getTimerCount()).toBe(0)
+})
+
+test('keeps staggered errors and servers independent while recovery and warnings stay visible', () => {
+    const log = new LogBuffer()
+    const other = new LogBuffer()
+    log.append('ERROR', 'A')
+    log.append('ERROR', 'A')
+    other.append('ERROR', 'A')
+    jest.advanceTimersByTime(10_000)
+    log.append('ERROR', 'B')
+    log.append('ERROR', 'B')
+    log.append('ERROR', 'B')
+    log.append('WARN', 'A')
+    log.append('WARN', 'A')
+    log.append('INFO', 'Recovered')
+    log.append('INFO', 'Recovered')
+    expect(log.recent().map((line) => line.slice(timestamp.length + 1))).toEqual([
+        'ERROR A',
+        'ERROR B',
+        'WARN  A',
+        'WARN  A',
+        'INFO  Recovered',
+        'INFO  Recovered'
+    ])
+    jest.advanceTimersByTime(20_000)
+    expect(log.recent(1)).toEqual([
+        '2026-12-17T18:00:30.123Z INFO  Suppressed 1 repeat of error: A'
+    ])
+    expect(other.recent()).toEqual([`${timestamp} ERROR A`])
+    jest.advanceTimersByTime(10_000)
+    expect(log.recent(1)).toEqual([
+        '2026-12-17T18:00:40.123Z INFO  Suppressed 2 repeats of error: B'
+    ])
+})
+
+test('bounds pending error counts and still records new errors at capacity', () => {
+    const log = new LogBuffer()
+    for (let i = 0; i < 1000; i++) log.append('ERROR', String(i))
+    log.append('ERROR', 'new')
+    log.append('ERROR', '999')
+    expect(jest.getTimerCount()).toBe(1000)
+    expect(log.recent(1)).toEqual([`${timestamp} ERROR new`])
+    jest.advanceTimersByTime(30_000)
+    expect(log.recent()).toHaveLength(1000)
+    expect(log.recent(1)[0]).toContain('Suppressed 1 repeat of error: 999')
+    expect(jest.getTimerCount()).toBe(0)
+})
+
+test('limits pending error text by UTF-8 bytes and releases the budget on expiry', () => {
+    const log = new LogBuffer()
+    log.append('ERROR', 'é'.repeat(limit / 2))
+    log.append('ERROR', 'new')
+    expect(jest.getTimerCount()).toBe(1)
+    expect(log.recent()).toEqual([`${timestamp} ERROR new`])
+    jest.advanceTimersByTime(30_000)
+    log.append('ERROR', 'new')
+    log.append('ERROR', 'new')
+    expect(log.recent()).toHaveLength(2)
+    expect(jest.getTimerCount()).toBe(1)
+})
+
 test('keeps independent histories and returns snapshots that cannot change the buffer', () => {
     const first = new LogBuffer()
     const second = new LogBuffer()
@@ -53,8 +133,13 @@ test('rejects invalid counts without disturbing retained entries', () => {
 test('closing releases history and prevents late callbacks from restoring it', () => {
     const log = new LogBuffer()
     log.append('INFO', 'Started')
+    log.append('ERROR', 'Watcher failed')
+    log.append('ERROR', 'Watcher failed')
+    log.append('ERROR', 'Listener failed')
     log.close()
     log.append('ERROR', 'Late callback')
+    expect(jest.getTimerCount()).toBe(0)
+    jest.advanceTimersByTime(30_000)
     expect(log.recent()).toEqual([])
 })
 

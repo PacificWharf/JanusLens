@@ -159,11 +159,13 @@ describe('live repository notifications', () => {
         ])
         expect(server.recentLogs().join('\n')).not.toMatch(/private|example\.invalid/)
     })
-    test('reports operational Git failures without retaining raw errors, paths or request data', async () => {
+    test('reports each failed Git request to the caller but logs the error once without private data', async () => {
         const id = repositoryId(root)
         writeFileSync(join(root, '.git', 'config'), 'private broken config')
-        const result = await fetch(`${base}/api/repositories/${id}/status?private=query`)
-        expect(result.status).toBe(500)
+        for (const query of ['private', 'another']) {
+            const result = await fetch(`${base}/api/repositories/${id}/status?private=${query}`)
+            expect(result.status).toBe(500)
+        }
         const logs = server.recentLogs()
         expect(logs).toHaveLength(2)
         expect(logs[1]).toContain(`ERROR Repository ${id.slice(0, 10)}: Git status failed.`)

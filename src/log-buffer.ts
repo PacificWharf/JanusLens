@@ -1,5 +1,6 @@
 const maxEntries = 1000
 const maxBytes = 1024 * 1024
+const repeatWindowMs = 30_000
 const marker = ' [truncated]'
 
 type Severity = 'INFO' | 'WARN' | 'ERROR'
@@ -26,15 +27,51 @@ export class LogBuffer {
     #size = 0
     #bytes = 0
     #closed = false
+    #errors = new Map<string, { repeats: number; timer: NodeJS.Timeout }>()
+    #errorBytes = 0
 
     /**
-     * Append a timestamped entry, evicting the oldest entries until both limits hold.
+     * Count identical errors in a fixed window starting at the first occurrence.
+     *
+     * @param message - Exact diagnostic text before timestamping.
+     * @returns Whether this occurrence is included in a pending summary.
+     */
+    #suppress(message: string): boolean {
+        const active = this.#errors.get(message)
+        if (active) {
+            active.repeats += 1
+            return true
+        }
+
+        // Keep pending summaries bounded too. Report new errors directly at capacity.
+        const bytes = Buffer.byteLength(message)
+        if (this.#errors.size >= maxEntries || this.#errorBytes + bytes > maxBytes) return false
+
+        const timer = setTimeout(() => {
+            const count = this.#errors.get(message)!.repeats
+            this.#errors.delete(message)
+            this.#errorBytes -= bytes
+            if (count) {
+                this.append(
+                    'INFO',
+                    `Suppressed ${count} repeat${count === 1 ? '' : 's'} of error: ${message}`
+                )
+            }
+        }, repeatWindowMs).unref()
+        this.#errors.set(message, { repeats: 0, timer })
+        this.#errorBytes += bytes
+        return false
+    }
+
+    /**
+     * Append a timestamped entry, summarizing identical errors after 30 seconds.
      *
      * @param severity - Importance of the event.
      * @param message - Diagnostic text suitable for reviewers.
      */
     append(severity: Severity, message: string): void {
         if (this.#closed) return
+        if (severity === 'ERROR' && this.#suppress(message)) return
         const entry = formatEntry(severity, message)
         while (this.#size === maxEntries || this.#bytes + entry.length > maxBytes) {
             this.#bytes -= this.#entries[this.#oldest]!.length
@@ -50,6 +87,9 @@ export class LogBuffer {
     /** Release the retained history and ignore late callbacks after server shutdown. */
     close(): void {
         this.#closed = true
+        for (const { timer } of this.#errors.values()) clearTimeout(timer)
+        this.#errors.clear()
+        this.#errorBytes = 0
         this.#entries.fill(undefined)
         this.#size = 0
         this.#bytes = 0

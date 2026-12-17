@@ -319,7 +319,7 @@ Native macOS, Windows and SSH disconnect verification remain in 8.3.3.
 - [x] **4.7.2** Record startup, configuration changes, repository availability and operational
       failures using `INFO`, `WARN` and `ERROR`. Exclude routine filesystem activity, Git refreshes,
       HTTP requests, WebSocket messages, source, file contents, credentials and review checkpoints.
-- [ ] **4.7.3** Report the first error, suppress identical repeats for 30 seconds and summarize
+- [x] **4.7.3** Report the first error, suppress identical repeats for 30 seconds and summarize
       suppressed occurrences. Test bursts, independent errors and recovery.
 - [x] **4.7.4** Verify shutdown and restart discard history. Confirm no automatic log files,
       rotation or logging settings are introduced.
@@ -333,6 +333,11 @@ configuration changes and recovery, repository availability, simulated listener 
 failures, Git errors and quiet routine activity. Two simultaneous servers retained independent
 histories. Closing one cleared its buffer and restarting on the same port produced only a fresh
 startup entry. The test found no new files or changes to the saved configuration.
+
+**Linux verification of 4.7.3 passed.** The [buffer tests](tests/log-buffer.test.ts) cover bursts,
+independent 30-second windows, recovery, capacity limits and cancellation on shutdown. The
+[server tests](tests/monitor.test.ts) confirm that repeated Git failures still reach each HTTP
+caller while only the first error appears immediately in the log.
 
 ### 4.8 CLI diagnostics
 

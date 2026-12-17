@@ -419,12 +419,23 @@ Use the first ten characters of the repository ID for identification. Keep paths
 Git stderr, request data, credentials, file contents and review checkpoints out of diagnostics.
 Routine filesystem activity, Git refreshes, HTTP requests and WebSocket messages produce no entries.
 
-### Error suppression and CLI diagnostics (planned)
+### Repeated errors (implemented)
+
+Each server records the first `ERROR` immediately. For the next 30 seconds it counts repeats of the
+exact same message. Each distinct message has its own fixed deadline. If any repeats occurred, the
+buffer appends one `INFO` summary at the deadline with the repeat count and original message, even
+if the error has stopped. The next occurrence starts a new window. `INFO` and `WARN` entries,
+including recovery notices, remain immediate. Suppression never changes HTTP responses.
+
+Pending counts have a separate limit of 1,000 distinct messages and 1 MiB of UTF-8 message text. If
+a new message would exceed either limit, record it directly without starting a timer. Existing
+windows continue normally. Timers do not keep the process running. Shutdown cancels them and
+discards pending counts along with the history.
+
+### CLI diagnostics (planned)
 
 Use the existing Express listener for HTTP log retrieval and WebSocket monitoring.
 
-- Report the first error immediately, suppress identical repeats for 30 seconds and summarize the
-  suppressed occurrences. Keep unrelated errors independent.
 - Both commands target the configured port unless the user supplies `--port <port>`. Support HTTP
   and verified HTTPS on the selected listener. Return retained entries through `GET /api/logs` in
   chronological order.
