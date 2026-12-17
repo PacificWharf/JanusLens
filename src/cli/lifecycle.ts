@@ -32,8 +32,18 @@ export async function status(): Promise<Result> {
                     return `${label} on ${targets.join(', ')}: ${reason}`
                 }
                 const { address, port } = ports[index]
-                const { version, uptime } = info.status
-                return `${label} on ${info.protocol}://${endpoint(address, port)}: running, v${version}, uptime ${uptime}s.`
+                const { version, uptime, pendingRestart, insecureOverride } = info.status
+                let line = `${label} on ${info.protocol}://${endpoint(address, port)}: running, v${version}, uptime ${uptime}s.`
+                if (insecureOverride) line += ' Temporary HTTP override (--insecure).'
+                if (pendingRestart === null) {
+                    line += ' Cannot check for a pending restart. Check the saved configuration.'
+                } else if (pendingRestart?.length) {
+                    const changes = pendingRestart.map((key) =>
+                        key === 'secure' ? 'protocol' : key
+                    )
+                    line += ` Restart required to apply saved settings (${changes.join(', ')}).`
+                }
+                return line
             })
         )
         return { code: 0, message: lines.join('\n') }

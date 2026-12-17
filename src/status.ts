@@ -6,11 +6,16 @@ import { join } from 'node:path'
 import { TLSSocket } from 'node:tls'
 import { certificateDirectory, configPath } from './config.ts'
 
+export const listenerFields = ['host', 'port', 'secure'] as const
+
 export interface Status {
     name: 'januslens'
     version: string
     pid: number
     uptime: number
+    // Older servers omit both fields. A null comparison means settings could not be read.
+    pendingRestart?: (typeof listenerFields)[number][] | null
+    insecureOverride?: boolean
 }
 
 type Probe = { protocol: 'http' | 'https'; status: Status } | { error: string; status?: never }
@@ -115,7 +120,14 @@ async function readStatus(response: IncomingMessage): Promise<Status | undefined
             Number.isSafeInteger(status.uptime) &&
             status.uptime >= 0
         ) {
-            return status
+            const { name, pid, version, uptime, pendingRestart, insecureOverride } = status
+            const result: Status = { name, pid, version, uptime }
+            if (pendingRestart === null) result.pendingRestart = null
+            else if (Array.isArray(pendingRestart)) {
+                result.pendingRestart = listenerFields.filter((key) => pendingRestart.includes(key))
+            }
+            if (typeof insecureOverride === 'boolean') result.insecureOverride = insecureOverride
+            return result
         }
     } catch {
         // An unrelated or unavailable service may close, time out or return arbitrary text.

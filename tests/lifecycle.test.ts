@@ -123,6 +123,51 @@ test('status lists responsive, unresponsive and listenerless processes without s
     }
 })
 
+test('status reports only known pending settings and distinguishes unavailable comparisons', async () => {
+    let pendingRestart: string[] | null = ['host', 'port', 'secure', 'unexpected field']
+    const server = createServer((_request, response) => {
+        response.end(
+            JSON.stringify({
+                name: 'januslens',
+                pid: first,
+                version: '1.2.0',
+                uptime: 2,
+                insecureOverride: true,
+                pendingRestart
+            })
+        )
+    }).listen(0, '127.0.0.1')
+    try {
+        await once(server, 'listening')
+        const { port } = server.address() as AddressInfo
+        const inspect = () => {
+            execute.mockReturnValueOnce(`${first} januslens`)
+            execute.mockReturnValueOnce(
+                process.platform === 'win32'
+                    ? `${first} 127.0.0.1 ${port}`
+                    : `p${first}\ntIPv4\nn127.0.0.1:${port}`
+            )
+            return dispatch(['status'])
+        }
+        const pending = await inspect()
+        expect(pending.code).toBe(0)
+        expect(pending.message).toContain('Temporary HTTP override (--insecure)')
+        expect(pending.message).toContain(
+            'Restart required to apply saved settings (host, port, protocol)'
+        )
+        expect(pending.message).not.toContain('unexpected field')
+        pendingRestart = []
+        expect((await inspect()).message).not.toContain('Restart required')
+        pendingRestart = null
+        const unavailable = await inspect()
+        expect(unavailable.message).toContain('running')
+        expect(unavailable.message).toContain('Cannot check for a pending restart')
+        expect(process.kill).not.toHaveBeenCalled()
+    } finally {
+        await server[Symbol.asyncDispose]()
+    }
+})
+
 test('status identifies mixed listeners and isolates a certificate failure after CA replacement', async () => {
     const sandbox = mkdtempDisposableSync(join(tmpdir(), 'januslens status-'))
     file = join(sandbox.path, 'config.json')

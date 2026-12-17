@@ -114,6 +114,8 @@ describe('detached start', () => {
             expect(await response.text()).toContain('aria-label="Select repository"')
             const instance = (await queryStatus(host, port))?.status
             expect(instance?.name).toBe('januslens')
+            expect(instance?.insecureOverride).toBe(secure)
+            expect(instance?.pendingRestart).toEqual(secure ? ['secure'] : [])
             expect(result).toEqual({
                 code: 0,
                 stdout: `JanusLens listening on http://${host}:${port} (PID ${instance?.pid}).\n`,
@@ -162,7 +164,11 @@ describe('detached start', () => {
         const second = (await queryStatus(host, secondPort))?.status
         expect(second).toBeDefined()
         expect(second?.pid).not.toBe(first?.pid)
-        expect((await queryStatus(host, port))?.status?.pid).toBe(first?.pid)
+        expect((await queryStatus(host, port))?.status).toMatchObject({
+            pid: first?.pid,
+            pendingRestart: ['port', 'secure']
+        })
+        expect(second?.pendingRestart).toEqual([])
         expect((await start()).stdout).toContain(
             `already running on http://${host}:${secondPort} (PID ${second?.pid})`
         )

@@ -26,7 +26,7 @@ import { compareFile, compareHistoricalFile } from './git-diff.ts'
 import { commitFiles, commitHistory, committedFile, repositoryStatus } from './git-status.ts'
 import { allowedRequest, monitor, repositoryId } from './monitor.ts'
 import { describeRepository } from './repository.ts'
-import { endpoint, queryStatus, type Status } from './status.ts'
+import { endpoint, listenerFields, queryStatus, type Status } from './status.ts'
 
 // Web Crypto is unavailable on many phones over plain HTTP on a LAN.
 const contentId = (value: string | Buffer | null) =>
@@ -65,6 +65,7 @@ export async function startServer(
     initializeConfig(file)
     const { host, port, secure } = readConfig(file).config
     const useHttps = options.secure ?? secure
+    const insecureOverride = options.secure === false
     const protectedPath = certificatePaths(file)
     const machine = useHttps ? hostnameLabel() : ''
     const page = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8')
@@ -134,13 +135,23 @@ export async function startServer(
             response.type('js').send(source ? stripTypeScriptTypes(script) : script)
         })
     }
+    const listener = { host, port, secure: useHttps }
     app.get('/api/status', (_request, response) => {
-        response.json({
+        const status: Status = {
             name: 'januslens',
             version: metadata.version,
             pid: process.pid,
-            uptime: Math.floor(process.uptime())
-        } satisfies Status)
+            uptime: Math.floor(process.uptime()),
+            insecureOverride,
+            pendingRestart: null
+        }
+        try {
+            const saved = readConfig(file).config
+            status.pendingRestart = listenerFields.filter((key) => listener[key] !== saved[key])
+        } catch {
+            // A broken configuration must not hide a running server from lifecycle checks.
+        }
+        response.json({ ...status, listener })
     })
     const readSettings = (response: Response) => {
         try {

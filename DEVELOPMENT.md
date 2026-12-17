@@ -24,7 +24,8 @@ development. A reviewer on a phone should be able to follow edits on another mac
 6. Keep the design simple for individual developers and small groups on trusted local networks.
    Prevent data corruption and unintended repository changes. Handle realistic failures and weigh
    the likely impact on users before adding complexity for rare cases.
-7. Explain network exposure and leave control of access to the operator.
+7. The host operator controls listener settings and which repositories are shared. Reviewing devices
+   control presentation and personal review state.
 8. Preserve room for future changes without building speculative features or placeholders.
 9. Make the right thing easier to do than the wrong thing. Keep unseen changes visible and require
    an intentional action to replace the review baseline.
@@ -41,7 +42,7 @@ workflow. Both the globally installed and temporary CLI must support Linux, Wind
 | Node.js LTS, TypeScript ES modules         | Run the CLI and server. Resolve application assets independently of the caller's working directory.                     |
 | Native Git CLI via Node.js child processes | Inspect working trees, the index, commits and file content using structured arguments.                                  |
 | Chokidar                                   | Detect relevant filesystem and Git metadata changes and observe configuration edits.                                    |
-| Express over HTTP or HTTPS                 | Serve compiled assets, retrieve files, answer Git queries and read or update application configuration.                 |
+| Express over HTTP or HTTPS                 | Serve compiled assets, retrieve files, answer Git queries and report server settings read-only.                         |
 | Node.js crypto and `node-forge`            | Generate and verify the local CA and server certificates in memory.                                                     |
 | Node.js `ws` and native browser WebSockets | Carry repository subscriptions, notifications and connection health signals. Support CLI log streaming over WebSockets. |
 | Vanilla TypeScript and plain CSS           | Implement the mobile-first interface, navigation and review controls.                                                   |
@@ -49,10 +50,10 @@ workflow. Both the globally installed and temporary CLI must support Linux, Wind
 | jsdiff (`diff`)                            | Compare two texts in the browser, align lines and locate changed words.                                                 |
 | npm, Jest, ESLint and Prettier             | Manage dependencies and distribution, test behavior, enforce coding standards and format sources and documentation.     |
 
-Keep ordinary queries and writes on HTTP. A live notification tells the browser that an earlier
-result may be stale. It must never cause an automatic review action. Use local assets and avoid
-CDNs, telemetry and unnecessary external requests. Do not introduce React, Vue, Angular, Socket.IO,
-Docker, a database server or an authentication framework.
+Keep ordinary queries on HTTP. A live notification tells the browser that an earlier result may be
+stale. It must never cause an automatic review action. Use local assets and avoid CDNs, telemetry
+and unnecessary external requests. Do not introduce React, Vue, Angular, Socket.IO, Docker, a
+database server or an authentication framework.
 
 | Data                                       | Owner and persistence                                                                                                    |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
@@ -66,8 +67,8 @@ The CLI supports repository tracking, command discovery, argument validation, ve
 configuration display and listener settings updates. The configuration service initializes, reads,
 validates and atomically replaces settings. Express serves the repository, source, diff and Markdown
 viewer and its API in the foreground or through detached `start`. The CLI can inspect, stop and
-restart servers. The server watches repositories and settings and notifies subscribed browsers.
-Browser configuration editing and log diagnostics remain planned.
+restart servers. The server watches repositories and settings and notifies subscribed browsers. The
+browser can inspect settings. In-memory diagnostics remain planned.
 
 ## Installation and command line
 
@@ -188,9 +189,9 @@ code 1.
 - TypeScript compiles the viewer modules from `src/` to `dist/`. Use type-only imports for server
   types. For direct source launches, Node strips types before serving the modules. Restart after
   changing assets.
-- `GET /api/status` returns the application name, version, PID and process uptime in whole seconds.
-  These fields are public on the configured listener. Keep configuration and repository data out of
-  this response. Process termination is available only through the operating system.
+- `GET /api/status` returns the application name, version, PID, process uptime in whole seconds and
+  [listener and restart information](#discovery-and-status-implemented). Keep saved values and
+  repository data out of this response. Process termination remains local to the host.
 - The repository endpoints expose tracked paths, Git status, directory listings and
   [file contents](#file-retrieval-implemented), including changed or deleted files from the index
   and `HEAD`, to anyone who can reach this listener.
@@ -350,6 +351,19 @@ optional trailing `--insecure` on the server command line.
 for `/api/status` and report the matching PID's protocol, version and uptime. Include processes with
 no visible listening port or no valid response. OS permissions can restrict discovery.
 
+Each instance reports its own `listener` with the host supplied at startup, port and effective
+`secure` flag. Compare the original host string to the saved host so a hostname resolving to an IP
+does not itself trigger a restart notice. The CLI continues to display the actual OS socket address.
+
+- `pendingRestart` lists the fields that differ from the latest saved configuration, in the order
+  `host`, `port`, `secure`. An empty list means they match. Reverting edits clears the notice.
+  Changes to tracked roots never require a restart.
+- `insecureOverride` identifies a launch with `--insecure`. If HTTPS is saved, the protocol
+  difference remains until a normal restart or a change to the saved preference.
+- A missing, unreadable or invalid configuration gives `pendingRestart: null`. Return HTTP 200 so
+  discovery and duplicate detection still work. The CLI reports the unavailable comparison and
+  accepts older servers that omit restart information.
+
 Status and duplicate checks share [one probe](src/status.ts). Try HTTP first. A native Node HTTPS
 listener resets a plaintext connection before sending headers, so retry that case over HTTPS. Share
 a one-second deadline across attempts, limit the response to 4,096 characters and never follow
@@ -487,8 +501,8 @@ explicit call can update an existing file.
 
 ### Configuration changes in the initial release
 
-For each CLI or browser update, read the latest configuration from disk immediately before applying
-the requested change. Validate the result and save the changed settings through `writeConfig`. For
+For each CLI update, read the latest configuration from disk immediately before applying the
+requested change. Validate the result and save the changed settings through `writeConfig`. For
 example, `track` must add a root to the list just read from disk, even if a running server has an
 older list in memory.
 
@@ -509,16 +523,16 @@ If the file is missing, unreadable, malformed or invalid, return HTTP 500 with t
 error as repository queries. Never return the configuration file location, unknown properties or raw
 validation errors. Do not create, repair or rewrite the file during a request.
 
-Listener updates through `PATCH /api/config`, tracking changes over HTTP and pending restart
-reporting remain planned. Keep browser controls in Phase 5.
+The API is read-only. Use `GET /api/status` for the active listener and pending changes. The planned
+Phase 5 server information panel will display both responses.
 
 ### Configuration editing and live updates
 
 - `host` and `port` define the listener. `tracked` contains absolute paths to Git working-tree
   roots. Use the directory name as the normal display name. Two roots with the same name remain
   distinct.
-- Use the CLI to update tracking and listener settings or edit JSON directly. Browser editing is
-  planned.
+- Manage tracking and listener settings with the host CLI or by editing the JSON file on the host.
+  Never accept configuration or tracking changes over HTTP or WebSockets.
 - Validate input from every source. Report validation and save failures to the caller.
 - Watch the configuration while running, including replacements by an editor. Apply valid additions
   and removals immediately. Update available repositories, watchers and subscriptions, and stop
@@ -907,7 +921,8 @@ With no repository selected, use JanusLens for the heading and browser title. Ot
 
 Open Settings as a right-side modal drawer. Keep focus inside and support Escape, outside dismissal
 and a close button. Repository selection and manual refresh close the drawer. The font size and
-wrapping controls share the toolbar's browser preferences. Server configuration editing is planned.
+wrapping controls share the toolbar's browser preferences. Selecting a repository changes only which
+tracked root this browser is viewing.
 
 The repository and comparison pickers share a dark, scrollable listbox using the browser's Popover
 API. Mark the current choice with a checkmark and a highlighted row. Keep keyboard focus distinct
@@ -1025,7 +1040,7 @@ essential controls usable on a narrow screen without relying on hover.
 | Compare versions    | Comparison selection, unified diffs, expandable unchanged sections, optional desktop side-by-side view, previous and next changed-file navigation |
 | Review              | Review indicators, hide-reviewed filter, individual and bulk review actions, checkpoint comparison and clearing, basic annotations                |
 | Stay oriented       | Connection status, newer-version notice and intentional refresh                                                                                   |
-| Configure           | Application configuration editor, tracked repository management and clear indication when a restart is needed                                     |
+| Inspect server      | Read-only active and saved listener settings, temporary overrides and pending restart information                                                 |
 
 Keep presentation preferences in localStorage. Rendered text and copied source must remain faithful
 to the file. A view change must never mark content reviewed.
@@ -1064,8 +1079,8 @@ numbers in Source. **Diff** compares Markdown text. All three views share the fi
 interfaces. There is no authentication, account system or role-based authorization. Anyone who can
 reach the server can list the configured repositories, browse their directories and read supported
 files. The configuration endpoint exposes the effective saved listener settings and tracked paths.
-Planned browser updates will also allow adding other repositories accessible to the server's
-operating-system user.
+Restrict changes to the host so a remote reviewer cannot expand access to additional repositories,
+change network exposure or disable HTTPS.
 
 **Git-ignored files are intentionally accessible.** This includes the contents of hidden files,
 `AGENTS.md`, `.env` and other files that may contain secrets. Git ignore rules and **Show ignored

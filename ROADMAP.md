@@ -15,7 +15,8 @@ implementing affected behavior. Completing a phase does not authorize the next p
 
 - **1.1.0** includes Git history and comparisons (3.4.2.1–3.4.2.3 and 5.1.2.3.1–5.1.2.3.4).
   Reviewers can browse commits, inspect changed files and compare any two commits.
-- **1.2.0** covers configuration and diagnostics. Browser settings controls remain in 5.5.
+- **1.2.0** covers read-only configuration reporting and diagnostics. The host operator controls
+  listener settings and repository tracking. The read-only server information panel remains in 5.5.
 
 ### 1.2.0 commit plan
 
@@ -25,16 +26,14 @@ criteria.
 | Commit | Roadmap items | Scope                                                   |
 | -----: | ------------- | ------------------------------------------------------- |
 |      1 | 4.3.1.1       | Read saved settings over HTTP                           |
-|      2 | 4.3.1.2       | Update listener settings over HTTP                      |
-|      3 | 4.3.1.3       | Track and untrack repositories over HTTP                |
-|      4 | 4.3.3         | Report pending restarts in the API and CLI              |
-|      5 | 4.7.1         | Build the bounded in-memory log buffer                  |
-|      6 | 4.7.2, 4.7.4  | Record server events and discard history on shutdown    |
-|      7 | 4.7.3         | Suppress and summarize repetitive errors                |
-|      8 | 4.8.1.1       | Retrieve retained logs over HTTP                        |
-|      9 | 4.8.1.2       | Implement `januslens logs`                              |
-|     10 | 4.8.2, 4.8.3  | Stream live logs and handle monitor disconnection       |
-|     11 | 4.10.2        | Record manual device trust and fingerprint verification |
+|      2 | 4.3.3         | Report pending restarts in the API and CLI              |
+|      3 | 4.7.1         | Build the bounded in-memory log buffer                  |
+|      4 | 4.7.2, 4.7.4  | Record server events and discard history on shutdown    |
+|      5 | 4.7.3         | Suppress and summarize repetitive errors                |
+|      6 | 4.8.1.1       | Retrieve retained logs over HTTP                        |
+|      7 | 4.8.1.2       | Implement `januslens logs`                              |
+|      8 | 4.8.2, 4.8.3  | Stream live logs and handle monitor disconnection       |
+|      9 | 4.10.2        | Record manual device trust and fingerprint verification |
 
 After review, run the full checks, verify the integrated workflows and review public documentation.
 Verify a clean build and isolated package installation before preparing the 1.2.0 version bump.
@@ -245,26 +244,25 @@ started outside the checkout. See [4.6](#46-background-server-control) for lifec
 
 ### 4.3 Live configuration
 
+Change listener settings and tracked roots only on the host through the CLI or configuration file.
+The HTTP API and WebSockets grant no authority to change what the host shares.
+
 - [x] **4.3.1.1** Read the [effective saved settings](DEVELOPMENT.md#configuration-api) through
       `GET /api/config`. Verify defaults, deduplication, private field exclusion, editor
       replacements and missing or invalid files. Reads must leave the file untouched.
-- [ ] **4.3.1.2** Accept partial `host`, `port` and `secure` updates through `PATCH /api/config`.
-      Validate against the latest file and save atomically without changing the listener. Test
-      intervening CLI and editor changes, preservation of unrelated fields, malformed and
-      cross-origin requests, invalid values and failed writes.
-- [ ] **4.3.1.3** Track and untrack Git roots over HTTP using the CLI's discovery and update rules.
-      Test duplicate prevention, invalid paths, unavailable root removal and immediate changes to
-      repository access, watchers and subscriptions. Document who can expose additional
-      repositories.
 - [x] **4.3.2** Apply tracking changes immediately to repository access, watchers and subscriptions.
       Verify removed repositories stop serving content.
-- [ ] **4.3.3** Report differences between saved and active host, port and protocol through the API
-      and `januslens status`. Verify temporary HTTP overrides, tracking-only edits and restart
-      behavior.
+- [x] **4.3.3** Report per-instance differences between saved and active host, port and protocol
+      through `GET /api/status` and `januslens status`. Verify temporary HTTP overrides,
+      tracking-only edits, invalid settings, reverts and restarts.
 
 **Linux verification of 4.3.1.1 passed.** Isolated HTTP and HTTPS tests covered the four public
 settings, editor replacements, read failures and recovery. The compiled server returned the latest
 CLI changes on the original listener without modifying the saved file.
+
+**Linux verification of 4.3.3 passed.** The compiled CLI reported pending changes and invalid
+settings on an isolated HTTP listener. A normal HTTPS restart cleared the override and notice. Tests
+covered multiple instances, tracking-only edits, reverting settings and rejected HTTP writes.
 
 ### 4.4 Repository monitoring
 
@@ -455,7 +453,7 @@ diff.
 Chromium checks of the compact workspace covered 280–1800 CSS pixels, including tablet widths. They
 verified both drawers, focus and dismissal, repository switching, long breadcrumbs, toolbar
 overflow, review actions, manual refresh and diff controls. The Settings drawer keeps browser
-preferences and repository selection separate from the planned server settings work in 5.5.
+preferences and repository selection separate from the planned server information panel in 5.5.
 
 The repository and diff comparison menus use the same scrollable list with a checkmark for the
 current selection. Chromium checks covered narrow screens, long paths, unavailable roots, keyboard
@@ -518,11 +516,12 @@ the Linux server.
 
 Broader browser and platform coverage remains in Phase 8.
 
-### 5.5 Configuration interface
+### 5.5 Read-only server information
 
-- [ ] **5.5.1** Manage tracked roots and listener settings in the browser. Show which changes take
-      effect immediately and which need a restart.
-- [ ] **5.5.2** Verify the interface accurately reports validation errors and failed saves.
+- [ ] **5.5.1** Show active and saved listener settings, temporary overrides and pending restarts in
+      Settings. Keep server configuration and repository tracking controls on the host.
+- [ ] **5.5.2** Verify the panel handles unavailable settings and reflects host-side changes.
+      Repository selection and browser preferences must remain independent of server configuration.
 
 ## Phase 6 — Review checkpoints and review status
 

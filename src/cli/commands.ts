@@ -52,7 +52,7 @@ const groups: CommandGroup[] = [
                 name: 'status',
                 summary: 'Report all JanusLens servers.',
                 details:
-                    'List servers across all ports with their HTTP or HTTPS addresses,\nversions and uptimes. Verify HTTPS using the local JanusLens CA.',
+                    'List servers across all ports with their HTTP or HTTPS addresses,\nversions and uptimes. Verify HTTPS using the local JanusLens CA.\nReport temporary HTTP overrides and settings that require a restart.',
                 run: status
             }
         ]

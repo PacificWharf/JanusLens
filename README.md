@@ -292,8 +292,9 @@ JanusLens saves each working-tree root once. `list` shows names and absolute pat
 unavailable repositories. If a repository moves or disappears, pass its saved root to `untrack`.
 Without a path, `untrack` uses the current repository.
 
-These commands work with the server stopped. Tracking and untracking change only the
-[configuration](#configuration). Connected browsers pick up changes automatically.
+Manage tracking on the host with the CLI or the [configuration file](#configuration). These commands
+work with the server stopped. Connected browsers pick up changes automatically. Selecting a
+repository in the browser never changes which repositories the server shares.
 
 ### Manage running servers
 
@@ -311,6 +312,11 @@ listener keeps its protocol. HTTPS startup errors never trigger a fallback to HT
 unrelated process with the same name could also be stopped. Check `januslens status` first if you
 share the machine. It lists visible servers across ports, including foreground servers.
 
+`januslens status` reports which servers need a restart to apply a saved host, port or protocol. It
+identifies temporary HTTP overrides and warns if it cannot check the saved settings. For example,
+after changing the port from 9448 to 9000, the server stays on 9448 until you restart it. Restoring
+9448 clears the notice. Tracking changes take effect immediately.
+
 - `stop` sends SIGTERM and waits for exit. Running it again is harmless.
 - `restart` waits for all matches to exit, then starts **one** server with the current settings. A
   shutdown failure prevents startup.
@@ -323,10 +329,14 @@ requests on shutdown. Windows may terminate a server immediately.
 `januslens config` prints the saved JSON exactly as written. `januslens config --path` prints only
 the absolute file path. Both work even if the JSON needs repair.
 
-Anyone who can reach the workspace can open `/api/config` to read the saved `host`, `port`, `secure`
-and `tracked` settings. The response applies defaults, removes duplicate paths and omits unknown
-properties. The running server may still use earlier settings or a temporary `--insecure` override.
-This endpoint is read-only.
+Only the host operator can change server settings and repository tracking. Anyone who can reach the
+workspace can inspect two read-only endpoints.
+
+- `GET /api/config` returns the saved `host`, `port`, `secure` and `tracked` settings with defaults
+  applied, duplicate paths removed and unknown properties omitted.
+- `GET /api/status` shows the active listener, any temporary HTTP override and the names of settings
+  that require a restart. If the configuration cannot be read or validated, the server still reports
+  its status and returns `null` for `pendingRestart`.
 
 | Platform | Configuration file                                                                                                        |
 | -------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -503,9 +513,9 @@ architecture, development conventions and testing instructions.
 ## Future work
 
 The [roadmap](https://github.com/PacificWharf/JanusLens/blob/main/ROADMAP.md) includes review
-annotations, bulk review, previous and next file navigation, browser-based configuration editing and
-in-memory diagnostics. `januslens logs` and `januslens monitor` appear in help as planned commands
-and are not implemented.
+annotations, bulk review, previous and next file navigation, a read-only server information panel
+and in-memory diagnostics. `januslens logs` and `januslens monitor` appear in help as planned
+commands and are not implemented.
 
 Other possibilities include search, checkpoint history, a commit graph and feedback export for
 coding agents.

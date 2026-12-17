@@ -2082,6 +2082,74 @@ describe('Express development server', () => {
         expect(readFileSync(file, 'utf8')).toBe(saved)
     })
 
+    test('keeps settings and tracking read-only over HTTP', async () => {
+        const root = emptyRepository(join(sandbox.path, 'tracked'))
+        const url = await serveRepositories([root])
+        const [entry] = await repositories(url)
+        const original = readFileSync(file, 'utf8')
+        for (const [method, path] of [
+            ['PATCH', '/api/config'],
+            ['PUT', '/api/config'],
+            ['POST', '/api/repositories'],
+            ['DELETE', `/api/repositories/${entry.id}`]
+        ]) {
+            const response = await fetch(new URL(path, url), {
+                method,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ port: 9123, tracked: [] })
+            })
+            expect(response.status).toBe(404)
+        }
+        expect(readFileSync(file, 'utf8')).toBe(original)
+    })
+
+    test('compares the active listener with saved settings until a restart or a revert', async () => {
+        const url = new URL('/api/status', await serveRepositories([]))
+        const active = { host, port: Number(url.port), secure: false }
+        const status = async () => {
+            const response = await fetch(url)
+            expect(response.status).toBe(200)
+            expect(response.headers.get('cache-control')).toBe('no-store')
+            return response.json()
+        }
+        const unchanged = {
+            listener: active,
+            insecureOverride: false,
+            pendingRestart: []
+        }
+        expect(await status()).toMatchObject(unchanged)
+        const tracked = [emptyRepository(join(sandbox.path, 'private project'))]
+        writeFileSync(file, JSON.stringify({ ...active, tracked, extra: 'private value' }))
+        expect(await status()).toEqual({
+            ...unchanged,
+            name: 'januslens',
+            version: metadata.version,
+            pid: process.pid,
+            uptime: expect.any(Number)
+        })
+        const reserved = createServer().listen(0, host)
+        await once(reserved, 'listening')
+        const { port } = reserved.address() as AddressInfo
+        await reserved[Symbol.asyncDispose]()
+        const next = { ...active, port }
+        writeFileSync(file, JSON.stringify(next))
+        expect((await status()).pendingRestart).toEqual(['port'])
+        writeFileSync(file, JSON.stringify({ host: 'localhost', port, secure: true }))
+        expect(await status()).toMatchObject({
+            listener: active,
+            pendingRestart: ['host', 'port', 'secure']
+        })
+        writeFileSync(file, JSON.stringify(active))
+        expect(await status()).toMatchObject(unchanged)
+
+        writeFileSync(file, JSON.stringify(next))
+        expect((await status()).pendingRestart).toEqual(['port'])
+        await listener?.[Symbol.asyncDispose]()
+        listener = await startServer(file)
+        url.port = String(port)
+        expect(await status()).toMatchObject({ ...unchanged, listener: next })
+    })
+
     test('reports missing and malformed settings without recreating or repairing the file', async () => {
         const url = new URL('/api/config', await serveRepositories([]))
         const failure = async () => {
@@ -2090,6 +2158,9 @@ describe('Express development server', () => {
             expect(await response.json()).toEqual({
                 error: 'Cannot read or validate the JanusLens configuration.'
             })
+            const status = await fetch(new URL('/api/status', url))
+            expect(status.status).toBe(200)
+            expect(await status.json()).toMatchObject({ pid: process.pid, pendingRestart: null })
         }
         unlinkSync(file)
         await failure()
@@ -2197,7 +2268,10 @@ describe('Express development server', () => {
             name: 'januslens',
             version: metadata.version,
             pid: process.pid,
-            uptime: expect.any(Number)
+            uptime: expect.any(Number),
+            listener: { host, port, secure: false },
+            insecureOverride: true,
+            pendingRestart: ['secure']
         })
         const other = await fetch(`${base}/package.json`)
         expect(other.status).toBe(404)
