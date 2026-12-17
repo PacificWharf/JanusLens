@@ -11,6 +11,14 @@ Test each behavior and its failure paths as you implement it. Use isolated fixtu
 and gaps with each work item. Consult the [open decisions](DEVELOPMENT.md#open-decisions) before
 implementing affected behavior. Completing a phase does not authorize the next phase or publication.
 
+## Release targets
+
+- **1.1.0** includes Git history and comparisons (3.4.2.1–3.4.2.3 and 5.1.2.3.1–5.1.2.3.4).
+  Reviewers can browse commits, inspect changed files and compare any two commits.
+- **1.2.0** targets the remaining Phase 4 work. Start with the configuration API (4.3.1) and pending
+  restart reporting (4.3.3), then cover in-memory diagnostics (4.7), `logs` and `monitor` (4.8), and
+  device trust verification (4.10.2).
+
 ## Phase 0 — Development environment
 
 ### 0.1 Package and build
