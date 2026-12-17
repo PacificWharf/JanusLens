@@ -14,7 +14,12 @@ import { join, normalize } from 'node:path'
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
 import { fileLimit, listDirectory, readSource } from '../src/directory.ts'
 import { compareFile } from '../src/git-diff.ts'
-import { committedFile, gitDirectories, repositoryStatus } from '../src/git-status.ts'
+import {
+    commitHistory,
+    committedFile,
+    gitDirectories,
+    repositoryStatus
+} from '../src/git-status.ts'
 import { repositoryRoot } from '../src/repository.ts'
 import { emptyRepository } from './repository.ts'
 
@@ -136,6 +141,17 @@ describe('read-only repository inspection', () => {
             { path: 'src/filtered.txt', unstaged: 'modified' },
             { path: 'src/untracked.txt', untracked: true }
         ])
+        expectUnchanged()
+    })
+
+    test('pages through history without running helpers or changing repository state', async () => {
+        const first = await commitHistory(root, { limit: '1' })
+        expect(first.commits).toMatchObject([{ hash: head, subject: 'fixture' }])
+        expect(first.nextCursor).toEqual(expect.any(String))
+        expectUnchanged()
+        const last = await commitHistory(root, { cursor: first.nextCursor })
+        expect(last.commits).toMatchObject([{ hash: first.commits?.[0].parents[0], parents: [] }])
+        expect(last.nextCursor).toBeNull()
         expectUnchanged()
     })
 

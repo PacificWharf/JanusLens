@@ -23,7 +23,7 @@ import {
     repositoryPath
 } from './directory.ts'
 import { compareFile } from './git-diff.ts'
-import { committedFile, repositoryStatus } from './git-status.ts'
+import { commitHistory, committedFile, repositoryStatus } from './git-status.ts'
 import { allowedRequest, monitor, repositoryId } from './monitor.ts'
 import { describeRepository } from './repository.ts'
 import { endpoint, queryStatus, type Status } from './status.ts'
@@ -145,6 +145,7 @@ export async function startServer(
     const routes = [
         '/api/repositories',
         '/api/repositories/:id/status',
+        '/api/repositories/:historyId/history',
         '/api/repositories/:treeId/tree',
         '/api/repositories/:versionId/versions',
         '/api/repositories/:diffId/diff',
@@ -162,8 +163,9 @@ export async function startServer(
         }
 
         const { tracked } = settings.config
-        const { imageId, fileId, treeId, diffId, versionId } = request.params
-        const id = versionId ?? diffId ?? imageId ?? fileId ?? treeId ?? request.params.id
+        const { imageId, fileId, treeId, diffId, versionId, historyId } = request.params
+        const id =
+            historyId ?? versionId ?? diffId ?? imageId ?? fileId ?? treeId ?? request.params.id
         if (!id) {
             return response.json(
                 tracked.map((path) => ({ id: repositoryId(path), ...describeRepository(path) }))
@@ -260,6 +262,12 @@ export async function startServer(
             }
         }
         try {
+            if (historyId) {
+                const history = await commitHistory(root, request.query)
+                if (history.status)
+                    return response.status(history.status).json({ error: history.error })
+                return response.json(history)
+            }
             const status = await repositoryStatus(root)
             status.files = status.files.filter(
                 (item) =>
@@ -268,6 +276,7 @@ export async function startServer(
             )
             return response.json({ id, ...repository, ...status })
         } catch (error) {
+            const operation = historyId ? 'Git history' : 'Git status'
             const { code, killed } = error as NodeJS.ErrnoException & { killed?: boolean }
             if (code === 'ENOENT') {
                 return response.status(503).json({ error: 'Git was not found on the server PATH.' })
@@ -275,14 +284,18 @@ export async function startServer(
             if (code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
                 return response
                     .status(500)
-                    .json({ error: 'Git status output exceeded the size limit.' })
+                    .json({ error: `${operation} output exceeded the size limit.` })
             }
-            if (killed) return response.status(504).json({ error: 'Git status timed out.' })
+            if (killed) return response.status(504).json({ error: `${operation} timed out.` })
             if (code === 'ERR_ENCODING_INVALID_ENCODED_DATA') {
-                return response.status(500).json({ error: 'Git status contains a non-UTF-8 name.' })
+                return response.status(500).json({
+                    error: historyId
+                        ? 'Git history contains invalid UTF-8.'
+                        : 'Git status contains a non-UTF-8 name.'
+                })
             }
             return response.status(500).json({
-                error: 'Git status failed. Check the working tree and server permissions.'
+                error: `${operation} failed. Check the working tree and server permissions.`
             })
         }
     })

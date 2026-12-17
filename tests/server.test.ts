@@ -198,6 +198,120 @@ describe('Express development server', () => {
         expect((await fetch(requestUrl)).status).toBe(404)
     })
 
+    const commitFixture = (root: string) => {
+        const options = {
+            cwd: root,
+            env: {
+                ...Object.fromEntries(
+                    Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))
+                ),
+                HOME: sandbox.path,
+                GIT_CONFIG_NOSYSTEM: '1',
+                GIT_CONFIG_GLOBAL: devNull
+            }
+        }
+        execFileSync('git', ['add', '-A', '--', '.'], options)
+        execFileSync(
+            'git',
+            [
+                '-c',
+                'user.name=JanusLens',
+                '-c',
+                'user.email=test@example.invalid',
+                'commit',
+                '-m',
+                'fixture'
+            ],
+            options
+        )
+    }
+
+    test('pages through current history and rejects stale cursors after a commit', async () => {
+        const root = emptyRepository(join(sandbox.path, 'history project'))
+        const url = await serveRepositories([root])
+        const [entry] = await repositories(url)
+        const endpoint = `${url}/${entry.id}/history`
+        const read = async (query = '') => {
+            const response = await fetch(endpoint + query)
+            expect(response.status).toBe(200)
+            expect(response.headers.get('cache-control')).toBe('no-store')
+            return response.json()
+        }
+        expect(await read()).toEqual({ head: null, commits: [], nextCursor: null })
+        const commit = (text: string) => {
+            writeFileSync(join(root, 'tracked'), text)
+            commitFixture(root)
+            return readFileSync(join(root, '.git/refs/heads/main'), 'utf8').trim()
+        }
+        const first = commit('first')
+        const second = commit('second')
+        const third = commit('third')
+        const page = await read('?limit=2')
+        expect(page.head).toBe(third)
+        expect(page.commits).toEqual(
+            [third, second].map((hash, index) => ({
+                hash,
+                parents: [index === 0 ? second : first],
+                author: 'JanusLens',
+                date: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
+                subject: 'fixture',
+                message: 'fixture\n'
+            }))
+        )
+        expect(page.nextCursor).toEqual(expect.any(String))
+        const next = `?cursor=${encodeURIComponent(page.nextCursor)}&limit=1`
+        expect(await read(next)).toMatchObject({
+            head: third,
+            commits: [{ hash: first, parents: [] }],
+            nextCursor: null
+        })
+        const latest = commit('fourth')
+        const stale = await fetch(endpoint + next)
+        expect(stale.status).toBe(409)
+        expect(await stale.json()).toMatchObject({ error: expect.stringContaining('HEAD changed') })
+        expect(await read()).toMatchObject({
+            head: latest,
+            commits: [latest, third, second, first].map((hash) => ({ hash })),
+            nextCursor: null
+        })
+        writeFileSync(file, '{}')
+        expect((await fetch(endpoint)).status).toBe(404)
+    })
+
+    test('rejects invalid history parameters, arbitrary revisions and unavailable roots', async () => {
+        const root = emptyRepository(join(sandbox.path, 'repository'))
+        const url = await serveRepositories([root, join(sandbox.path, 'missing')])
+        const [entry, missing] = await repositories(url)
+        const endpoint = `${url}/${entry.id}/history`
+        for (const query of [
+            'limit=',
+            'limit=0',
+            'limit=101',
+            'limit=-1',
+            'limit=1.5',
+            'limit=1&limit=2',
+            'cursor=',
+            'cursor=--all',
+            'cursor=HEAD:1',
+            'cursor=abc:1',
+            `cursor=${'a'.repeat(40)}:0`,
+            `cursor=${'a'.repeat(64)}:9999999999`,
+            'cursor=x&cursor=y',
+            'revision=HEAD~1',
+            'path=../other'
+        ]) {
+            expect((await fetch(`${endpoint}?${query}`)).status).toBe(400)
+        }
+        expect((await fetch(`${url}/unknown/history`)).status).toBe(404)
+        expect((await fetch(`${url}/${missing.id}/history`)).status).toBe(409)
+        writeFileSync(join(root, '.git/config'), 'invalid private config')
+        const failure = await fetch(endpoint)
+        expect(failure.status).toBe(500)
+        expect(await failure.json()).toEqual({
+            error: 'Git history failed. Check the working tree and server permissions.'
+        })
+    })
+
     test('reports bounded working and HEAD identifiers for literal paths without accepting revisions', async () => {
         const root = emptyRepository(join(sandbox.path, 'versions'))
         const path = process.platform === 'win32' ? 'x #.ts' : ':(glob)file\n*.ts'
@@ -211,40 +325,13 @@ describe('Express development server', () => {
             expect(response.status).toBe(200)
             return response.json()
         }
-        const options = {
-            cwd: root,
-            env: {
-                ...Object.fromEntries(
-                    Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))
-                ),
-                HOME: sandbox.path,
-                GIT_CONFIG_NOSYSTEM: '1',
-                GIT_CONFIG_GLOBAL: devNull
-            }
-        }
         const put = (name: string, text: string) => writeFileSync(join(root, name), text)
-        const commit = () => {
-            execFileSync('git', ['add', '-A', '--', '.'], options)
-            execFileSync(
-                'git',
-                [
-                    '-c',
-                    'user.name=JanusLens',
-                    '-c',
-                    'user.email=test@example.invalid',
-                    'commit',
-                    '-m',
-                    'fixture'
-                ],
-                options
-            )
-        }
         put(path, 'A')
         put('.gitignore', 'private\n')
         put('private', 'secret')
         put('large', 'x'.repeat(1024 * 1024 + 1))
         expect(await read(path)).toEqual({ path, working: digest('A') })
-        commit()
+        commitFixture(root)
         put(path, 'B')
         const first = await read(path)
         expect(first).toEqual({
@@ -263,7 +350,7 @@ describe('Express development server', () => {
         })
         put('extra', '')
         expect(await read('extra')).toMatchObject({ working: digest(''), committed: null })
-        commit()
+        commitFixture(root)
         put(path, 'C')
         const next = await read(path)
         expect(next).toMatchObject({ working: digest('C'), committed: digest('B') })
@@ -1121,9 +1208,13 @@ describe('Express development server', () => {
         jest.replaceProperty(process, 'env', { ...process.env, PATH: sandbox.path })
         const url = await serveRepositories([emptyRepository(join(sandbox.path, 'root'))])
         const [entry] = await repositories(url)
-        const response = await fetch(`${url}/${entry.id}/status`)
-        expect(response.status).toBe(503)
-        expect(await response.json()).toEqual({ error: 'Git was not found on the server PATH.' })
+        for (const route of ['status', 'history']) {
+            const response = await fetch(`${url}/${entry.id}/${route}`)
+            expect(response.status).toBe(503)
+            expect(await response.json()).toEqual({
+                error: 'Git was not found on the server PATH.'
+            })
+        }
     })
 
     test('fails closed after a bad configuration edit and keeps private details out of errors', async () => {

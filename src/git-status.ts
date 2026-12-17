@@ -4,6 +4,7 @@ import { promisify } from 'node:util'
 import { gitEnvironment, rejectPrivateKey } from './repository.ts'
 
 const execute = promisify(execFile)
+const objectId = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
 // Number of metadata fields before the path in each porcelain v2 record.
 const pathFields: Record<string, number> = { '1': 8, '2': 9, u: 10, '?': 1 }
 const changes: Record<string, string | null> = {
@@ -217,7 +218,7 @@ export async function repositoryStatus(root: string, detailPath?: string) {
  * @returns The raw blob, or undefined if it is too large.
  */
 export async function readBlob(root: string, id: string, limit: number) {
-    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(id)) throw new Error('Invalid Git object ID.')
+    if (!objectId.test(id)) throw new Error('Invalid Git object ID.')
     const args = [...gitArgs(root), 'cat-file']
     const options = gitOptions()
     const { stdout: size } = await execute('git', [...args, '-s', id], options)
@@ -229,6 +230,100 @@ export async function readBlob(root: string, id: string, limit: number) {
     })
     rejectPrivateKey(stdout)
     return stdout
+}
+
+// Only use an object ID resolved by Git in the configured working tree as a revision.
+const currentHead = async (root: string) => {
+    const { stdout } = await execute(
+        'git',
+        [...gitArgs(root), 'rev-parse', '--verify', '--quiet', 'HEAD'],
+        gitOptions()
+    )
+    const head = stdout.trim()
+    if (!objectId.test(head)) throw new Error('Invalid HEAD.')
+    return head
+}
+
+/**
+ * Decode NUL-separated Git log fields without splitting multiline commit messages.
+ *
+ * @param output - UTF-8 log output with six fields per commit and a final NUL.
+ * @returns Commit metadata in Git's traversal order.
+ */
+export function parseHistory(output: string) {
+    const fields = output.split('\0')
+    const commits = []
+    if (fields.pop() !== '' || fields.length % 6) throw new Error('Invalid Git log output.')
+    for (let i = 0; i < fields.length; i += 6) {
+        const [hash, parentList, author, date, subject, message] = fields.slice(i, i + 6)
+        const parents = parentList ? parentList.split(' ') : []
+        if (!objectId.test(hash) || parents.some((parent) => !objectId.test(parent))) {
+            throw new Error('Invalid Git commit ID.')
+        }
+        commits.push({ hash, parents, author, date, subject, message })
+    }
+    return commits
+}
+
+/**
+ * Read a bounded page of commits reachable from HEAD, including merged history.
+ *
+ * @param root - Configured working-tree root.
+ * @param query - Optional decimal limit and continuation cursor from the previous page.
+ * @returns Commits and the next cursor, or a validation or stale-page error.
+ */
+export async function commitHistory(root: string, query: Record<string, unknown> = {}) {
+    const { limit = '50', cursor } = query
+    if (Object.keys(query).some((key) => key !== 'limit' && key !== 'cursor')) {
+        return { status: 400, error: 'History accepts only limit and cursor.' }
+    }
+    if (typeof limit !== 'string' || !/^[1-9]\d{0,2}$/.test(limit) || Number(limit) > 100) {
+        return { status: 400, error: 'History limit must be an integer from 1 to 100.' }
+    }
+    const size = Number(limit)
+    const position = typeof cursor === 'string' ? /^([a-f0-9]+):([1-9]\d{0,9})$/.exec(cursor) : null
+    const offset = Number(position?.[2] ?? 0)
+    if (cursor !== undefined && (!position || !objectId.test(position[1]) || offset > 2147483647)) {
+        return { status: 400, error: 'Invalid history cursor.' }
+    }
+    const head = await currentHead(root).catch((error) => {
+        // rev-parse --verify --quiet exits 1 on an unborn branch.
+        if (error.code === 1) return null
+        throw error
+    })
+    if (position && position[1] !== head) {
+        return { status: 409, error: 'HEAD changed. Reload history from the first page.' }
+    }
+    if (!head) return { head, commits: [], nextCursor: null }
+
+    // Ask for one extra commit to detect another page without counting the entire history.
+    const { stdout } = await execute(
+        'git',
+        [
+            ...gitArgs(root),
+            'log',
+            '--no-patch',
+            '--no-ext-diff',
+            '--no-textconv',
+            '--no-show-signature',
+            '--no-mailmap',
+            '--no-notes',
+            '--no-decorate',
+            '--no-color',
+            '--encoding=UTF-8',
+            '-z',
+            '--format=%H%x00%P%x00%an%x00%aI%x00%s%x00%B',
+            `--max-count=${size + 1}`,
+            `--skip=${offset}`,
+            head,
+            '--'
+        ],
+        { ...gitOptions(), encoding: 'buffer' }
+    )
+    rejectPrivateKey(stdout)
+    const commits = parseHistory(new TextDecoder('utf-8', { fatal: true }).decode(stdout))
+    const nextCursor = commits.length > size ? `${head}:${offset + size}` : null
+    return { head, commits: commits.slice(0, size), nextCursor }
 }
 
 /**
@@ -243,13 +338,7 @@ export async function readBlob(root: string, id: string, limit: number) {
 export async function committedFile(root: string, path: string, limit: number) {
     const args = gitArgs(root)
     const options = gitOptions()
-    const { stdout } = await execute(
-        'git',
-        [...args, 'rev-parse', '--verify', '--quiet', 'HEAD'],
-        options
-    )
-    const head = stdout.trim()
-    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)) throw new Error('Invalid HEAD.')
+    const head = await currentHead(root)
     const { stdout: entry } = await execute(
         'git',
         [...args, '--literal-pathspecs', 'ls-tree', '-z', head, '--', path],

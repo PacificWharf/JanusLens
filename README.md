@@ -435,6 +435,11 @@ Use the ID in `GET /api/repositories/:id/status` to retrieve branch, HEAD and ch
 same prefix supports `tree`, `file`, `image`, `diff` and `versions`. Supply URL-encoded,
 repository-relative paths. Only the browser compares saved checkpoints.
 
+`GET /api/repositories/:id/history` lists commits reachable from the current `HEAD`. It returns 50
+commits by default. Use `?limit=10` for a smaller page and pass the URL-encoded `nextCursor` as
+`cursor` for the next page. A null cursor means you've reached the end. If `HEAD` changes between
+pages, start again without a cursor.
+
 See the
 [repository API documentation](https://github.com/PacificWharf/JanusLens/blob/main/DEVELOPMENT.md#repository-inspection)
 for parameters, response fields and limits.
@@ -460,9 +465,9 @@ architecture, development conventions and testing instructions.
 ## Future work
 
 The [roadmap](https://github.com/PacificWharf/JanusLens/blob/main/ROADMAP.md) includes browsing
-commit history, comparing two commits, review annotations, bulk review, previous and next file
-navigation, browser-based configuration editing and in-memory diagnostics. `januslens logs` and
-`januslens monitor` appear in help as planned commands and are not implemented.
+commit history in the sidebar, comparing two commits, review annotations, bulk review, previous and
+next file navigation, browser-based configuration editing and in-memory diagnostics.
+`januslens logs` and `januslens monitor` appear in help as planned commands and are not implemented.
 
 Other possibilities include search, checkpoint history, a commit graph and feedback export for
 coding agents.

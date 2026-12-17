@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals'
-import { parseStatus } from '../src/git-status.ts'
+import { parseHistory, parseStatus } from '../src/git-status.ts'
 
 const head = 'a'.repeat(40)
 const modes = '100644 100644 100644'
@@ -12,6 +12,34 @@ const output = (...records: string[]) =>
         ...records,
         ''
     ].join('\0')
+
+describe('Git commit history', () => {
+    const date = '2026-07-09T11:53:20-05:00'
+    const author = 'Zoë 雪'
+    const subject = 'Fix <title> & quotes | %H'
+    const message = `${subject}\n\nFirst line\n\tSecond line\n`
+
+    test.each([40, 64])('keeps %i-character IDs, merge parents and complete messages', (width) => {
+        const hash = 'a'.repeat(width)
+        const parents = ['b'.repeat(width), 'c'.repeat(width)]
+        const merge = [hash, parents.join(' '), author, date, subject, message]
+        const root = [parents[0], '', author, date, '', '']
+        expect(parseHistory([...merge, ...root, ''].join('\0'))).toEqual([
+            { hash, parents, author, date, subject, message },
+            { hash: parents[0], parents: [], author, date, subject: '', message: '' }
+        ])
+    })
+
+    test('rejects incomplete records and invalid Git IDs', () => {
+        const record = [head, '', author, date, subject, message].join('\0')
+        expect(parseHistory('')).toEqual([])
+        expect(() => parseHistory(record)).toThrow('Invalid Git log')
+        expect(() => parseHistory(`${record}\0partial\0`)).toThrow('Invalid Git log')
+        expect(() => parseHistory(`${record.replace(head, 'HEAD')}\0`)).toThrow(
+            'Invalid Git commit'
+        )
+    })
+})
 
 describe('Git porcelain v2 status', () => {
     test('distinguishes a clean branch and a detached HEAD', () => {

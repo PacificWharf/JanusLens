@@ -541,6 +541,23 @@ Disable hooks, filesystem monitors and Git transports. Filter-dependent files ma
 from a developer's local status. Skip upstream distance calculations and changes inside submodule
 working trees. Submodule commit changes remain visible.
 
+### Commit history API (implemented)
+
+`GET /api/repositories/:id/history` returns `head`, `commits` and `nextCursor`. Start with no
+cursor. The optional `limit` is a decimal integer from 1 to 100 and defaults to 50. Pass the
+URL-encoded `nextCursor` as `cursor` to continue. A null cursor ends the list. An unborn branch
+returns a null `head`, an empty list and a null cursor.
+
+- Follow Git's default log order from the current tip, including merged history and detached HEADs.
+  Each entry has a full `hash`, ordered `parents` (empty for a root), `author` name, ISO 8601 author
+  `date`, `subject` and full `message`. Treat all text as untrusted data.
+- Resolve the tip locally on every request. The cursor carries the previous tip and offset. If the
+  tip changed, return 409 and ask the caller to restart at the first page. Reject malformed or
+  unsupported parameters with 400. Never pass a client-supplied revision to Git.
+- Read one extra record to determine whether more commits exist. Use bounded, NUL-delimited
+  `git log` output without patches, notes, signature verification or external diff helpers. Listing
+  history does not choose a merge parent for comparisons.
+
 ### Directory listings (implemented)
 
 `GET /api/repositories/:id/tree` lists the root. The optional `path` query parameter selects a
@@ -617,9 +634,9 @@ displays. Both views must agree on content, line numbers and expandable unchange
 ### Git comparisons (implemented)
 
 `GET /api/repositories/:id/diff?path=src/cli.ts&mode=working` accepts a validated relative file path
-and one of `working` (default), `unstaged` or `staged`. History remains planned. The browser handles
-checkpoint comparisons locally. [Resolve the Git versions](src/git-diff.ts) from fresh status for
-the configured repository.
+and one of `working` (default), `unstaged` or `staged`. Historical diffs remain planned. The browser
+handles checkpoint comparisons locally. [Resolve the Git versions](src/git-diff.ts) from fresh
+status for the configured repository.
 
 - Detect renames across the whole repository before selecting the exact path. Use the modes and full
   object IDs from porcelain v2 for the relevant sides. Accept no revision or object ID from the

@@ -173,8 +173,13 @@ all 11 changed files, including 8 unstaged modifications and 3 untracked files.
 
 - [x] **3.4.1** Compare the working tree with `HEAD`, the working tree with the index, and the index
       with `HEAD`. Include eligible untracked files in the full working-tree view.
-- [ ] **3.4.2** Browse commit history and compare the latest commit or two selected commits. Cover
-      missing baselines, root commits and the agreed merge-parent behavior.
+- [x] **3.4.2.1** Retrieve [paginated commit history](DEVELOPMENT.md#commit-history-api-implemented)
+      from the current `HEAD`. Verify page boundaries, empty history, changes to `HEAD` between
+      requests and read-only inspection.
+- [ ] **3.4.2.2** List files changed by a selected commit, including renames and per-file counts
+      where meaningful. Cover root commits, missing baselines and the agreed merge-parent behavior.
+- [ ] **3.4.2.3** Retrieve historical file versions for the latest commit, a selected commit or two
+      chosen commits. Verify additions, deletions, renames, binary files and size limits.
 - [x] **3.4.3** Verify meaningful per-file counts, one-sided changes and both paths for renames.
       Avoid text diffs and invented line counts for binary files.
 
@@ -201,7 +206,7 @@ started outside the checkout. See [4.6](#46-background-server-control) for lifec
       [file reads](DEVELOPMENT.md#file-retrieval-implemented) over HTTP. Reject invalid input,
       unconfigured roots, traversal and Git metadata access. Ignored files are intentionally
       readable. The [comparison endpoint](DEVELOPMENT.md#git-comparisons-implemented) supports
-      uncommitted changes. History remains in 3.4.2.
+      uncommitted changes. Commit listing is available through 3.4.2.1.
 - [x] **4.2.2** Test the agreed host and origin policy against legitimate LAN requests,
       inappropriate cross-origin requests and DNS rebinding for HTTP and WebSocket handshakes.
 
@@ -349,7 +354,14 @@ other platforms remains part of cross-platform validation.
       responses from a previously selected repository.
 - [x] **5.1.2.2** Navigate Explorer and Changes, select files and restore browser preferences.
       Verify the resizable desktop sidebar and dismissible mobile drawer.
-- [ ] **5.1.2.3** Browse commit history.
+- [ ] **5.1.2.3.1** Add a History sidebar tab with paginated commits. Handle empty repositories,
+      loading, errors and refreshed history without mixing repositories.
+- [ ] **5.1.2.3.2** Show the selected commit's details and changed files. Verify navigation back to
+      the same position in the history list.
+- [ ] **5.1.2.3.3** Open historical file comparisons in the existing diff viewer. Clearly identify
+      the base and target and preserve the active document during live changes.
+- [ ] **5.1.2.3.4** Choose two commits independently and compare their changed files. Verify
+      comparison direction and navigation between comparisons.
 
 The [status viewer](DEVELOPMENT.md#repository-status-viewer-implemented) supports repository
 switching, saved selection, manual refresh, summary counts and changed files. Chromium checks on
