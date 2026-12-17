@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import type { parseStatus } from './git-status.ts'
+import type { parseHistory, parseStatus } from './git-status.ts'
 import type { DirectoryEntry } from './directory.ts'
 import type { describeRepository } from './repository.ts'
 import type { Checkpoint, Target, Versions } from './review.ts'
@@ -92,6 +92,26 @@ const renderFile = (file: FileChange | string) => {
     return row
 }
 
+const commitDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
+const renderCommit = ({ subject, hash, author, date }: ReturnType<typeof parseHistory>[number]) => {
+    const row = document.createElement('li')
+    const meta = label('commit-meta', '')
+    const id = label('commit-hash', hash.slice(0, 9))
+    id.title = hash
+    const name = label('commit-author', author || 'Unknown author')
+    name.title = name.textContent
+    const time = document.createElement('time')
+    time.dateTime = date
+    const timestamp = new Date(date)
+    if (Number.isFinite(timestamp.getTime())) {
+        time.textContent = commitDate.format(timestamp)
+        time.title = timestamp.toLocaleString()
+    }
+    meta.append(id, name, time)
+    row.append(label('commit-subject', subject || '(No subject)'), meta)
+    return row
+}
+
 const getJSON = async (
     url: string,
     signal?: AbortSignal,
@@ -106,6 +126,7 @@ const getJSON = async (
     if (!data) throw new Error(`Invalid server response (HTTP ${response.status}).`)
     if (!response.ok)
         throw Object.assign(new Error(data.error || `Request failed (${response.status}).`), {
+            status: response.status,
             missing: response.status === 404 && data.missing === true
         })
     return data
@@ -1254,18 +1275,70 @@ const startViewer = async () => {
             }
         }
     }
-    const ensureTree = () => {
-        if (
-            repoId &&
-            !refresh.disabled &&
-            !sidebar.inert &&
-            !element('explorer').hidden &&
-            !tree.hasChildNodes()
-        ) {
-            populate(tree, '')
+    const historyPanel = element('history')
+    const commits = element('commits')
+    const historyMessage = element('history-message')
+    const moreCommits = element('history-more') as HTMLButtonElement
+    let historyRequest: AbortController | undefined
+    let cursor: string | null = null
+    const resetHistory = () => {
+        historyRequest?.abort()
+        historyRequest = undefined
+        cursor = null
+        commits.replaceChildren()
+        historyPanel.scrollTop = 0
+        moreCommits.hidden = true
+        historyMessage.textContent = ''
+    }
+    const loadHistory = async () => {
+        if (!repoId || refresh.disabled || sidebar.inert || historyPanel.hidden) return
+        historyRequest?.abort()
+        historyRequest = new AbortController()
+        const { signal } = historyRequest
+        const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''
+        moreCommits.hidden = true
+        historyMessage.textContent = 'Loading commits…'
+        try {
+            const page = await getJSON(
+                `/api/repositories/${encodeURIComponent(repoId)}/history${query}`,
+                signal
+            )
+            if (signal.aborted) return
+            if (
+                !Array.isArray(page.commits) ||
+                (page.nextCursor !== null && typeof page.nextCursor !== 'string')
+            )
+                throw new Error('Unexpected history response.')
+            commits.append(...page.commits.map(renderCommit))
+            cursor = page.nextCursor
+            historyMessage.textContent = commits.childElementCount ? '' : 'No commits yet.'
+            moreCommits.textContent = 'Load more commits'
+            moreCommits.hidden = !cursor
+        } catch (error) {
+            if (signal.aborted) return
+            if (cursor && (error as { status?: number }).status === 409) {
+                // The tip moved between pages. Never append a different history.
+                resetHistory()
+                void loadHistory()
+                return
+            }
+            const detail =
+                error instanceof Error && !(error instanceof TypeError)
+                    ? error.message
+                    : 'Check the server connection.'
+            historyMessage.textContent = `Could not load commits. ${detail}`
+            moreCommits.textContent = 'Retry'
+            moreCommits.hidden = false
+            historyRequest = undefined
         }
     }
-    const closeDrawer = setupSidebar(ensureTree)
+    moreCommits.addEventListener('click', loadHistory)
+    const ensureSidebar = () => {
+        if (!repoId || refresh.disabled || sidebar.inert) return
+        if (!element('explorer').hidden && !tree.hasChildNodes()) populate(tree, '')
+        if (!historyPanel.hidden && !historyRequest) void loadHistory()
+    }
+    const closeDrawer = setupSidebar(ensureSidebar)
     /**
      * Keep document links and sidebar selections in the same workspace.
      *
@@ -1280,20 +1353,22 @@ const startViewer = async () => {
         const path = (event.target as HTMLElement).closest<HTMLElement>('[data-file]')?.dataset.file
         if (path) openFile(path)
     })
+    const panels = ['explorer', 'changes', 'history']
     const switchMode = (mode: string) => {
-        for (const panel of ['explorer', 'changes']) {
+        for (const panel of panels) {
             element(panel).hidden = panel !== mode
             element(`${panel}-mode`).setAttribute('aria-pressed', String(panel === mode))
         }
-        ensureTree()
+        ensureSidebar()
     }
-    for (const mode of ['explorer', 'changes']) {
+    for (const mode of panels) {
         element(`${mode}-mode`).addEventListener('click', () => {
             savePreference('mode', mode)
             switchMode(mode)
         })
     }
-    switchMode(readPreference('mode') === 'changes' ? 'changes' : 'explorer')
+    const savedMode = readPreference('mode') ?? ''
+    switchMode(panels.includes(savedMode) ? savedMode : 'explorer')
     ignored.addEventListener('change', () => {
         savePreference('ignored', String(ignored.checked))
         for (const row of tree.querySelectorAll<HTMLElement>('.ignored')) {
@@ -1408,6 +1483,8 @@ const startViewer = async () => {
         working.clear()
         storageError('')
         tree.replaceChildren()
+        resetHistory()
+        historyMessage.textContent = 'Loading repository…'
         element('files').replaceChildren()
         element('total').textContent = ''
         element('selection').hidden = true
@@ -1489,11 +1566,15 @@ const startViewer = async () => {
                     element('selection').hidden = false
                     if (same) select(selection, position, reviewedTarget && !comparing)
                     else select(readPreference(`selected.${repoId}`) ?? '')
-                    ensureTree()
+                    historyMessage.textContent = ''
+                    ensureSidebar()
                 } else document.body.classList.remove('reading')
                 if (!element('message').hidden) {
                     const notice = element('notice').textContent
-                    if (!repoId) tree.append(label('note', notice))
+                    if (!repoId) {
+                        tree.append(label('note', notice))
+                        historyMessage.textContent = notice
+                    }
                     element('files').append(label('note', notice))
                 }
                 void flushUpdates()
@@ -1551,6 +1632,8 @@ const startViewer = async () => {
         const touched = new Set(paths)
         const tipChanged = status.head !== currentHead
         currentHead = status.head
+        if (tipChanged) resetHistory()
+        if (tipChanged || notice.type === 'reconnect') ensureSidebar()
         // Git metadata can change decorations without a working-tree event.
         const previous = new Map(statusFiles.map((file) => [JSON.stringify(file), file]))
         const edited = status.files

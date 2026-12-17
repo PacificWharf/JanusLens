@@ -205,6 +205,12 @@
                         </svg>
                         Changes <span id="total"></span>
                     </button>
+                    <button id="history-mode" aria-controls="history" aria-pressed="false">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M3 11a9 9 0 1 1 2.6 7.4M3 5v6h6M12 7v5l3 2" />
+                        </svg>
+                        History
+                    </button>
                     <button
                         class="icon"
                         id="close"
@@ -227,6 +233,11 @@
                         >Hide reviewed files<input type="checkbox" id="hide-reviewed"
                     /></label>
                     <ul id="files"></ul>
+                </section>
+                <section id="history" aria-label="Commit history" hidden>
+                    <ol id="commits"></ol>
+                    <p id="history-message" class="note" role="status"></p>
+                    <button id="history-more" hidden>Load more commits</button>
                 </section>
                 <div
                     id="resize"

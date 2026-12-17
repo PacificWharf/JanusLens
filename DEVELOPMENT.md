@@ -674,7 +674,7 @@ repository.
 ### Historical file comparisons (implemented)
 
 `GET /api/repositories/:id/history/:target/diff?path=src/cli.ts` returns one comparison using
-committed versions only. The browser History tab and historical diff controls remain planned.
+committed versions only. The History tab lists commits. Historical diff controls remain planned.
 
 - Use `latest` to select the current tip or pass a full lowercase commit hash from history. Omit
   `base` for the [first-parent and root rules](#files-changed-by-a-commit). An optional `base` takes
@@ -891,11 +891,22 @@ blue `R`, red `!` and muted `I` for modified, added, untracked, deleted, renamed
 ignored paths respectively. Identify staged changes explicitly and keep both markers on mixed files.
 Show a subtle dot next to changed directories.
 
-Select a file in either mode to read its working-tree version. Preserve expanded folders and list
-scroll position. Remember the expansion set and selected path per repository ID in localStorage.
-Save the mode, ignored-file preference (initially visible), desktop width and visibility per browser
-origin. The resizable desktop sidebar and main pane scroll independently. Below 48 rem use a drawer
-with a close button, outside dismissal, Escape and automatic dismissal on selection.
+Select a file in Explorer or Changes to read its working-tree version. Preserve expanded folders and
+list scroll position. Remember the expansion set and selected path per repository ID in
+localStorage. Save the mode, ignored-file preference (initially visible), desktop width and
+visibility per browser origin. The resizable desktop sidebar and main pane scroll independently.
+Below 48 rem use a drawer with a close button, outside dismissal, Escape and automatic dismissal on
+selection.
+
+**History** reads the [commit history API](#commit-history-api-implemented) only when the tab is
+visible. Show subjects, nine-character hashes, authors and local dates as text. Preserve the list
+and its scroll position across tab changes. Save the selected tab with the existing sidebar mode
+preference. Commit details and file selection from History remain planned.
+
+Append older pages on **Load more commits**. Provide loading, empty and error states with a retry
+action for failures. Cancel and discard stale requests on repository switches and manual refresh.
+Restart at the first page when the tip moves or Git rejects an expired cursor. Ordinary working
+edits leave history alone. Live history updates must preserve the displayed document.
 
 ### Source viewer (implemented)
 

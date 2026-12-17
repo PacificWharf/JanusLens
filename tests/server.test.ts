@@ -812,6 +812,155 @@ describe('Express development server', () => {
             )
         }, 15000)
 
+        test('pages through History and refreshes on commit without disturbing the open file', async () => {
+            const root = emptyRepository(join(sandbox.path, 'history'))
+            const commit = (value: string) => {
+                writeFileSync(join(root, 'file.txt'), value)
+                return commitFixture(root)
+            }
+            const first = commit('first')
+            commit('second')
+            const third = commit('third')
+            const base = new URL(await serveRepositories([root])).origin
+            const app = listener!.listeners('request')[0] as Express
+            app.get('/new-commit', (_request, response) => response.send(commit('fourth')))
+            await runBrowser(
+                base,
+                `
+                const frame = document.querySelector('iframe')
+                frame.height = 560
+                const find = selector => frame.contentDocument.querySelector(selector)
+                const wait = async ready => {
+                    while (!ready()) await new Promise(resolve => setTimeout(resolve, 25))
+                }
+                const run = async () => {
+                    await wait(() => find('#tree [data-file]') && find('#connection').textContent === 'Connected')
+                    find('#tree [data-file]').click()
+                    await wait(() => find('#code .line'))
+                    const original = find('#code .line')
+                    const request = frames[0].fetch.bind(frames[0])
+                    let pages = 0
+                    // Exercise the real cursor API with a small fixture.
+                    frames[0].fetch = (url, options) => {
+                        const api = new URL(url, location.origin)
+                        if (api.pathname.endsWith('/history')) {
+                            pages++
+                            api.searchParams.set('limit', '2')
+                        }
+                        return request(api, options)
+                    }
+                    find('#history-mode').click()
+                    const rows = find('#commits')
+                    const more = find('#history-more')
+                    await wait(() => rows.children.length === 2)
+                    if (more.hidden || find('.commit-hash').title !== '${third}' ||
+                        find('.commit-author').textContent !== 'JanusLens' ||
+                        !find('#commits time').dateTime || find('.commit-subject').textContent !== 'fixture')
+                        throw Error('Incomplete history')
+                    more.click()
+                    await wait(() => rows.children.length === 3)
+                    if (!more.hidden || find('#commits li:last-child .commit-hash').title !== '${first}')
+                        throw Error('Incorrect final history page')
+                    find('#changes-mode').click()
+                    find('#history-mode').click()
+                    if (pages !== 2 || rows.children.length !== 3 || localStorage['januslens.mode'] !== 'history')
+                        throw Error('Lost history on tab change')
+                    const latest = await (await fetch('/new-commit')).text()
+                    await wait(() => find('.commit-hash')?.title === latest && !find('#new-changes').hidden)
+                    if (rows.children.length !== 2 || find('#code .line') !== original ||
+                        find('#code').textContent !== 'third') throw Error('Incorrect live refresh')
+                    find('#gear').click()
+                    find('#refresh').click()
+                    await wait(() => find('#code').textContent === 'fourth' && rows.children.length === 2)
+                    frame.width = 320
+                    await wait(() => find('#sidebar').inert)
+                    const previous = frame.contentDocument
+                    frame.contentWindow.location.reload()
+                    await wait(() => frame.contentDocument !== previous &&
+                        find('#history-mode')?.getAttribute('aria-pressed') === 'true' &&
+                        find('#code')?.textContent === 'fourth')
+                    if (find('#commits li')) throw Error('Loaded history behind closed drawer')
+                    find('#toggle').click()
+                    await wait(() => find('.commit-hash')?.title === latest)
+                    find('#close').click()
+                    if (!find('#sidebar').inert) throw Error('History drawer stayed open')
+                    finish('passed')
+                }
+                run()
+            `
+            )
+        }, 15000)
+
+        test('handles History loading, retries, stale pages and late responses across repositories', async () => {
+            const root = emptyRepository(join(sandbox.path, 'first'))
+            const other = emptyRepository(join(sandbox.path, 'empty'))
+            const base = new URL(await serveRepositories([root, other])).origin
+            await runBrowser(
+                base,
+                `
+                const frame = document.querySelector('iframe')
+                frame.height = 480
+                const find = selector => frame.contentDocument.querySelector(selector)
+                const wait = async ready => {
+                    while (!ready()) await new Promise(resolve => setTimeout(resolve, 25))
+                }
+                const run = async () => {
+                    await wait(() => find('#tree .note'))
+                    const id = find('#repositories').value
+                    const request = frames[0].fetch.bind(frames[0])
+                    const page = subject => Response.json({
+                        commits: [{ subject, hash: 'a'.repeat(40), author: 'b'.repeat(100), date: '2026-01-01T12:00:00Z' }],
+                        nextCursor: 'a:1'
+                    })
+                    let count = 0
+                    let release
+                    frames[0].fetch = async (url, options) => {
+                        if (!url.includes('/' + id + '/history')) return request(url, options)
+                        count++
+                        if (count === 1) return Response.json({error: 'Unavailable'}, {status: 500})
+                        if (count === 2) return page('<img src=x onerror=alert(1)>' + 'a'.repeat(200))
+                        if (count === 3) return Response.json({error: 'History moved'}, {status: 409})
+                        if (count === 4 && !url.includes('cursor')) return page('refreshed')
+                        return new Promise(resolve => { release = () => resolve(page('late')) })
+                    }
+                    find('#history-mode').click()
+                    const more = find('#history-more')
+                    const notice = find('#history-message')
+                    await wait(() => more.textContent === 'Retry' && notice.textContent.includes('Unavailable'))
+                    more.click()
+                    await wait(() => find('.commit-subject'))
+                    if (find('#commits img') || !find('#commits').textContent.includes('<img'))
+                        throw Error('Commit text interpreted as markup')
+                    for (const width of [280, 320, 390, 768, 1280]) {
+                        frame.width = width
+                        await wait(() => frames[0].innerWidth === width)
+                        if (find('#sidebar').inert) find('#toggle').click()
+                        const tabs = find('.modes')
+                        const panel = find('#history')
+                        if (tabs.scrollWidth > tabs.clientWidth || panel.scrollWidth > panel.clientWidth ||
+                            !find('#history-mode').offsetWidth || frame.contentDocument.body.scrollWidth > width)
+                            throw Error('History overflow at ' + width)
+                    }
+                    more.click()
+                    await wait(() => find('.commit-subject')?.textContent === 'refreshed')
+                    if (find('#commits').children.length !== 1) throw Error('Mixed histories')
+                    more.click()
+                    await wait(() => release && notice.textContent.includes('Loading'))
+                    find('#gear').click()
+                    find('#repositories').click()
+                    find('#repository-options button:last-child').click()
+                    await wait(() => notice.textContent === 'No commits yet.')
+                    release()
+                    await new Promise(resolve => setTimeout(resolve, 50))
+                    if (find('#commits li') || !more.hidden || notice.textContent !== 'No commits yet.')
+                        throw Error('Stale commits after switching repositories')
+                    finish('passed')
+                }
+                run()
+            `
+            )
+        }, 15000)
+
         test('updates navigation without replacing the active document, then catches up after resuming', async () => {
             const root = emptyRepository(join(sandbox.path, 'live'))
             const source = join(root, 'app.ts')

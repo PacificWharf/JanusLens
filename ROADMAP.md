@@ -358,7 +358,7 @@ other platforms remains part of cross-platform validation.
       responses from a previously selected repository.
 - [x] **5.1.2.2** Navigate Explorer and Changes, select files and restore browser preferences.
       Verify the resizable desktop sidebar and dismissible mobile drawer.
-- [ ] **5.1.2.3.1** Add a History sidebar tab with paginated commits. Handle empty repositories,
+- [x] **5.1.2.3.1** Add a History sidebar tab with paginated commits. Handle empty repositories,
       loading, errors and refreshed history without mixing repositories.
 - [ ] **5.1.2.3.2** Show the selected commit's details and changed files. Verify navigation back to
       the same position in the history list.
@@ -379,6 +379,12 @@ Linux Chromium checks of the [sidebar](DEVELOPMENT.md#sidebar-navigation-impleme
 desktop resizing and collapse, mobile dismissal, file selection in both modes, preserved scroll
 position and restored preferences. The maintainer manually verified and approved the Explorer
 layout, appearance and navigation on mobile.
+
+Linux Chromium checks covered History pagination, drawer behavior and saved tab selection. A real
+commit refreshed the list without replacing the open document. Simulated responses covered retries,
+expired cursors, untrusted text and late results after switching repositories.
+
+The maintainer confirmed that all 44 JanusLens commits appeared in History on mobile.
 
 Chromium checks of the compact workspace covered 280–1800 CSS pixels, including tablet widths. They
 verified both drawers, focus and dismissal, repository switching, long breadcrumbs, toolbar
