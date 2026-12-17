@@ -329,13 +329,18 @@ operational failures in memory only. It records the first error immediately and 
 repeats after 30 seconds. Stopping or restarting the server discards that history. JanusLens never
 writes log files automatically.
 
+Anyone who can reach the workspace can read its server diagnostics. Open `/api/logs` for the latest
+20 entries, `/api/logs?count=5` for the latest five or `/api/logs?count=all` for the full retained
+history. The response is a JSON array ordered oldest to newest. Reading it leaves the history
+intact.
+
 ## Configuration
 
 `januslens config` prints the saved JSON exactly as written. `januslens config --path` prints only
 the absolute file path. Both work even if the JSON needs repair.
 
 Only the host operator can change server settings and repository tracking. Anyone who can reach the
-workspace can inspect two read-only endpoints.
+workspace can inspect saved settings and listener status.
 
 - `GET /api/config` returns the saved `host`, `port`, `secure` and `tracked` settings with defaults
   applied, duplicate paths removed and unknown properties omitted.

@@ -13,7 +13,7 @@ import {
     unlinkSync,
     writeFileSync
 } from 'node:fs'
-import { createServer, type Server } from 'node:http'
+import { createServer, get, type Server } from 'node:http'
 import { get as httpsGet, type RequestOptions } from 'node:https'
 import { type AddressInfo, Server as NetServer } from 'node:net'
 import os, { devNull, tmpdir } from 'node:os'
@@ -25,6 +25,7 @@ import type { Express } from 'express'
 import metadata from '../package.json' with { type: 'json' }
 import { initializeCertificates } from '../src/certificate-store.ts'
 import { certificateDirectory, configPath } from '../src/config.ts'
+import { LogBuffer } from '../src/log-buffer.ts'
 import { startServer } from '../src/server.ts'
 import { emptyRepository } from './repository.ts'
 
@@ -2055,6 +2056,84 @@ describe('Express development server', () => {
         }
     })
 
+    test('returns the newest logs in chronological order without consuming them', async () => {
+        const append = jest.spyOn(LogBuffer.prototype, 'append')
+        const url = new URL('/api/logs', await serveRepositories([]))
+        // Fill the actual listener's buffer without creating hundreds of repository watchers.
+        const logs = append.mock.contexts[0] as LogBuffer
+        for (let i = 0; i <= 1000; i++) logs.append('INFO', `Event ${i}`)
+        const retained = logs.recent()
+        expect(retained).toHaveLength(1000)
+        const read = async (query = '') => {
+            const response = await fetch(url.href + query)
+            expect(response.status).toBe(200)
+            expect(response.headers.get('cache-control')).toBe('no-store')
+            expect(response.headers.get('content-type')).toContain('application/json')
+            return response.json()
+        }
+        expect(await read()).toEqual(retained.slice(-20))
+        expect(await read('?count=3')).toEqual(retained.slice(-3))
+        expect(await read('?count=001')).toEqual(retained.slice(-1))
+        expect(await read('?count=all')).toEqual(retained)
+        expect(await read('?count=2000')).toEqual(retained)
+        expect(await read(`?count=${'9'.repeat(400)}`)).toEqual(retained)
+        expect(logs.recent()).toEqual(retained)
+    })
+
+    test('returns an empty array when there are no log entries', async () => {
+        // Normally startup itself supplies the first entry.
+        jest.spyOn(LogBuffer.prototype, 'append').mockImplementationOnce(() => {})
+        const url = new URL('/api/logs', await serveRepositories([]))
+        for (const query of ['', '?count=1', '?count=all']) {
+            const response = await fetch(url.href + query)
+            expect(response.status).toBe(200)
+            expect(await response.json()).toEqual([])
+        }
+    })
+
+    test('rejects malformed log queries and prevents clearing the log over HTTP', async () => {
+        const url = new URL('/api/logs', await serveRepositories([]))
+        for (const query of [
+            'count=',
+            'count=0',
+            'count=-1',
+            'count=%2B1',
+            'count=1.5',
+            'count=1e2',
+            'count=%201',
+            'count=ALL',
+            'count=1&count=all',
+            'count=3&other=1',
+            'limit=5'
+        ]) {
+            const response = await fetch(`${url}?${query}`)
+            expect(response.status).toBe(400)
+            expect(await response.json()).toEqual({ error: expect.stringContaining('count') })
+        }
+        expect((await fetch(url, { method: 'DELETE' })).status).toBe(404)
+        expect(await (await fetch(url)).json()).toEqual([
+            expect.stringContaining('INFO  Server listening')
+        ])
+    })
+
+    test('keeps log access subject to Host and Origin checks even with invalid saved settings', async () => {
+        const url = new URL('/api/logs', await serveRepositories([]))
+        writeFileSync(file, '{')
+        const [denied] = await once(
+            get(url, { headers: { Host: `other.invalid:${url.port}` } }),
+            'response'
+        )
+        denied.resume()
+        expect(denied.statusCode).toBe(403)
+        const foreign = await fetch(url, {
+            headers: { Origin: `http://other.invalid:${url.port}` }
+        })
+        expect(foreign.status).toBe(403)
+        const local = await fetch(url, { headers: { Origin: url.origin } })
+        expect(local.status).toBe(200)
+        expect((await local.json())[0]).toContain('INFO  Server listening')
+    })
+
     test('returns only effective saved settings and rereads editor replacements without writing', async () => {
         const port = await reservePort()
         await listener?.[Symbol.asyncDispose]()
@@ -2360,10 +2439,16 @@ describe('Express development server', () => {
         const config = await request('/api/config', { headers: { Origin: base } })
         expect(config.status).toBe(200)
         expect(JSON.parse(config.body)).toEqual({ host, port, secure: true, tracked: [] })
+        const logs = await request('/api/logs', { headers: { Origin: base } })
+        expect(logs.status).toBe(200)
+        expect(JSON.parse(logs.body)).toEqual([
+            expect.stringContaining(`INFO  Server listening on ${base}.`)
+        ])
         for (const origin of [`http://${host}:${port}`, `https://other.invalid:${port}`, 'null']) {
             const headers = { Origin: origin, 'X-Forwarded-Proto': 'http' }
             expect((await request('/api/status', { headers })).status).toBe(403)
             expect((await request('/api/config', { headers })).status).toBe(403)
+            expect((await request('/api/logs', { headers })).status).toBe(403)
         }
         await expect(request('/', { ca: [] })).rejects.toMatchObject({
             code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'

@@ -156,6 +156,21 @@ export async function startServer(
         }
         response.json({ ...status, listener })
     })
+    app.get('/api/logs', (request, response) => {
+        const { query } = request
+        const { count = '20' } = query
+        if (Object.keys(query).some((key) => key !== 'count')) {
+            return response.status(400).json({ error: 'Logs accept only the count parameter.' })
+        }
+        if (count === 'all') return response.json(logs.recent())
+        if (typeof count !== 'string' || !/^0*[1-9][0-9]*$/.test(count)) {
+            return response
+                .status(400)
+                .json({ error: 'Expected a positive integer or "all" for count.' })
+        }
+        // Even a decimal too large for Number can only request the retained history.
+        return response.json(logs.recent(Math.min(Number(count), Number.MAX_SAFE_INTEGER)))
+    })
     const readSettings = (response: Response) => {
         try {
             return readConfig(file).config

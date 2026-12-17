@@ -68,8 +68,8 @@ configuration display and listener settings updates. The configuration service i
 validates and atomically replaces settings. Express serves the repository, source, diff and Markdown
 viewer and its API in the foreground or through detached `start`. The CLI can inspect, stop and
 restart servers. The server watches repositories and settings and notifies subscribed browsers. The
-browser can inspect settings. Each server records operational events in memory. Access through HTTP,
-WebSockets and the CLI remains planned.
+browser can inspect settings. Each server records operational events in memory and serves retained
+entries over HTTP or HTTPS. CLI retrieval and live log streaming remain planned.
 
 ## Installation and command line
 
@@ -193,6 +193,8 @@ code 1.
 - `GET /api/status` returns the application name, version, PID, process uptime in whole seconds and
   [listener and restart information](#discovery-and-status-implemented). Keep saved values and
   repository data out of this response. Process termination remains local to the host.
+- `GET /api/logs` returns a [snapshot of retained diagnostics](#log-retrieval-implemented) from this
+  listener.
 - The repository endpoints expose tracked paths, Git status, directory listings and
   [file contents](#file-retrieval-implemented), including changed or deleted files from the index
   and `HEAD`, to anyone who can reach this listener.
@@ -432,13 +434,24 @@ a new message would exceed either limit, record it directly without starting a t
 windows continue normally. Timers do not keep the process running. Shutdown cancels them and
 discards pending counts along with the history.
 
+### Log retrieval (implemented)
+
+`GET /api/logs` returns the latest 20 entries from this server. The only optional query parameter is
+`count`. Accept a positive decimal integer or the literal `all`. Counts above the retained total
+return all available entries. Return HTTP 400 with a JSON `error` for unknown parameters, duplicate
+counts or invalid values.
+
+Return a JSON array of formatted log strings in chronological order, or `[]` for empty history.
+Reading neither consumes entries nor generates new ones. Use the listener's existing Host and Origin
+checks and `Cache-Control: no-store`. Read directly from memory so that diagnostics remain available
+if the saved configuration becomes unreadable or invalid.
+
 ### CLI diagnostics (planned)
 
 Use the existing Express listener for HTTP log retrieval and WebSocket monitoring.
 
 - Both commands target the configured port unless the user supplies `--port <port>`. Support HTTP
-  and verified HTTPS on the selected listener. Return retained entries through `GET /api/logs` in
-  chronological order.
+  and verified HTTPS on the selected listener.
 - `logs` prints the most recent 20 entries. `logs <count>` returns at most the requested number from
   the retained entries. `logs all` returns everything retained. Requests above the retained count
   simply return available entries.

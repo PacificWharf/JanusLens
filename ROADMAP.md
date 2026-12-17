@@ -343,7 +343,7 @@ caller while only the first error appears immediately in the log.
 
 Use the application listener for Express log retrieval and WebSocket monitoring.
 
-- [ ] **4.8.1.1** Serve the most recent requested entries or all retained entries in chronological
+- [x] **4.8.1.1** Serve the most recent requested entries or all retained entries in chronological
       order at `GET /api/logs`. Test empty history, invalid requests, counts exceeding retention and
       the existing host and origin checks.
 - [ ] **4.8.1.2** Implement `logs`, `logs <count>` and `logs all`. Test the default of 20 entries,
@@ -353,6 +353,11 @@ Use the application listener for Express log retrieval and WebSocket monitoring.
       selection, piping and redirection, keeping diagnostics on stderr.
 - [ ] **4.8.3** Verify Ctrl+C disconnects only the interrupted client. Confirm the server and a
       second monitor continue running. Report unexpected disconnection and exit with code 1.
+
+**Linux verification of 4.8.1.1 passed.** The [server tests](tests/server.test.ts) cover empty and
+full histories, invalid requests, Host and Origin checks and verified HTTPS. With 25 entries, the
+compiled HTTP server returned the latest 20 by default, the latest five for `?count=5` and all 25
+for `?count=all`. Repeated reads left the history unchanged.
 
 ### 4.9 Native HTTPS and certificate management
 
