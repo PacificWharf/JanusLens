@@ -360,7 +360,7 @@ other platforms remains part of cross-platform validation.
       Verify the resizable desktop sidebar and dismissible mobile drawer.
 - [x] **5.1.2.3.1** Add a History sidebar tab with paginated commits. Handle empty repositories,
       loading, errors and refreshed history without mixing repositories.
-- [ ] **5.1.2.3.2** Show the selected commit's details and changed files. Verify navigation back to
+- [x] **5.1.2.3.2** Show the selected commit's details and changed files. Verify navigation back to
       the same position in the history list.
 - [ ] **5.1.2.3.3** Open historical file comparisons in the existing diff viewer. Clearly identify
       the base and target and preserve the active document during live changes.
@@ -385,6 +385,11 @@ commit refreshed the list without replacing the open document. Simulated respons
 expired cursors, untrusted text and late results after switching repositories.
 
 The maintainer confirmed that all 44 JanusLens commits appeared in History on mobile.
+
+Linux Chromium checks verified root commit details, line counts and returning to the same scroll
+position and focused commit across loaded pages. A new commit left the selected details and open
+document intact. Simulated mobile responses covered merge parents, renames, unavailable counts,
+empty changes, untrusted text, retries and late results after Back.
 
 Chromium checks of the compact workspace covered 280–1800 CSS pixels, including tablet widths. They
 verified both drawers, focus and dismissal, repository switching, long breadcrumbs, toolbar

@@ -235,9 +235,28 @@
                     <ul id="files"></ul>
                 </section>
                 <section id="history" aria-label="Commit history" hidden>
-                    <ol id="commits"></ol>
-                    <p id="history-message" class="note" role="status"></p>
-                    <button id="history-more" hidden>Load more commits</button>
+                    <div id="history-list">
+                        <ol id="commits"></ol>
+                        <p id="history-message" class="note" role="status"></p>
+                        <button id="history-more" hidden>Load more commits</button>
+                    </div>
+                    <section id="commit-details" aria-label="Commit details" hidden>
+                        <button id="history-back">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M20 12H4m7-7-7 7 7 7" />
+                            </svg>
+                            Back to history
+                        </button>
+                        <div class="commit-info">
+                            <p id="commit-message"></p>
+                            <p id="commit-author"></p>
+                            <p id="commit-id" class="commit-hash"></p>
+                            <p id="commit-base"></p>
+                        </div>
+                        <p id="commit-summary" role="status"></p>
+                        <button id="commit-retry" hidden>Retry</button>
+                        <ul id="commit-files" aria-label="Files changed by this commit"></ul>
+                    </section>
                 </section>
                 <div
                     id="resize"

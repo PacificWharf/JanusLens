@@ -865,10 +865,40 @@ describe('Express development server', () => {
                     find('#history-mode').click()
                     if (pages !== 2 || rows.children.length !== 3 || localStorage['januslens.mode'] !== 'history')
                         throw Error('Lost history on tab change')
+                    const panel = find('#history')
+                    const back = find('#history-back')
+                    const oldest = find('#commits li:last-child button')
+                    frame.height = 240
+                    await wait(() => panel.scrollHeight > panel.clientHeight)
+                    panel.scrollTop = panel.scrollHeight
+                    const position = panel.scrollTop
+                    oldest.click()
+                    await wait(() => find('#commit-files li'))
+                    if (find('#commit-id').textContent !== '${first}' ||
+                        find('#commit-base').textContent !== 'Root commit' ||
+                        find('#commit-message').textContent !== 'fixture' ||
+                        !find('#commit-author').textContent.includes('JanusLens') ||
+                        find('#commit-summary').textContent !== '1 changed file' ||
+                        find('#commit-files .commit-path').textContent !== 'file.txt' ||
+                        find('#commit-files .change').textContent !== 'Added' ||
+                        find('#commit-files .plus').textContent !== '+1' ||
+                        frame.contentDocument.activeElement !== back || panel.scrollTop !== 0)
+                        throw Error('Incorrect root commit details')
+                    panel.scrollTop = panel.scrollHeight
+                    back.click()
+                    if (!position || panel.scrollTop !== position || frame.contentDocument.activeElement !== oldest ||
+                        pages !== 2 || rows.children.length !== 3) throw Error('Lost history position')
+                    frame.height = 560
+                    find('#commits button').click()
+                    await wait(() => find('#commit-files .minus')?.textContent === '−1')
                     const latest = await (await fetch('/new-commit')).text()
                     await wait(() => find('.commit-hash')?.title === latest && !find('#new-changes').hidden)
+                    if (find('#commit-details').hidden || find('#commit-id').textContent !== '${third}')
+                        throw Error('Live change replaced the selected commit')
+                    back.click()
                     if (rows.children.length !== 2 || find('#code .line') !== original ||
-                        find('#code').textContent !== 'third') throw Error('Incorrect live refresh')
+                        find('#code').textContent !== 'third' || panel.scrollTop !== 0)
+                        throw Error('Incorrect live refresh')
                     find('#gear').click()
                     find('#refresh').click()
                     await wait(() => find('#code').textContent === 'fourth' && rows.children.length === 2)
@@ -884,6 +914,80 @@ describe('Express development server', () => {
                     await wait(() => find('.commit-hash')?.title === latest)
                     find('#close').click()
                     if (!find('#sidebar').inert) throw Error('History drawer stayed open')
+                    finish('passed')
+                }
+                run()
+            `
+            )
+        }, 15000)
+
+        test('keeps History details safe on mobile and ignores late file lists after Back', async () => {
+            const root = emptyRepository(join(sandbox.path, 'details'))
+            const base = new URL(await serveRepositories([root])).origin
+            await runBrowser(
+                base,
+                `
+                const frame = document.querySelector('iframe')
+                frame.width = 320
+                frame.height = 560
+                const find = selector => frame.contentDocument.querySelector(selector)
+                const wait = async ready => {
+                    while (!ready()) await new Promise(resolve => setTimeout(resolve, 25))
+                }
+                const run = async () => {
+                    await wait(() => find('#sidebar')?.inert && find('#sidebar-name').textContent === 'details')
+                    const request = frames[0].fetch.bind(frames[0])
+                    const hash = 'a'.repeat(64)
+                    const parent = 'b'.repeat(64)
+                    const markup = '<img src=x onerror=alert(1)>'
+                    const message = 'Merge work\\n\\n' + markup
+                    const commit = {hash, parents: [parent, 'c'.repeat(64)], subject: 'Merge work',
+                        message, author: 'Author', date: '2026-01-01T12:00:00Z'}
+                    const rename = {path: 'd'.repeat(150) + '/file', originalPath: markup, change: 'renamed',
+                        additions: 0, deletions: 0}
+                    const image = {path: 'old.png', change: 'deleted', additions: null, deletions: null}
+                    const files = () => Response.json({hash, parent, files: [rename, image]})
+                    let attempts = 0
+                    let release
+                    frames[0].fetch = async (url, options) => {
+                        if (url.endsWith('/history'))
+                            return Response.json({commits: [commit, {...commit, hash: parent}], nextCursor: null})
+                        if (url.endsWith('/history/' + parent + '/files'))
+                            return Response.json({hash: parent, parent: null, files: []})
+                        if (!url.endsWith('/history/' + hash + '/files')) return request(url, options)
+                        attempts++
+                        if (attempts === 1) return Response.json({error: 'Parent unavailable'}, {status: 409})
+                        if (attempts === 2) return files()
+                        return new Promise(resolve => { release = () => resolve(files()) })
+                    }
+                    find('#toggle').click()
+                    find('#history-mode').click()
+                    await wait(() => find('#commits button'))
+                    if (attempts) throw Error('Loaded files before selection')
+                    find('#commits button').click()
+                    const summary = find('#commit-summary')
+                    await wait(() => !find('#commit-retry').hidden)
+                    if (!summary.textContent.includes('Parent unavailable') ||
+                        find('#commit-message').textContent !== message) throw Error('Missing commit or error')
+                    find('#commit-retry').click()
+                    await wait(() => summary.textContent === '2 changed files')
+                    const panel = find('#history')
+                    if (find('#sidebar').inert || panel.scrollWidth > panel.clientWidth ||
+                        find('#commit-base').textContent !== 'First parent · bbbbbbbbb' ||
+                        find('#commit-details img') || find('#commit-files .original').textContent !== 'from ' + markup ||
+                        find('#commit-files .plus').textContent !== '+0' || find('#commit-files li:last-child .minus'))
+                        throw Error('Incorrect mobile commit details')
+                    const back = find('#history-back')
+                    back.click()
+                    find('#commits button').click()
+                    await wait(() => release && summary.textContent.includes('Loading'))
+                    back.click()
+                    find('#commits li:last-child button').click()
+                    await wait(() => summary.textContent === 'No files changed.')
+                    release()
+                    await new Promise(resolve => setTimeout(resolve, 50))
+                    if (find('#commit-files li') || summary.textContent !== 'No files changed.' ||
+                        find('#commit-id').textContent !== parent) throw Error('Stale file list')
                     finish('passed')
                 }
                 run()

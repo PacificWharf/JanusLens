@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import type { parseHistory, parseStatus } from './git-status.ts'
+import type { parseCommitFiles, parseHistory, parseStatus } from './git-status.ts'
 import type { DirectoryEntry } from './directory.ts'
 import type { describeRepository } from './repository.ts'
 import type { Checkpoint, Target, Versions } from './review.ts'
@@ -8,6 +8,7 @@ import type { Notice } from './live.ts'
 type Repository = ReturnType<typeof describeRepository> & { id: string }
 type Status = ReturnType<typeof parseStatus> & Repository
 type FileChange = Status['files'][number]
+type Commit = ReturnType<typeof parseHistory>[number]
 const states = ['staged', 'unstaged', 'untracked', 'conflicted'] as const
 
 /**
@@ -93,8 +94,15 @@ const renderFile = (file: FileChange | string) => {
 }
 
 const commitDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
-const renderCommit = ({ subject, hash, author, date }: ReturnType<typeof parseHistory>[number]) => {
+const renderCommit = (
+    commit: Commit,
+    open: (commit: Commit, button: HTMLButtonElement) => void
+) => {
+    const { subject, hash, author, date } = commit
     const row = document.createElement('li')
+    const button = document.createElement('button')
+    button.setAttribute('aria-controls', 'commit-details')
+    button.addEventListener('click', () => open(commit, button))
     const meta = label('commit-meta', '')
     const id = label('commit-hash', hash.slice(0, 9))
     id.title = hash
@@ -108,9 +116,34 @@ const renderCommit = ({ subject, hash, author, date }: ReturnType<typeof parseHi
         time.title = timestamp.toLocaleString()
     }
     meta.append(id, name, time)
-    row.append(label('commit-subject', subject || '(No subject)'), meta)
+    button.append(label('commit-subject', subject || '(No subject)'), meta)
+    row.append(button)
     return row
 }
+
+const renderCommitFile = (file: ReturnType<typeof parseCommitFiles>[number]) => {
+    const { path, originalPath, change, additions, deletions } = file
+    const row = document.createElement('li')
+    row.className = 'change-row'
+    const name = label('commit-path', path)
+    if (originalPath) name.append(label('original', `from ${originalPath}`))
+    const action = label('change', capitalize(change.replace('-', ' ')))
+    action.dataset.change = change
+    const stats = label('pair', '')
+    stats.append(action)
+    if (additions !== null && deletions !== null) {
+        const counts = label('line-counts', '')
+        counts.append(label('plus', `+${additions}`), label('minus', `−${deletions}`))
+        stats.append(counts)
+    }
+    row.append(name, stats)
+    return row
+}
+
+const historyError = (error: unknown) =>
+    error instanceof Error && !(error instanceof TypeError)
+        ? error.message
+        : 'Check the server connection.'
 
 const getJSON = async (
     url: string,
@@ -1276,17 +1309,92 @@ const startViewer = async () => {
         }
     }
     const historyPanel = element('history')
+    const historyList = element('history-list')
     const commits = element('commits')
     const historyMessage = element('history-message')
     const moreCommits = element('history-more') as HTMLButtonElement
+    const commitDetails = element('commit-details')
+    const backToHistory = element('history-back')
+    const commitSummary = element('commit-summary')
+    const commitFiles = element('commit-files')
+    const retryCommit = element('commit-retry')
+    let commitRequest: AbortController | undefined
+    let historyScroll = 0
+    let selectedRow: HTMLButtonElement | undefined
+    const loadCommitFiles = async ({ hash, parents }: Commit) => {
+        commitRequest?.abort()
+        commitRequest = new AbortController()
+        const { signal } = commitRequest
+        retryCommit.hidden = true
+        commitSummary.textContent = 'Loading changed files…'
+        try {
+            const url = `/api/repositories/${encodeURIComponent(repoId)}/history/${encodeURIComponent(hash)}/files`
+            const data = await getJSON(url, signal)
+            if (signal.aborted) return
+            if (data.hash !== hash || !Array.isArray(data.files))
+                throw new Error('Unexpected changed files response.')
+            const base = parents.length > 1 ? 'First parent' : 'Parent'
+            element('commit-base').textContent = data.parent
+                ? `${base} · ${data.parent.slice(0, 9)}`
+                : 'Root commit'
+            const rows = document.createDocumentFragment()
+            for (const file of data.files) rows.append(renderCommitFile(file))
+            commitFiles.replaceChildren(rows)
+            const count = data.files.length
+            commitSummary.textContent = count
+                ? `${count} changed ${count === 1 ? 'file' : 'files'}`
+                : 'No files changed.'
+        } catch (error) {
+            if (signal.aborted) return
+            commitSummary.textContent = `Could not load changed files. ${historyError(error)}`
+            retryCommit.hidden = false
+        }
+    }
+    const openCommit = (commit: Commit, button: HTMLButtonElement) => {
+        selectedRow = button
+        historyScroll = historyPanel.scrollTop
+        historyList.hidden = true
+        commitDetails.hidden = false
+        const message = commit.message.trimEnd() || '(No message)'
+        const title = message.split('\n', 1)[0]
+        element('commit-message').replaceChildren(
+            label('commit-title', title),
+            message.slice(title.length)
+        )
+        const date = new Date(commit.date).toLocaleString()
+        element('commit-author').textContent = `${commit.author || 'Unknown author'} · ${date}`
+        element('commit-id').textContent = commit.hash
+        element('commit-base').textContent = ''
+        retryCommit.onclick = () => loadCommitFiles(commit)
+        historyPanel.scrollTop = 0
+        backToHistory.focus({ preventScroll: true })
+        void loadCommitFiles(commit)
+    }
+    const closeCommit = () => {
+        commitRequest?.abort()
+        retryCommit.onclick = null
+        commitFiles.replaceChildren()
+        commitDetails.hidden = true
+        historyList.hidden = false
+    }
+    backToHistory.addEventListener('click', () => {
+        closeCommit()
+        historyPanel.scrollTop = historyScroll
+        const focusTarget = selectedRow ?? element('history-mode')
+        focusTarget.focus({ preventScroll: true })
+        selectedRow = undefined
+    })
     let historyRequest: AbortController | undefined
     let cursor: string | null = null
-    const resetHistory = () => {
+    const resetHistory = (keepDetails = false) => {
         historyRequest?.abort()
         historyRequest = undefined
         cursor = null
         commits.replaceChildren()
-        historyPanel.scrollTop = 0
+        selectedRow = undefined
+        historyScroll = 0
+        if (!keepDetails) closeCommit()
+        if (commitDetails.hidden) historyPanel.scrollTop = 0
         moreCommits.hidden = true
         historyMessage.textContent = ''
     }
@@ -1309,7 +1417,9 @@ const startViewer = async () => {
                 (page.nextCursor !== null && typeof page.nextCursor !== 'string')
             )
                 throw new Error('Unexpected history response.')
-            commits.append(...page.commits.map(renderCommit))
+            commits.append(
+                ...page.commits.map((commit: Commit) => renderCommit(commit, openCommit))
+            )
             cursor = page.nextCursor
             historyMessage.textContent = commits.childElementCount ? '' : 'No commits yet.'
             moreCommits.textContent = 'Load more commits'
@@ -1318,15 +1428,11 @@ const startViewer = async () => {
             if (signal.aborted) return
             if (cursor && (error as { status?: number }).status === 409) {
                 // The tip moved between pages. Never append a different history.
-                resetHistory()
+                resetHistory(true)
                 void loadHistory()
                 return
             }
-            const detail =
-                error instanceof Error && !(error instanceof TypeError)
-                    ? error.message
-                    : 'Check the server connection.'
-            historyMessage.textContent = `Could not load commits. ${detail}`
+            historyMessage.textContent = `Could not load commits. ${historyError(error)}`
             moreCommits.textContent = 'Retry'
             moreCommits.hidden = false
             historyRequest = undefined
@@ -1632,7 +1738,7 @@ const startViewer = async () => {
         const touched = new Set(paths)
         const tipChanged = status.head !== currentHead
         currentHead = status.head
-        if (tipChanged) resetHistory()
+        if (tipChanged) resetHistory(true)
         if (tipChanged || notice.type === 'reconnect') ensureSidebar()
         // Git metadata can change decorations without a working-tree event.
         const previous = new Map(statusFiles.map((file) => [JSON.stringify(file), file]))

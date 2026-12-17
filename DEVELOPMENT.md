@@ -674,7 +674,8 @@ repository.
 ### Historical file comparisons (implemented)
 
 `GET /api/repositories/:id/history/:target/diff?path=src/cli.ts` returns one comparison using
-committed versions only. The History tab lists commits. Historical diff controls remain planned.
+committed versions only. History lists commits and their changed files. Historical diff controls
+remain planned.
 
 - Use `latest` to select the current tip or pass a full lowercase commit hash from history. Omit
   `base` for the [first-parent and root rules](#files-changed-by-a-commit). An optional `base` takes
@@ -901,7 +902,17 @@ selection.
 **History** reads the [commit history API](#commit-history-api-implemented) only when the tab is
 visible. Show subjects, nine-character hashes, authors and local dates as text. Preserve the list
 and its scroll position across tab changes. Save the selected tab with the existing sidebar mode
-preference. Commit details and file selection from History remain planned.
+preference.
+
+Selecting a commit opens its full message, author, local date and time, and full hash in the
+sidebar. Fetch [changed files](#files-changed-by-a-commit) on selection. Identify a root commit or
+the comparison parent, explicitly labeling the first parent for merges. Show paths, change types,
+rename origins and available line counts, including zero. Render all Git text as text. Keep the
+drawer and active document open. File comparisons from History remain planned.
+
+**Back to history** cancels any pending file request and restores the loaded pages, scroll position
+and keyboard focus. A live tip change refreshes the list while leaving open commit details in place.
+In that case Back shows the newest page.
 
 Append older pages on **Load more commits**. Provide loading, empty and error states with a retry
 action for failures. Cancel and discard stale requests on repository switches and manual refresh.

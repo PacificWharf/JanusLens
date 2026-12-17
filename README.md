@@ -165,9 +165,11 @@ button beside the logo.
 - **Changes** lists Git changes and files changed since review. A file with both staged and unstaged
   changes appears once and counts toward both totals. **Settings** shows the branch, abbreviated
   HEAD commit and change counts.
-- **History** lists commits reachable from the current branch or detached HEAD. Each entry shows its
-  subject, short hash, author and date. Choose **Load more commits** for older entries. When the tip
-  changes, History returns to the newest page and keeps your open document in place.
+- **History** lists commits reachable from the current branch or detached HEAD. Choose **Load more
+  commits** for older entries. Select a commit to see its full message, author, date, hash and
+  changed files without leaving your open document. Each file shows its change type and line counts
+  when available. Merges compare against the first parent. **Back to history** restores your place
+  in the list. If the branch tip moved, you'll see the newest page instead.
 
 Look for modified (`M`), added (`A`), untracked (`U`), deleted (`D`), renamed (`R`), conflicted
 (`!`) and ignored (`I`) files. On narrow screens, `S·M` means a staged modification and `W·M` means
@@ -481,9 +483,9 @@ architecture, development conventions and testing instructions.
 ## Future work
 
 The [roadmap](https://github.com/PacificWharf/JanusLens/blob/main/ROADMAP.md) includes opening
-commit details and historical diffs in the workspace, review annotations, bulk review, previous and
-next file navigation, browser-based configuration editing and in-memory diagnostics.
-`januslens logs` and `januslens monitor` appear in help as planned commands and are not implemented.
+historical diffs in the workspace, review annotations, bulk review, previous and next file
+navigation, browser-based configuration editing and in-memory diagnostics. `januslens logs` and
+`januslens monitor` appear in help as planned commands and are not implemented.
 
 Other possibilities include search, checkpoint history, a commit graph and feedback export for
 coding agents.
