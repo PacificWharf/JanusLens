@@ -2055,11 +2055,57 @@ describe('Express development server', () => {
         }
     })
 
+    test('returns only effective saved settings and rereads editor replacements without writing', async () => {
+        const port = await reservePort()
+        await listener?.[Symbol.asyncDispose]()
+        listener = await startServer(file, { secure: false })
+        const url = `http://${host}:${port}/api/config`
+        const response = await fetch(url)
+        expect(response.status).toBe(200)
+        expect(response.headers.get('cache-control')).toBe('no-store')
+        expect(await response.json()).toEqual({ host, port, secure: true, tracked: [] })
+
+        const root = join(sandbox.path, 'unavailable project')
+        const saved = JSON.stringify({
+            secure: false,
+            tracked: [root, root],
+            extra: { private: true }
+        })
+        writeFileSync(`${file}.new`, saved)
+        renameSync(`${file}.new`, file)
+        expect(await (await fetch(url)).json()).toEqual({
+            host: '0.0.0.0',
+            port: 9448,
+            secure: false,
+            tracked: [root]
+        })
+        expect(readFileSync(file, 'utf8')).toBe(saved)
+    })
+
+    test('reports missing and malformed settings without recreating or repairing the file', async () => {
+        const url = new URL('/api/config', await serveRepositories([]))
+        const failure = async () => {
+            const response = await fetch(url)
+            expect(response.status).toBe(500)
+            expect(await response.json()).toEqual({
+                error: 'Cannot read or validate the JanusLens configuration.'
+            })
+        }
+        unlinkSync(file)
+        await failure()
+        expect(() => readFileSync(file)).toThrow(/ENOENT/)
+        writeFileSync(file, '{broken')
+        await failure()
+        expect(readFileSync(file, 'utf8')).toBe('{broken')
+        writeFileSync(file, '{}')
+        expect((await fetch(url)).status).toBe(200)
+    })
+
     test('fails closed after a bad configuration edit and keeps private details out of errors', async () => {
         const url = await serveRepositories([emptyRepository(join(sandbox.path, 'root'))])
         const [entry] = await repositories(url)
         writeFileSync(file, '{"port":"private value"}')
-        for (const endpoint of [url, `${url}/${entry.id}/status`]) {
+        for (const endpoint of [new URL('/api/config', url), url, `${url}/${entry.id}/status`]) {
             const response = await fetch(endpoint)
             expect(response.status).toBe(500)
             expect(await response.json()).toEqual({
@@ -2237,9 +2283,13 @@ describe('Express development server', () => {
         const status = await request('/api/status', { headers: { Origin: base } })
         expect(status.status).toBe(200)
         expect(JSON.parse(status.body)).toMatchObject({ name: 'januslens', pid: process.pid })
+        const config = await request('/api/config', { headers: { Origin: base } })
+        expect(config.status).toBe(200)
+        expect(JSON.parse(config.body)).toEqual({ host, port, secure: true, tracked: [] })
         for (const origin of [`http://${host}:${port}`, `https://other.invalid:${port}`, 'null']) {
             const headers = { Origin: origin, 'X-Forwarded-Proto': 'http' }
             expect((await request('/api/status', { headers })).status).toBe(403)
+            expect((await request('/api/config', { headers })).status).toBe(403)
         }
         await expect(request('/', { ca: [] })).rejects.toMatchObject({
             code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'

@@ -323,6 +323,11 @@ requests on shutdown. Windows may terminate a server immediately.
 `januslens config` prints the saved JSON exactly as written. `januslens config --path` prints only
 the absolute file path. Both work even if the JSON needs repair.
 
+Anyone who can reach the workspace can open `/api/config` to read the saved `host`, `port`, `secure`
+and `tracked` settings. The response applies defaults, removes duplicate paths and omits unknown
+properties. The running server may still use earlier settings or a temporary `--insecure` override.
+This endpoint is read-only.
+
 | Platform | Configuration file                                                                                                        |
 | -------- | ------------------------------------------------------------------------------------------------------------------------- |
 | Linux    | `$XDG_CONFIG_HOME/januslens/config.json` or `~/.config/januslens/config.json` if the variable is unset, empty or relative |

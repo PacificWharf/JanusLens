@@ -5,7 +5,7 @@ import { createServer as createHttpServer, type Server } from 'node:http'
 import { createServer as createHttpsServer, Server as HttpsServer } from 'node:https'
 import { stripTypeScriptTypes } from 'node:module'
 import type { AddressInfo } from 'node:net'
-import express from 'express'
+import express, { type Response } from 'express'
 import metadata from '../package.json' with { type: 'json' }
 import {
     certificatePaths,
@@ -142,6 +142,26 @@ export async function startServer(
             uptime: Math.floor(process.uptime())
         } satisfies Status)
     })
+    const readSettings = (response: Response) => {
+        try {
+            return readConfig(file).config
+        } catch {
+            response
+                .status(500)
+                .json({ error: 'Cannot read or validate the JanusLens configuration.' })
+            return null
+        }
+    }
+    app.get('/api/config', (_request, response) => {
+        const settings = readSettings(response)
+        if (!settings) return response
+        return response.json({
+            host: settings.host,
+            port: settings.port,
+            secure: settings.secure,
+            tracked: settings.tracked
+        })
+    })
     const routes = [
         '/api/repositories',
         '/api/repositories/:id/status',
@@ -155,16 +175,9 @@ export async function startServer(
         '/api/repositories/:imageId/image'
     ]
     app.get(routes, async (request, response) => {
-        let settings
-        try {
-            settings = readConfig(file)
-        } catch {
-            return response
-                .status(500)
-                .json({ error: 'Cannot read or validate the JanusLens configuration.' })
-        }
-
-        const { tracked } = settings.config
+        const settings = readSettings(response)
+        if (!settings) return response
+        const { tracked } = settings
         const { imageId, fileId, treeId, diffId, versionId, historyId } = request.params
         const id =
             historyId ?? versionId ?? diffId ?? imageId ?? fileId ?? treeId ?? request.params.id

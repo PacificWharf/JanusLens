@@ -380,14 +380,24 @@ oldest entries as needed to satisfy both limits. Discard all history on terminat
 restart. Use no dedicated logging dependency, automatic disk persistence, log files, rotation or
 logging settings.
 
-- Use `INFO`, `WARN` and `ERROR`. Deduplicate and rate-limit repetitive errors.
+- Format entries as a UTC timestamp, severity (`INFO`, `WARN` or `ERROR`) and message. Count the
+  UTF-8 bytes of the formatted entries. Truncate a single oversized entry at a character boundary
+  and include a truncation marker within the limit.
+- Record startup, configuration changes and failures, repository availability changes, watcher
+  failures and unexpected operational errors. Report the first error immediately, suppress identical
+  repeats for 30 seconds and summarize the suppressed occurrences. Keep unrelated errors
+  independent.
 - Exclude routine filesystem events, Git status refreshes, HTTP requests and WebSocket messages.
-  Never log source code, file contents or personal review checkpoints.
+  Never log source code, file contents, credentials or personal review checkpoints.
+- Both commands target the configured port unless the user supplies `--port <port>`. Support HTTP
+  and verified HTTPS on the selected listener. Return retained entries through `GET /api/logs` in
+  chronological order.
 - `logs` prints the most recent 20 entries. `logs <count>` returns at most the requested number from
   the retained entries. `logs all` returns everything retained. Requests above the retained count
   simply return available entries.
 - `monitor` follows new log messages over WebSockets. Allow multiple clients at once. Ctrl+C
-  disconnects that client without interrupting the server or other monitors.
+  disconnects that client without interrupting the server or other monitors. Report an unexpected
+  disconnection on stderr and exit with code 1.
 - Write log output to stdout so users can choose to save or pipe it. Keep CLI errors on stderr.
   Startup failures must reach the caller even when no buffer or monitoring connection exists.
 
@@ -487,6 +497,20 @@ rename semantics. **Simultaneous edits may be last-write-wins.** If two writers 
 the later save can overwrite the earlier change without warning. The initial release accepts this
 limitation because configuration changes are infrequent. Defer interprocess locking, lock timeouts,
 abandoned lock recovery and external editor conflict detection until actual use demonstrates a need.
+
+### Configuration API
+
+`GET /api/config` reads the current file with `readConfig` on every request. Return a JSON object
+containing only `host`, `port`, `secure` and `tracked`, with defaults applied and identical paths
+deduplicated. These are the saved settings, even when a running listener uses a temporary override.
+Apply the shared host and origin checks and `Cache-Control: no-store`.
+
+If the file is missing, unreadable, malformed or invalid, return HTTP 500 with the same generic JSON
+error as repository queries. Never return the configuration file location, unknown properties or raw
+validation errors. Do not create, repair or rewrite the file during a request.
+
+Listener updates through `PATCH /api/config`, tracking changes over HTTP and pending restart
+reporting remain planned. Keep browser controls in Phase 5.
 
 ### Configuration editing and live updates
 
@@ -1039,8 +1063,9 @@ numbers in Source. **Diff** compares Markdown text. All three views share the fi
 **The initial release assumes a trusted local network.** The default `0.0.0.0:9448` binds all IPv4
 interfaces. There is no authentication, account system or role-based authorization. Anyone who can
 reach the server can list the configured repositories, browse their directories and read supported
-files. The planned browser configuration API will also allow adding other repositories accessible to
-the server's operating-system user.
+files. The configuration endpoint exposes the effective saved listener settings and tracked paths.
+Planned browser updates will also allow adding other repositories accessible to the server's
+operating-system user.
 
 **Git-ignored files are intentionally accessible.** This includes the contents of hidden files,
 `AGENTS.md`, `.env` and other files that may contain secrets. Git ignore rules and **Show ignored
@@ -1118,9 +1143,6 @@ specifies the behavior to verify in each phase.
 Resolve consequential choices with the maintainer before implementing the affected behavior. Routine
 implementation details can follow the conventions above.
 
-- **Diagnostics.** Decide how to select servers for logs and monitoring when several are running.
-  Define entry formatting and byte accounting, handling of a single oversized message, error
-  deduplication and rate limits, and monitor behavior on unexpected disconnection.
 - **Review semantics.** Specify checkpoint behavior for historical views, bulk eligibility for
   partially displayed files, note lifecycle, storage limits and quota failures. Preserve the
   displayed-version guarantee in every case.

@@ -15,9 +15,30 @@ implementing affected behavior. Completing a phase does not authorize the next p
 
 - **1.1.0** includes Git history and comparisons (3.4.2.1–3.4.2.3 and 5.1.2.3.1–5.1.2.3.4).
   Reviewers can browse commits, inspect changed files and compare any two commits.
-- **1.2.0** targets the remaining Phase 4 work. Start with the configuration API (4.3.1) and pending
-  restart reporting (4.3.3), then cover in-memory diagnostics (4.7), `logs` and `monitor` (4.8), and
-  device trust verification (4.10.2).
+- **1.2.0** covers configuration and diagnostics. Browser settings controls remain in 5.5.
+
+### 1.2.0 commit plan
+
+Review and verify each commit independently. The Phase 4 checklists below define the acceptance
+criteria.
+
+| Commit | Roadmap items | Scope                                                   |
+| -----: | ------------- | ------------------------------------------------------- |
+|      1 | 4.3.1.1       | Read saved settings over HTTP                           |
+|      2 | 4.3.1.2       | Update listener settings over HTTP                      |
+|      3 | 4.3.1.3       | Track and untrack repositories over HTTP                |
+|      4 | 4.3.3         | Report pending restarts in the API and CLI              |
+|      5 | 4.7.1         | Build the bounded in-memory log buffer                  |
+|      6 | 4.7.2, 4.7.4  | Record server events and discard history on shutdown    |
+|      7 | 4.7.3         | Suppress and summarize repetitive errors                |
+|      8 | 4.8.1.1       | Retrieve retained logs over HTTP                        |
+|      9 | 4.8.1.2       | Implement `januslens logs`                              |
+|     10 | 4.8.2, 4.8.3  | Stream live logs and handle monitor disconnection       |
+|     11 | 4.10.2        | Record manual device trust and fingerprint verification |
+
+After review, run the full checks, verify the integrated workflows and review public documentation.
+Verify a clean build and isolated package installation before preparing the 1.2.0 version bump.
+Check the final package before release. Git and publication operations require separate approval.
 
 ## Phase 0 — Development environment
 
@@ -224,12 +245,26 @@ started outside the checkout. See [4.6](#46-background-server-control) for lifec
 
 ### 4.3 Live configuration
 
-- [ ] **4.3.1** Read and update settings over HTTP. Test valid and invalid changes from the CLI,
-      browser API and direct file edits, including editor replacements. Verify that a subsequent
-      update uses the latest saved settings.
+- [x] **4.3.1.1** Read the [effective saved settings](DEVELOPMENT.md#configuration-api) through
+      `GET /api/config`. Verify defaults, deduplication, private field exclusion, editor
+      replacements and missing or invalid files. Reads must leave the file untouched.
+- [ ] **4.3.1.2** Accept partial `host`, `port` and `secure` updates through `PATCH /api/config`.
+      Validate against the latest file and save atomically without changing the listener. Test
+      intervening CLI and editor changes, preservation of unrelated fields, malformed and
+      cross-origin requests, invalid values and failed writes.
+- [ ] **4.3.1.3** Track and untrack Git roots over HTTP using the CLI's discovery and update rules.
+      Test duplicate prevention, invalid paths, unavailable root removal and immediate changes to
+      repository access, watchers and subscriptions. Document who can expose additional
+      repositories.
 - [x] **4.3.2** Apply tracking changes immediately to repository access, watchers and subscriptions.
       Verify removed repositories stop serving content.
-- [ ] **4.3.3** Distinguish saved settings from the active listener and report pending restarts.
+- [ ] **4.3.3** Report differences between saved and active host, port and protocol through the API
+      and `januslens status`. Verify temporary HTTP overrides, tracking-only edits and restart
+      behavior.
+
+**Linux verification of 4.3.1.1 passed.** Isolated HTTP and HTTPS tests covered the four public
+settings, editor replacements, read failures and recovery. The compiled server returned the latest
+CLI changes on the original listener without modifying the saved file.
 
 ### 4.4 Repository monitoring
 
@@ -280,11 +315,14 @@ Native macOS, Windows and SSH disconnect verification remain in 8.3.3.
 ### 4.7 In-memory server diagnostics
 
 - [ ] **4.7.1** Build the [circular buffer](DEVELOPMENT.md#in-memory-diagnostics-planned) without a
-      logging dependency. Test oldest-first eviction at 1,000 entries or 1 MiB, whichever comes
-      first, including multibyte text.
-- [ ] **4.7.2** Verify `INFO`, `WARN` and `ERROR`. Exclude routine filesystem activity, Git
-      refreshes, HTTP requests, WebSocket messages, source, file contents and review checkpoints.
-- [ ] **4.7.3** Deduplicate and rate-limit repetitive errors. Test bursts and recovery.
+      logging dependency. Test UTC timestamps, severity, UTF-8 byte accounting, explicit truncation
+      of oversized entries and oldest-first eviction at 1,000 entries or 1 MiB, whichever comes
+      first.
+- [ ] **4.7.2** Record startup, configuration changes, repository availability and operational
+      failures using `INFO`, `WARN` and `ERROR`. Exclude routine filesystem activity, Git refreshes,
+      HTTP requests, WebSocket messages, source, file contents, credentials and review checkpoints.
+- [ ] **4.7.3** Report the first error, suppress identical repeats for 30 seconds and summarize
+      suppressed occurrences. Test bursts, independent errors and recovery.
 - [ ] **4.7.4** Verify shutdown and restart discard history. Confirm no automatic log files,
       rotation or logging settings are introduced.
 
@@ -292,12 +330,16 @@ Native macOS, Windows and SSH disconnect verification remain in 8.3.3.
 
 Use the application listener for Express log retrieval and WebSocket monitoring.
 
-- [ ] **4.8.1** Implement `logs`, `logs <count>` and `logs all`. Test the default of 20, empty
-      history, requests exceeding retention and stdout redirection.
-- [ ] **4.8.2** Stream new messages to simultaneous `monitor` clients over WebSockets. Test pipes
-      and redirection separately from diagnostic errors.
+- [ ] **4.8.1.1** Serve the most recent requested entries or all retained entries in chronological
+      order at `GET /api/logs`. Test empty history, invalid requests, counts exceeding retention and
+      the existing host and origin checks.
+- [ ] **4.8.1.2** Implement `logs`, `logs <count>` and `logs all`. Test the default of 20 entries,
+      the configured port and `--port` override, HTTP and HTTPS, unavailable servers and
+      redirection.
+- [ ] **4.8.2** Stream new messages to simultaneous `monitor` clients over WebSockets. Test port
+      selection, piping and redirection, keeping diagnostics on stderr.
 - [ ] **4.8.3** Verify Ctrl+C disconnects only the interrupted client. Confirm the server and a
-      second monitor continue running.
+      second monitor continue running. Report unexpected disconnection and exit with code 1.
 
 ### 4.9 Native HTTPS and certificate management
 
@@ -332,8 +374,9 @@ Use the application listener for Express log retrieval and WebSocket monitoring.
 - [x] **4.10.1** Run the [foreground trust server](DEVELOPMENT.md#device-trust-server-implemented)
       with `januslens trust` or `januslens trust --port <port>`. Verify the public CA download,
       terminal fingerprint, restricted routes, bind failures and independent shutdown.
-- [ ] **4.10.2** Verify fingerprint comparison and manual CA installation on reviewing devices. The
-      maintainer confirmed a secure connection after restarting the web browser.
+- [ ] **4.10.2** Confirm the downloaded CA's SHA-256 fingerprint matches the server terminal and
+      record the manual device verification. The maintainer already confirmed CA installation on
+      Android and a secure connection after restarting the web browser.
 - [x] **4.10.3** Identify the issuing machine in new CA and server certificate names, the trust
       command, setup page and download filename. Preserve existing certificates and trust. The
       maintainer verified the hostname in Android certificate settings and restored access through
