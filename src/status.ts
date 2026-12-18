@@ -1,10 +1,9 @@
 import { lstatSync, readFileSync } from 'node:fs'
 import { get as httpGet, type IncomingMessage } from 'node:http'
 import { get as httpsGet } from 'node:https'
-import { isIP } from 'node:net'
 import { join } from 'node:path'
 import { TLSSocket } from 'node:tls'
-import { certificateDirectory, configPath } from './config.ts'
+import { certificateDirectory, configPath, validHost } from './config.ts'
 
 export const listenerFields = ['host', 'port', 'secure'] as const
 
@@ -35,7 +34,7 @@ export const endpoint = (host: string, port: number) =>
  *
  * @returns An empty trust list if the local CA is missing or inaccessible.
  */
-function localAuthority(): Buffer[] {
+export function localAuthority(): Buffer[] {
     try {
         const directory = certificateDirectory(configPath())
         const path = join(directory, 'ca.crt')
@@ -49,6 +48,18 @@ function localAuthority(): Buffer[] {
 }
 
 /**
+ * Connect to wildcard listeners through the corresponding loopback address.
+ *
+ * @param address - Configured or bound listener address.
+ * @returns The host to use for HTTP and WebSocket requests.
+ */
+export function listenerHost(address: string): string {
+    if (address === '0.0.0.0') return '127.0.0.1'
+    if (address === '::') return '::1'
+    return address
+}
+
+/**
  * Read bounded JSON from a JanusLens listener without following redirects.
  * Both protocols share one deadline.
  *
@@ -59,12 +70,8 @@ function localAuthority(): Buffer[] {
  * @returns The protocol and untrusted JSON, a TLS diagnostic or undefined on failure.
  */
 export async function queryListener(address: string, port: number, path: string, limit: number) {
-    let host = address
-    if (host === '0.0.0.0') host = '127.0.0.1'
-    if (host === '::') host = '::1'
-
     const options = {
-        host,
+        host: listenerHost(address),
         port,
         path,
         agent: false as const,
@@ -111,12 +118,12 @@ export async function queryListener(address: string, port: number, path: string,
 /**
  * Ask one local listener for its status.
  *
- * @param address - Bound address from the OS, including wildcard listeners.
+ * @param address - Configured host or bound address, including wildcards.
  * @param port - Listening TCP port.
  * @returns The observed protocol and status, a TLS diagnostic or undefined for an unknown listener.
  */
 export async function queryStatus(address: string, port: number): Promise<Probe | undefined> {
-    if (!isIP(address)) return undefined
+    if (!validHost(address)) return undefined
     const reply = await queryListener(address, port, '/api/status', 4096)
     if (!reply) return undefined
     if (reply.error !== undefined) return { error: reply.error }

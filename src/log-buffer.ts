@@ -22,6 +22,9 @@ const formatEntry = (severity: Severity, message: string) => {
 
 /** Retain one server's most recent diagnostics in a byte-limited circular buffer. */
 export class LogBuffer {
+    /** Forward newly retained entries to this server's live monitors. */
+    onEntry?: (line: string) => void
+
     #entries = new Array<Buffer | undefined>(maxEntries)
     #oldest = 0
     #size = 0
@@ -82,11 +85,13 @@ export class LogBuffer {
         this.#entries[(this.#oldest + this.#size) % maxEntries] = entry
         this.#size += 1
         this.#bytes += entry.length
+        this.onEntry?.(entry.toString())
     }
 
     /** Release the retained history and ignore late callbacks after server shutdown. */
     close(): void {
         this.#closed = true
+        this.onEntry = undefined
         for (const { timer } of this.#errors.values()) clearTimeout(timer)
         this.#errors.clear()
         this.#errorBytes = 0

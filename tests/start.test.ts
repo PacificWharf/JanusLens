@@ -10,12 +10,13 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
 import { generateAuthority, generateServerCertificate } from '../src/certificates.ts'
-import { certificateDirectory, configPath } from '../src/config.ts'
+import { certificateDirectory, configPath, validHost } from '../src/config.ts'
 
 // Parent-side TLS probes must use the same disposable CA as the detached child.
 let file: string
 jest.unstable_mockModule('../src/config.ts', () => ({
     certificateDirectory,
+    validHost,
     configPath: () => file
 }))
 const { queryStatus } = await import('../src/status.ts')

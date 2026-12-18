@@ -1,7 +1,8 @@
 import type { Command, CommandGroup } from './commands.ts'
 
 const forms = ({ name, argument, summary }: Command) => {
-    if (name === 'trust') return [{ syntax: 'trust [--port <port>]', summary }]
+    if (name === 'trust' || name === 'monitor')
+        return [{ syntax: `${name} [--port <port>]`, summary }]
     if (name === 'logs') {
         return [
             { syntax: 'logs [count] [--port <port>]', summary },

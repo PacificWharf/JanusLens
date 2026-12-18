@@ -252,7 +252,7 @@ follow them. JanusLens sanitizes the preview and loads images only from the same
 | Command                           | Available now                                     |
 | --------------------------------- | ------------------------------------------------- |
 | `januslens` or `januslens help`   | Show the main menu.                               |
-| `januslens help <command>`        | Explain any command, including planned ones.      |
+| `januslens help <command>`        | Explain a command and its options.                |
 | `januslens start`                 | Start the server and report its address and PID.  |
 | `januslens start --insecure`      | Use HTTP for this launch only.                    |
 | `januslens status`                | Show every server's protocol, address and status. |
@@ -264,6 +264,7 @@ follow them. JanusLens sanitizes the preview and loads images only from the same
 | `januslens list`                  | Show tracked names and absolute paths.            |
 | `januslens logs [count]`          | Print recent server logs, defaulting to 20.       |
 | `januslens logs all`              | Print all retained entries.                       |
+| `januslens monitor`               | Follow new server log entries.                    |
 | `januslens config`                | Print the saved configuration JSON.               |
 | `januslens config --path`         | Print only the absolute configuration path.       |
 | `januslens config --host <host>`  | Save a listening address or hostname.             |
@@ -275,8 +276,8 @@ follow them. JanusLens sanitizes the preview and loads images only from the same
 | `januslens version`               | Print the package version.                        |
 
 Use `help` and `version` as commands. The flags `--help` and `--version` are unsupported. Successful
-commands write to standard output and exit with code 0. Operational failures and unavailable
-commands exit with code 1. Invalid usage exits with code 2. Diagnostics go to standard error.
+commands write to standard output and exit with code 0. Operational failures exit with code 1.
+Invalid usage exits with code 2. Diagnostics go to standard error.
 
 ### Track repositories
 
@@ -347,6 +348,20 @@ januslens logs all > debug.log
 
 Only log entries go to standard output. Errors go to standard error. The last example saves a
 snapshot to a file you manage.
+
+Run `januslens monitor` to follow new entries as they arrive. The terminal stays quiet until the
+server records another event. Use `januslens logs` for earlier entries.
+
+```sh
+januslens monitor
+januslens monitor --port 9000
+januslens monitor >> debug.log
+januslens monitor | tee -a debug.log
+```
+
+Multiple monitors can follow the same server. Press **Ctrl+C** to stop just your monitor. If the
+server stops or the connection drops, the command reports the disconnect on standard error and exits
+with code 1. Run it again to reconnect.
 
 Anyone who can reach the workspace can read its server diagnostics. Open `/api/logs` for the latest
 20 entries, `/api/logs?count=5` for the latest five or `/api/logs?count=all` for the full retained
@@ -542,8 +557,8 @@ architecture, development conventions and testing instructions.
 ## Future work
 
 The [roadmap](https://github.com/PacificWharf/JanusLens/blob/main/ROADMAP.md) includes review
-annotations, bulk review, previous and next file navigation, a read-only server information panel
-and live log streaming. `januslens monitor` appears in help as a planned command.
+annotations, bulk review, previous and next file navigation and a read-only server information
+panel.
 
 Other possibilities include search, checkpoint history, a commit graph and feedback export for
 coding agents.

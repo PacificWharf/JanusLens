@@ -349,9 +349,9 @@ Use the application listener for Express log retrieval and WebSocket monitoring.
 - [x] **4.8.1.2** Implement `logs`, `logs <count>` and `logs all`. Test the default of 20 entries,
       the configured port and `--port` override, HTTP and HTTPS, unavailable servers and
       redirection.
-- [ ] **4.8.2** Stream new messages to simultaneous `monitor` clients over WebSockets. Test port
+- [x] **4.8.2** Stream new messages to simultaneous `monitor` clients over WebSockets. Test port
       selection, piping and redirection, keeping diagnostics on stderr.
-- [ ] **4.8.3** Verify Ctrl+C disconnects only the interrupted client. Confirm the server and a
+- [x] **4.8.3** Verify Ctrl+C disconnects only the interrupted client. Confirm the server and a
       second monitor continue running. Report unexpected disconnection and exit with code 1.
 
 **Linux verification of 4.8.1.1 passed.** The [server tests](tests/server.test.ts) cover empty and
@@ -363,6 +363,12 @@ for `?count=all`. Repeated reads left the history unchanged.
 complete snapshots, empty history, HTTP overrides, verified HTTPS, certificate failures, unavailable
 listeners and invalid responses. The compiled CLI retrieved 20 of 25 entries by default, selected
 another port without modifying settings and passed shell redirection and piping checks.
+
+**Linux verification of 4.8.2 and 4.8.3 passed.** The [CLI tests](tests/logs.test.ts) cover WS,
+verified WSS, port selection, unsafe messages and unexpected shutdown. The
+[subscription tests](tests/monitor.test.ts) verify isolation from browser notices. Two compiled
+monitors stayed connected through two heartbeat intervals. Piping through `tee` preserved the
+output. Sending SIGINT to one client left the other receiving entries and the server responsive.
 
 ### 4.9 Native HTTPS and certificate management
 

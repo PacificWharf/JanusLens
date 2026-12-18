@@ -210,6 +210,28 @@ describe('live repository notifications', () => {
         expect((await close)[0]).toBe(1001)
         expect((await otherClose)[0]).toBe(1001)
     })
+    test('keeps browser notifications and live diagnostics on separate subscriptions', async () => {
+        const browser = await subscribe(root)
+        const stream = await subscribe(root)
+        stream.send('{"type":"monitor"}')
+        stream.ping()
+        await once(stream, 'pong')
+        const entries: unknown[] = []
+        stream.on('message', (raw) => entries.push(JSON.parse(raw.toString())))
+        const notice = next(browser)
+        put('tracked', 'new file contents')
+        expect(await notice).toMatchObject({ type: 'repository', paths: ['tracked'] })
+        const changed = next(browser)
+        const logged = next(stream)
+        write([root])
+        expect(await changed).toEqual({ type: 'configuration' })
+        const expected = { type: 'log', entry: server.recentLogs(1)[0] }
+        expect(expected.entry).toContain('INFO  Configuration changed (tracked).')
+        expect(await logged).toEqual(expected)
+        stream.ping()
+        await once(stream, 'pong')
+        expect(entries).toEqual([expected])
+    })
     test('shares the HTTPS listener with same-origin WSS subscriptions and closes them on shutdown', async () => {
         await server[Symbol.asyncDispose]()
         server = await startServer(config, { secure: true })

@@ -62,7 +62,7 @@ describe('command discovery', () => {
             'list',
             'logs [count] [--port <port>]',
             'logs all [--port <port>]',
-            'monitor',
+            'monitor [--port <port>]',
             'config',
             'config --path',
             'config --host <host>',
@@ -81,7 +81,7 @@ describe('command discovery', () => {
         const { code, message } = await dispatch(['help', name])
         expect(code).toBe(0)
         expect(message).toContain(`Usage: januslens ${name}`)
-        expect(message.includes('not yet implemented')).toBe(name === 'monitor')
+        expect(message).not.toContain('not yet implemented')
     })
 
     test.each(['start', 'restart'])('explains the temporary HTTP override for %s', async (name) => {
@@ -95,7 +95,9 @@ describe('command discovery', () => {
         expect(message).toContain('20 entries')
         expect(message).toContain('januslens logs all [--port <port>]')
         expect(message).toContain('> debug.log')
-        expect((await dispatch(['help', 'monitor'])).message).toContain('Ctrl+C')
+        const monitor = await dispatch(['help', 'monitor'])
+        expect(monitor.message).toContain('Ctrl+C')
+        expect(monitor.message).toContain('januslens monitor [--port <port>]')
     })
 
     test('explains how to show the file, locate it and change settings together', async () => {
@@ -114,11 +116,19 @@ describe('command discovery', () => {
 })
 
 describe('argument validation', () => {
-    test('recognizes monitor without claiming success', async () => {
-        const { code, message } = await dispatch(['monitor'])
-        expect(code).toBe(1)
-        expect(message).toContain('januslens monitor')
-        expect(message).toContain('not yet implemented')
+    test.each([
+        ['1'],
+        ['all'],
+        ['--port'],
+        ['--port', '0'],
+        ['--port', '65536'],
+        ['--port', '20.5'],
+        ['--port', '80', '--port', '81'],
+        ['--port', '80', 'all']
+    ])('rejects invalid monitor arguments (case %#)', async (...args) => {
+        const { code, message } = await dispatch(['monitor', ...args])
+        expect(code).toBe(2)
+        expect(message).toContain('Usage: januslens monitor [--port <port>]')
     })
 
     test.each([
@@ -321,18 +331,22 @@ describe('CLI process outside the project', () => {
         expect(readFileSync(file, 'utf8')).toBe(text)
     })
 
-    test.each([[], ['help', 'logs'], ['version'], ['monitor'], ['--version'], ['logs', 'bad']])(
-        'routes output and sets the exit code for case %#',
-        async (...args) => {
-            const result = run([entry, ...args])
-            const { code, message } = await dispatch(args)
-            expect(result.error).toBeUndefined()
-            expect(result.status).toBe(code)
-            expect(result.stdout).toBe(code === 0 ? `${message}\n` : '')
-            expect(result.stderr).toBe(code === 0 ? '' : `${message}\n`)
-            expect(existsSync(file)).toBe(true)
-        }
-    )
+    test.each([
+        [],
+        ['help', 'logs'],
+        ['version'],
+        ['monitor', 'bad'],
+        ['--version'],
+        ['logs', 'bad']
+    ])('routes output and sets the exit code for case %#', async (...args) => {
+        const result = run([entry, ...args])
+        const { code, message } = await dispatch(args)
+        expect(result.error).toBeUndefined()
+        expect(result.status).toBe(code)
+        expect(result.stdout).toBe(code === 0 ? `${message}\n` : '')
+        expect(result.stderr).toBe(code === 0 ? '' : `${message}\n`)
+        expect(existsSync(file)).toBe(true)
+    })
 
     test('config --path prints only the absolute path from different working directories', () => {
         const other = join(sandbox.path, 'another directory')

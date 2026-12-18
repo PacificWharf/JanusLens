@@ -2,7 +2,7 @@ import metadata from '../../package.json' with { type: 'json' }
 import { configCommand } from './config.ts'
 import { commandHelp, mainHelp } from './help.ts'
 import { restart, status, stop } from './lifecycle.ts'
-import { logsCommand } from './logs.ts'
+import { logsCommand, monitorCommand } from './logs.ts'
 import { repositories } from './repositories.ts'
 import { start } from './start.ts'
 import { trustCommand } from './trust.ts'
@@ -87,15 +87,7 @@ const groups: CommandGroup[] = [
     },
     {
         title: 'Diagnostics',
-        commands: [
-            logsCommand,
-            {
-                name: 'monitor',
-                summary: 'Follow new server log entries.',
-                details:
-                    'Stream new entries over WebSockets. Press Ctrl+C to disconnect this\nmonitor and leave the server running.'
-            }
-        ]
+        commands: [logsCommand, monitorCommand]
     },
     {
         title: 'Application management',

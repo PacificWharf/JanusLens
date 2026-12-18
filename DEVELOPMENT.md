@@ -69,7 +69,7 @@ validates and atomically replaces settings. Express serves the repository, sourc
 viewer and its API in the foreground or through detached `start`. The CLI can inspect, stop and
 restart servers. The server watches repositories and settings and notifies subscribed browsers. The
 browser can inspect settings. Each server records operational events in memory and serves retained
-entries over HTTP or HTTPS. The CLI can print a snapshot. Live log streaming remains planned.
+entries over HTTP or HTTPS. The CLI can print a snapshot or follow new entries over WebSockets.
 
 ## Installation and command line
 
@@ -94,7 +94,7 @@ checkout.
 | `januslens list`                  | List configured repositories.                                              | Implemented  |
 | `januslens logs [count]`          | Show recent retained messages, defaulting to 20.                           | Implemented  |
 | `januslens logs all`              | Print the full retained buffer.                                            | Implemented  |
-| `januslens monitor`               | Stream new messages over WebSockets.                                       | Planned      |
+| `januslens monitor`               | Stream new log entries over WebSockets.                                    | Implemented  |
 | `januslens config`                | Print the saved configuration text verbatim.                               | Implemented  |
 | `januslens config --path`         | Print only the absolute configuration file path and a newline.             | Implemented  |
 | `januslens config --host <host>`  | Save the listener IP address or hostname.                                  | Implemented  |
@@ -104,7 +104,7 @@ checkout.
 | `januslens config --recert-ca`    | Regenerate the CA and server pairs after confirming replacement.           | Implemented  |
 | `januslens trust [--port <port>]` | Serve the public CA and setup page in the foreground.                      | Implemented  |
 | `januslens version`               | Print the installed package version.                                       | Implemented  |
-| `januslens help [command]`        | Display the main menu or describe one command, including planned commands. | Implemented  |
+| `januslens help [command]`        | Display the main menu or describe one command and its options.             | Implemented  |
 
 The [entry point](src/cli.ts) passes arguments to the [dispatcher](src/cli/dispatch.ts) and writes
 the result to the appropriate stream. The [command definitions](src/cli/commands.ts) supply command
@@ -463,12 +463,20 @@ usage errors and operational failures to stderr.
 januslens logs all > debug.log
 ```
 
-### Live log streaming (planned)
+### Live log streaming (implemented)
 
-`monitor` follows new log messages over WebSockets on the application listener. Use the configured
-port or `--port <port>`. Allow multiple clients at once. Ctrl+C disconnects that client without
-interrupting the server or other monitors. Report an unexpected disconnection on stderr and exit
-with code 1. Write entries to stdout for redirection and piping.
+[`januslens monitor`](src/cli/logs.ts) uses the configured host and port, with the same optional
+`--port <port>` override as `logs`. Probe `/api/status` to select WS or verified WSS, then connect
+to `/ws` on that listener with the matching HTTP or HTTPS Origin. Verify WSS with the same local CA.
+
+Sending `{"type":"monitor"}` switches this socket to log delivery for the rest of the connection.
+The server sends each newly retained entry as `{"type":"log","entry":"…"}` to all monitors,
+including suppression summaries. No history is replayed. Workspace subscriptions stay separate. Keep
+the existing ping and pong exchange. Disconnect stalled monitors if queued data exceeds 1 MiB.
+
+Validate each line as for `logs` and write it to stdout for redirection and piping. Ctrl+C closes
+only that monitor and exits successfully. On unexpected disconnection, including server shutdown or
+45 seconds of silence, report the failure on stderr and exit with code 1 without retrying.
 
 ```sh
 januslens monitor >> debug.log
@@ -912,9 +920,9 @@ persistent event state.
 
 - Send `{"type":"subscribe","id":"…"}` with one configured repository ID or `null` to unsubscribe.
   Replace the previous subscription. Reject invalid messages and cap incoming payloads at 1 KiB.
-- Broadcast `configuration` notices to all clients. Send `repository` notices only to subscribers
-  for that `id`. Include a `git` metadata flag and up to 64 relative `paths` as hints. A null path
-  list requests a full check. Retrieve all repository data over HTTP.
+- Broadcast `configuration` notices to workspace clients. Send `repository` notices only to
+  subscribers for that `id`. Include a `git` metadata flag and up to 64 relative `paths` as hints. A
+  null path list requests a full check. Retrieve all repository data over HTTP.
 - Send `ping` every 20 seconds and retire peers missing a `pong` at the next interval. The
   [browser](src/live.ts) allows 10 seconds to connect and 45 seconds of silence. Retry from 500 ms
   up to 10 seconds. Suspend hidden pages, then reconnect, resubscribe and reread state on return.
@@ -1177,7 +1185,7 @@ npm lockfile for reproducible installs.
 - Place tests in `tests/**/*.test.ts`. Import helpers explicitly from `@jest/globals`. Run Jest
   directly on TypeScript with ESM support. Jest clears mock calls and restores spies before each
   test and reports V8 coverage to the terminal. Compare source and compiled CLI stdout, stderr and
-  exit codes from outside the checkout for help, version, unavailable commands and invalid input.
+  exit codes from outside the checkout for help, version, unavailable servers and invalid input.
 - Follow the flat ESLint rules and TSDoc requirements for functions, classes and methods. Warnings
   fail lint. Use Prettier for LF endings, four-space indentation, single quotes in TypeScript, no
   semicolons or trailing commas, and Markdown wrapping at 100 columns. Respect file-specific

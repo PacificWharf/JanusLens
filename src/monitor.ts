@@ -11,7 +11,7 @@ import { watch } from 'chokidar'
 import { WebSocket, WebSocketServer } from 'ws'
 import { certificatePaths, readConfig, type Config } from './config.ts'
 import { gitDirectories } from './git-status.ts'
-import type { LogBuffer } from './log-buffer.ts'
+import { maxBytes, type LogBuffer } from './log-buffer.ts'
 import { describeRepository } from './repository.ts'
 import { listenerFields } from './status.ts'
 
@@ -150,12 +150,26 @@ export function monitor(server: Server, file: string, initial: Config, logs: Log
     const socketOptions = { noServer: true, maxPayload: 1024, closeTimeout: 1000 }
     const sockets = new WebSocketServer(socketOptions)
     const subscriptions = new Map<WebSocket, string>()
+    const monitors = new Set<WebSocket>()
     const waiting = new Set<WebSocket>()
     const roots = new Map<string, ReturnType<typeof observe>>()
+    logs.onEntry = (entry) => {
+        if (!monitors.size) return
+        const data = JSON.stringify({ type: 'log', entry })
+        for (const client of monitors) {
+            // Disconnect a stalled reader instead of accumulating an unbounded send queue.
+            if (client.bufferedAmount > maxBytes) client.terminate()
+            else if (client.readyState === WebSocket.OPEN) client.send(data)
+        }
+    }
     const send = (message: object, id?: string) => {
         const data = JSON.stringify(message)
         for (const socket of sockets.clients) {
-            if (socket.readyState === WebSocket.OPEN && (!id || subscriptions.get(socket) === id))
+            if (
+                socket.readyState === WebSocket.OPEN &&
+                !monitors.has(socket) &&
+                (!id || subscriptions.get(socket) === id)
+            )
                 socket.send(data)
         }
     }
@@ -243,6 +257,7 @@ export function monitor(server: Server, file: string, initial: Config, logs: Log
             client.on('error', () => client.terminate())
             client.on('close', () => {
                 subscriptions.delete(client)
+                monitors.delete(client)
                 waiting.delete(client)
             })
             client.on('message', (raw, binary) => {
@@ -253,7 +268,12 @@ export function monitor(server: Server, file: string, initial: Config, logs: Log
                             waiting.delete(client)
                             return
                         }
-                        if (data?.type === 'subscribe') {
+                        if (data?.type === 'monitor') {
+                            subscriptions.delete(client)
+                            monitors.add(client)
+                            return
+                        }
+                        if (data?.type === 'subscribe' && !monitors.has(client)) {
                             if (data.id === null) {
                                 subscriptions.delete(client)
                                 return

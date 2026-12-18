@@ -8,7 +8,7 @@ import {
     unlinkSync,
     writeFileSync
 } from 'node:fs'
-import { createServer } from 'node:http'
+import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -16,6 +16,7 @@ import { text } from 'node:stream/consumers'
 import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals'
+import { WebSocketServer } from 'ws'
 import { certificateDirectory, configPath } from '../src/config.ts'
 import { LogBuffer } from '../src/log-buffer.ts'
 import { startServer } from '../src/server.ts'
@@ -25,6 +26,7 @@ const host = '127.0.0.1'
 let sandbox: ReturnType<typeof mkdtempDisposableSync>
 let env: NodeJS.ProcessEnv
 let file: string
+let monitored: Server | undefined
 
 beforeEach(() => {
     sandbox = mkdtempDisposableSync(join(tmpdir(), 'januslens logs-'))
@@ -38,10 +40,14 @@ beforeEach(() => {
     mkdirSync(dirname(file), { recursive: true })
 })
 
-afterEach(() => sandbox.remove())
+afterEach(async () => {
+    if (monitored?.listening) await monitored[Symbol.asyncDispose]()
+    monitored = undefined
+    sandbox.remove()
+})
 
-const run = async (args: string[], output?: string) => {
-    const child = spawn(process.execPath, [cli, 'logs', ...args], {
+const run = async (args: string[], output?: string, command = 'logs') => {
+    const child = spawn(process.execPath, [cli, command, ...args], {
         cwd: sandbox.path,
         env,
         timeout: 4000
@@ -100,21 +106,23 @@ test('selects a verified HTTPS server on another port without changing saved HTT
     }
     expect(readFileSync(file, 'utf8')).toBe(saved)
     unlinkSync(join(certificateDirectory(file), 'ca.crt'))
-    expect(await run(override)).toEqual({
-        code: 1,
-        stdout: '',
-        stderr: expect.stringContaining('Cannot verify the HTTPS certificate')
-    })
+    for (const command of ['logs', 'monitor'])
+        expect(await run(override, undefined, command)).toEqual({
+            code: 1,
+            stdout: '',
+            stderr: expect.stringContaining('Cannot verify the HTTPS certificate')
+        })
 }, 10000)
 
 test('keeps unavailable server, configuration and usage diagnostics off stdout', async () => {
     const port = await reservePort()
     writeFileSync(file, JSON.stringify({ host, port }))
-    expect(await run([])).toEqual({
-        code: 1,
-        stdout: '',
-        stderr: expect.stringContaining(`${host}:${port}`)
-    })
+    for (const command of ['logs', 'monitor'])
+        expect(await run([], undefined, command)).toEqual({
+            code: 1,
+            stdout: '',
+            stderr: expect.stringContaining(`${host}:${port}`)
+        })
     writeFileSync(file, '{')
     expect(await run(['all'])).toEqual({
         code: 1,
@@ -126,6 +134,118 @@ test('keeps unavailable server, configuration and usage diagnostics off stdout',
         stdout: '',
         stderr: expect.stringContaining('Usage: januslens logs')
     })
+})
+
+const monitor = (...args: string[]) =>
+    spawn(process.execPath, [cli, 'monitor', ...args], {
+        cwd: sandbox.path,
+        env,
+        timeout: 8000
+    })
+
+// Wait for the client's subscription on the wire before creating the first live entry.
+const subscribed = async (server: Server) => {
+    const signal = AbortSignal.timeout(3500)
+    const [, peer] = await once(server, 'upgrade', { signal })
+    await once(peer, 'data', { signal })
+}
+
+test('streams only new entries to two monitors and reports server shutdown on stderr', async () => {
+    const port = await reservePort()
+    writeFileSync(file, JSON.stringify({ host, port }))
+    const server = await startServer(file, { secure: false })
+    monitored = server
+    using first = monitor()
+    const firstExit = once(first, 'close')
+    const firstErrors = text(first.stderr)
+    const output = join(sandbox.path, 'stream.log')
+    const redirected = pipeline(first.stdout, createWriteStream(output))
+    await subscribed(server)
+    using second = monitor()
+    const secondExit = once(second, 'close')
+    const secondErrors = text(second.stderr)
+    const lines = text(second.stdout)
+    await subscribed(server)
+    const both = Promise.all([once(first.stdout, 'data'), once(second.stdout, 'data')])
+    server.emit('error', new Error('private listener detail'))
+    await both
+    const firstLine = `${server.recentLogs(1)[0]}\n`
+    expect(firstLine).toContain('ERROR Server listener failed.')
+    // Windows child.kill cannot simulate a console Ctrl+C event.
+    first.kill('SIGINT')
+    const [exit] = await firstExit
+    expect(process.platform === 'win32' ? first.killed : exit === 0).toBe(true)
+    expect(await firstErrors).toBe('')
+    await redirected
+    expect(readFileSync(output, 'utf8')).toBe(firstLine)
+    expect((await fetch(`http://${host}:${port}/api/status`)).status).toBe(200)
+    const more = once(second.stdout, 'data')
+    writeFileSync(file, '{')
+    await more
+    const secondLine = `${server.recentLogs(1)[0]}\n`
+    expect(secondLine).toContain('ERROR Cannot read or validate')
+    await server[Symbol.asyncDispose]()
+    expect(await secondExit).toEqual([1, null])
+    expect(await secondErrors).toContain('disconnected unexpectedly')
+    expect(await lines).toBe(`${firstLine}${secondLine}`)
+}, 10000)
+
+test('follows verified WSS on an override port without changing saved HTTP settings', async () => {
+    const port = await reservePort()
+    const other = join(dirname(file), 'secure.json')
+    writeFileSync(other, JSON.stringify({ host, port }))
+    const server = await startServer(other)
+    monitored = server
+    const saved = JSON.stringify({ host: '0.0.0.0', port: await reservePort(), secure: false })
+    writeFileSync(file, saved)
+    using child = monitor('--port', String(port))
+    const done = once(child, 'close')
+    const errors = text(child.stderr)
+    const lines = text(child.stdout)
+    await subscribed(server)
+    const sent = once(child.stdout, 'data')
+    server.emit('error', new Error('private signal'))
+    await sent
+    const expected = `${server.recentLogs(1)[0]}\n`
+    await server[Symbol.asyncDispose]()
+    expect(await done).toEqual([1, null])
+    expect(await lines).toBe(expected)
+    expect(await errors).toContain('disconnected unexpectedly')
+    expect(readFileSync(file, 'utf8')).toBe(saved)
+}, 10000)
+
+test('answers heartbeat messages and rejects unsafe stream output', async () => {
+    const status = { name: 'januslens', version: '1.2.0', pid: process.pid, uptime: 1 }
+    await using server = createServer((_req, res) => res.end(JSON.stringify(status))).listen(
+        0,
+        host
+    )
+    await once(server, 'listening')
+    const { port } = server.address() as AddressInfo
+    writeFileSync(file, JSON.stringify({ host, port }))
+    const sockets = new WebSocketServer({ server, path: '/ws' })
+    try {
+        const result = run([], undefined, 'monitor')
+        const signal = AbortSignal.timeout(3500)
+        const [socket] = await once(sockets, 'connection', { signal })
+        expect(String((await once(socket, 'message', { signal }))[0])).toBe('{"type":"monitor"}')
+        socket.send('{"type":"ping"}')
+        expect(String((await once(socket, 'message', { signal }))[0])).toBe('{"type":"pong"}')
+        socket.send(
+            JSON.stringify({
+                type: 'log',
+                entry: '2026-12-17T18:00:00.123Z INFO  private\u001b[2J'
+            })
+        )
+        expect(await result).toEqual({
+            code: 1,
+            stdout: '',
+            stderr: 'Invalid JanusLens log stream.\n'
+        })
+    } finally {
+        for (const socket of sockets.clients) socket.terminate()
+        sockets.close()
+    }
 })
 
 test('writes nothing for empty history and rejects unsafe or unrelated responses without printing them', async () => {
