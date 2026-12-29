@@ -405,8 +405,9 @@ output. Sending SIGINT to one client left the other receiving entries and the se
 - [x] **4.10.1** Run the [foreground trust server](DEVELOPMENT.md#device-trust-server-implemented)
       with `januslens trust` or `januslens trust --port <port>`. Verify the public CA download,
       terminal fingerprint, restricted routes, bind failures and independent shutdown.
-- [ ] **4.10.2** Confirm the downloaded CA's SHA-256 fingerprint matches the server terminal and
-      record the manual device verification. The maintainer already confirmed CA installation on
+- [x] **4.10.2** Verify the downloaded public CA certificate. On Linux, the maintainer downloaded
+      `/ca.crt` with curl and used OpenSSL to confirm that its SHA-256 fingerprint matched the
+      output of `januslens trust` exactly. Separately, the maintainer verified CA installation on
       Android and a secure connection after restarting the web browser.
 - [x] **4.10.3** Identify the issuing machine in new CA and server certificate names, the trust
       command, setup page and download filename. Preserve existing certificates and trust. The
