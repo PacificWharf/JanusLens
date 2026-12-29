@@ -178,8 +178,9 @@ an unstaged modification.
 After a folder reorganization, turn on **Hide unchanged moves** in **Changes** to focus on edits.
 JanusLens labels a rename with unchanged contents and file mode **Move only** and shows the old
 path. You can mark a moved text file reviewed from **Source** or **Diff**, even when no lines
-changed. The checkpoint is saved under the new path. The filter leaves Explorer, totals and review
-checkpoints alone. Your browser remembers it.
+changed. The checkpoint is saved under the new path. The filter appears only when the selected
+repository has unchanged moves. Your browser remembers the setting even while the filter is hidden.
+The filter leaves Explorer, totals and review checkpoints alone.
 
 Before staging, JanusLens can pair a deleted file with an untracked file when their bytes match
 exactly. This works for moves, renames or both. Matching requires a unique pair of regular files

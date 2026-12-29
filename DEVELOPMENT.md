@@ -1012,9 +1012,10 @@ blue `R`, red `!` and muted `I` for modified, added, untracked, deleted, renamed
 ignored paths respectively. Identify staged changes explicitly and keep both markers on mixed files.
 Show a subtle dot next to changed directories.
 
-In Changes, label unchanged renames **Move only**. The **Hide unchanged moves** filter defaults to
-off and persists in `januslens.hideMoves`. Apply it alongside **Hide reviewed files** without
-changing Explorer, summary counts or review state. Reevaluate both filters on live updates.
+In Changes, label unchanged renames **Move only**. Show **Hide unchanged moves** only when the
+selected repository's unfiltered status includes an unchanged move. The filter defaults to off and
+persists in `januslens.hideMoves` even while hidden. Apply it alongside **Hide reviewed files**
+without changing Explorer, summary counts or review state. Reevaluate both filters on live updates.
 
 Select a file in Explorer or Changes to read its working-tree version. Preserve expanded folders and
 list scroll position. Remember the expansion set and selected path per repository ID in

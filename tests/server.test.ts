@@ -1517,11 +1517,12 @@ describe('Express development server', () => {
 
         test('remembers the move filter, preserves Explorer and reveals edits on live refresh', async () => {
             const root = emptyRepository(join(sandbox.path, 'move filter'))
+            const clean = emptyRepository(join(sandbox.path, 'clean'))
             const moved = join(root, 'new.ts')
             writeFileSync(join(root, 'old.ts'), 'original')
             commitFixture(root)
             renameSync(join(root, 'old.ts'), moved)
-            const base = new URL(await serveRepositories([root])).origin
+            const base = new URL(await serveRepositories([root, clean])).origin
             const app = listener!.listeners('request')[0] as Express
             app.get('/edit-move', (_request, response) => {
                 writeFileSync(moved, 'edited')
@@ -1535,9 +1536,15 @@ describe('Express development server', () => {
                     while (!ready()) await new Promise(resolve => setTimeout(resolve, 25))
                 }
                 const row = () => find('#files [data-file="new.ts"]')
+                const switchTo = position => {
+                    find('#gear').click()
+                    find('#repositories').click()
+                    find('#repository-options button:' + position + '-child').click()
+                }
                 const run = async () => {
                     await wait(() => row() && find('#tree [data-file="new.ts"]'))
                     find('#changes-mode').click()
+                    if (!find('#hide-moves').offsetWidth) throw Error('Missing move filter')
                     if (row().parentElement.hidden || row().querySelector('.original').textContent !== 'from old.ts' ||
                         row().querySelector('.change').textContent !== 'Move only') throw Error('Missing move')
                     row().click()
@@ -1554,6 +1561,15 @@ describe('Express development server', () => {
                     find('#hide-moves').click()
                     if (!row().parentElement.hidden || find('#tree [data-file="new.ts"]').closest('li').hidden ||
                         !find('#files').textContent.includes('hidden by filters')) throw Error('Wrong filter')
+                    if (!find('#hide-moves').offsetWidth) throw Error('Cannot turn off move filter')
+                    switchTo('last')
+                    await wait(() => find('#files').textContent.includes('Working tree clean'))
+                    if (find('#hide-moves').closest('label').offsetHeight || !find('#hide-reviewed').offsetWidth)
+                        throw Error('Wrong filters for clean repository')
+                    switchTo('first')
+                    await wait(() => row())
+                    if (!find('#hide-moves').offsetWidth || !find('#hide-moves').checked || !row().parentElement.hidden)
+                        throw Error('Move filter lost after switching repositories')
                     frames[0].location.reload()
                     await wait(() => row() && find('#connection')?.textContent === 'Connected')
                     if (!find('#hide-moves').checked || !row().parentElement.hidden) throw Error('Lost filter')
@@ -1563,6 +1579,8 @@ describe('Express development server', () => {
                     await fetch('/edit-move')
                     await wait(() => row() && !row().parentElement.hidden && find('#files [data-file="old.ts"]'))
                     if (row().querySelector('.original')) throw Error('Edited file still paired')
+                    if (find('#hide-moves').closest('label').offsetHeight || !find('#hide-moves').checked)
+                        throw Error('Move filter should disappear and stay checked after an edit')
                     find('#mark-reviewed').click()
                     await wait(() => find('#review-status').dataset.review === 'Changed since review')
                     const {checkpoints} = await import('/review.js')

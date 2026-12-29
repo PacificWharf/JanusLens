@@ -556,6 +556,7 @@ const startViewer = async () => {
     const working = new Map<string, string | null | undefined>()
     const hideReviewed = element('hide-reviewed') as HTMLInputElement
     hideReviewed.checked = readPreference('hideReviewed') === 'true'
+    const moveFilter = element('move-filter')
     const hideMoves = element('hide-moves') as HTMLInputElement
     hideMoves.checked = readPreference('hideMoves') === 'true'
     const mark = element('mark-reviewed') as HTMLButtonElement
@@ -680,7 +681,7 @@ const startViewer = async () => {
             list.append(
                 label(
                     'personal note',
-                    hideMoves.checked
+                    !moveFilter.hidden && hideMoves.checked
                         ? 'All changes hidden by filters.'
                         : 'All changed files reviewed.'
                 )
@@ -1688,6 +1689,7 @@ const startViewer = async () => {
         element('revision').hidden = false
         element('updated').textContent = `Updated ${new Date().toLocaleTimeString()}`
         if (!replaceFiles) return
+        moveFilter.hidden = !files.some((file) => file.unchangedMove)
         element('total').textContent = String(files.length)
         element('count').textContent = String(files.length)
         const counts = countChanges(files)
@@ -1769,6 +1771,7 @@ const startViewer = async () => {
         refresh.disabled = true
         repoId = ''
         statusFiles = []
+        moveFilter.hidden = true
         currentHead = undefined
         storageAvailable = false
         reviews.clear()
