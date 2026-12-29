@@ -245,7 +245,7 @@ export async function startServer(
                               request.query,
                               protectedPath
                           )
-                        : await compareFile(root, path, request.query.mode)
+                        : await compareFile(root, path, request.query.mode, protectedPath)
                     if (
                         'originalPath' in diff &&
                         typeof diff.originalPath === 'string' &&
@@ -334,8 +334,7 @@ export async function startServer(
                     return response.status(history.status).json({ error: history.error })
                 return response.json(history)
             }
-            const status = await repositoryStatus(root)
-            status.files = status.files.filter(visible)
+            const status = await repositoryStatus(root, undefined, protectedPath)
             return response.json({ id, ...repository, ...status })
         } catch (error) {
             const operation = historyId ? 'Git history' : 'Git status'

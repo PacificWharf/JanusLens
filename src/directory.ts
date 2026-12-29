@@ -123,7 +123,7 @@ export async function readFileBytes(root: string, input: unknown) {
         const bytes = Buffer.concat(chunks)
         if (bytes.length > fileLimit) return oversized
         rejectPrivateKey(bytes)
-        return { path, bytes }
+        return { path, bytes, mode: current.mode }
     } finally {
         await handle.close()
     }

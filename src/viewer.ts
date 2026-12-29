@@ -82,11 +82,15 @@ const renderFile = (file: FileChange | string) => {
         return row
     }
     if (file.originalPath) filename.after(label('original', `from ${file.originalPath}`))
+    if (file.unchangedMove) button.dataset.unchangedMove = 'true'
 
     for (const { state, change } of fileChanges(file)) {
         const pair = document.createElement('span')
         pair.className = 'pair'
-        const action = label('change', capitalize(change.replace('-', ' ')))
+        const action = label(
+            'change',
+            file.unchangedMove ? 'Move only' : capitalize(change.replace('-', ' '))
+        )
         action.dataset.change = change
         pair.append(action, label(`state ${state}`, capitalize(state)))
         button.append(pair)
@@ -552,6 +556,8 @@ const startViewer = async () => {
     const working = new Map<string, string | null | undefined>()
     const hideReviewed = element('hide-reviewed') as HTMLInputElement
     hideReviewed.checked = readPreference('hideReviewed') === 'true'
+    const hideMoves = element('hide-moves') as HTMLInputElement
+    hideMoves.checked = readPreference('hideMoves') === 'true'
     const mark = element('mark-reviewed') as HTMLButtonElement
     const clear = element('clear-checkpoint') as HTMLButtonElement
     let currentHead: string | null | undefined
@@ -646,7 +652,9 @@ const startViewer = async () => {
         marker.hidden = !storageAvailable
         if (!marker.parentElement) (button.querySelector('.file') ?? button).append(marker)
         if (button.classList.contains('change-row'))
-            button.parentElement!.hidden = hideReviewed.checked && state === 'Reviewed'
+            button.parentElement!.hidden =
+                (hideReviewed.checked && state === 'Reviewed') ||
+                (hideMoves.checked && button.dataset.unchangedMove === 'true')
     }
     const updateSidebar = () => {
         const list = element('files')
@@ -669,12 +677,23 @@ const startViewer = async () => {
         }
         sidebar.querySelectorAll<HTMLElement>('[data-file]').forEach(decorate)
         if (list.querySelector('li') && !list.querySelector('li:not([hidden])'))
-            list.append(label('personal note', 'All changed files reviewed.'))
+            list.append(
+                label(
+                    'personal note',
+                    hideMoves.checked
+                        ? 'All changes hidden by filters.'
+                        : 'All changed files reviewed.'
+                )
+            )
         else if (!list.children.length) list.append(label('personal note', 'Working tree clean'))
         list.scrollTop = scroll
     }
     hideReviewed.addEventListener('change', () => {
         savePreference('hideReviewed', String(hideReviewed.checked))
+        updateSidebar()
+    })
+    hideMoves.addEventListener('change', () => {
+        savePreference('hideMoves', String(hideMoves.checked))
         updateSidebar()
     })
     const updateReview = () => {
@@ -971,6 +990,15 @@ const startViewer = async () => {
             else if (data.state === 'unchanged') status.textContent = 'Unchanged'
         }
         if (data.state !== 'text') {
+            if (
+                !historical &&
+                data.state === 'metadata' &&
+                typeof data.after === 'string' &&
+                typeof data.contentId === 'string'
+            ) {
+                target = { content: data.after, contentId: data.contentId }
+                if (mode !== 'staged' && reviews.has(path)) working.set(path, target.contentId)
+            }
             const messages: Record<string, string> = {
                 unchanged: 'No changes in this comparison.',
                 metadata: data.modeChanged

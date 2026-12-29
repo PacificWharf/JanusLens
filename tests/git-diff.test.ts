@@ -12,6 +12,7 @@ import { devNull, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test } from '@jest/globals'
 import { compareFile } from '../src/git-diff.ts'
+import { repositoryStatus } from '../src/git-status.ts'
 import { emptyRepository } from './repository.ts'
 
 describe('read-only Git file comparisons', () => {
@@ -54,6 +55,8 @@ describe('read-only Git file comparisons', () => {
         ])
             put(path, base)
         put('binary', Buffer.from([0, 1]))
+        put('move only', 'same staged contents')
+        put('move then edit', 'before editing')
         put('large', 'x'.repeat(1024 * 1024 + 1))
         put('.gitignore', 'private\n')
         git(['add', '-A', '--', '.'])
@@ -67,6 +70,8 @@ describe('read-only Git file comparisons', () => {
             'baseline'
         ])
         renameSync(join(root, 'old.txt'), join(root, 'new name.txt'))
+        renameSync(join(root, 'move only'), join(root, 'moved'))
+        renameSync(join(root, 'move then edit'), join(root, 'edited after staging'))
         put('new name.txt', staged)
         put('mixed.ts', staged)
         put('reverted', staged)
@@ -91,6 +96,7 @@ describe('read-only Git file comparisons', () => {
             ].join('\n')
         )
         put('mixed.ts', current)
+        put('edited after staging', 'different on disk')
         put('new name.txt', current)
         put('new.ts', 'edited\n')
         put('key-example', 'removed key\n')
@@ -152,6 +158,23 @@ describe('read-only Git file comparisons', () => {
         }
     })
 
+    test('marks only unchanged staged renames as safe to filter', async () => {
+        const { files } = await repositoryStatus(root)
+        const renames = files.filter((file) => file.staged === 'renamed')
+        expect(renames.map((file) => file.path)).toEqual(
+            expect.arrayContaining(['moved', 'new name.txt', 'edited after staging'])
+        )
+        expect(renames.filter((file) => file.unchangedMove).map((file) => file.path)).toEqual([
+            'moved'
+        ])
+    })
+    test('uses the staged rename as the review target even after another edit', async () => {
+        expect(await compareFile(root, 'edited after staging', 'staged')).toMatchObject({
+            state: 'metadata',
+            originalPath: 'move then edit',
+            after: 'before editing'
+        })
+    })
     test('compares the old name only across a staged rename', async () => {
         const path = 'new name.txt'
         expect(await compareFile(root, path)).toMatchObject({

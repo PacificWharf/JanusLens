@@ -67,9 +67,15 @@ export async function compareHistoricalFile(
  * @param root - Configured repository root.
  * @param input - Requested working-tree path.
  * @param mode - Working tree vs HEAD, unstaged or staged.
+ * @param protectedPath - Exclude private paths from move detection.
  * @returns The two texts, a non-text state, or an explicit file error.
  */
-export async function compareFile(root: string, input: unknown, mode: unknown = 'working') {
+export async function compareFile(
+    root: string,
+    input: unknown,
+    mode: unknown = 'working',
+    protectedPath?: (...parts: string[]) => boolean
+) {
     const path = repositoryPath(input)
     if (mode !== 'working' && mode !== 'unstaged' && mode !== 'staged') {
         return { status: 400, error: 'Expected working, unstaged or staged comparison.' }
@@ -80,7 +86,7 @@ export async function compareFile(root: string, input: unknown, mode: unknown = 
         if (error.code === 'ENOENT') return null
         throw error
     })
-    const { files } = await repositoryStatus(root, path)
+    const { files } = await repositoryStatus(root, path, protectedPath)
     const file = files.find((entry) => !entry.untracked)
     const untracked = files.some((entry) => entry.untracked)
     const unchanged = { path, mode, state: 'unchanged' }
@@ -130,9 +136,11 @@ export async function compareFile(root: string, input: unknown, mode: unknown = 
         after = result.bytes
     }
     if (!before && !after) return unchanged
-    const same = before && after && before.equals(after)
     const modeChanged = !!(before && after && newMode && oldMode !== newMode && !untracked)
-    if (same && !modeChanged && !renamed) return unchanged
-    if (same) return { ...info, state: 'metadata', modeChanged }
+    if (before && after && before.equals(after)) {
+        if (!modeChanged && !renamed) return unchanged
+        // Keep the exact review target even when there are no changed lines to display.
+        return { ...info, state: 'metadata', modeChanged, after: decodeText(after) }
+    }
     return { ...info, ...textVersions(before, after, modeChanged) }
 }

@@ -230,6 +230,108 @@ describe('Express development server', () => {
         return readFileSync(join(root, '.git/refs/heads/main'), 'utf8').trim()
     }
 
+    test('pairs exact unstaged moves and renames in status and both working comparisons', async () => {
+        const root = emptyRepository(join(sandbox.path, 'moves'))
+        const name = process.platform === 'win32' ? '雪 #.txt' : '雪 #\n.txt'
+        const moves = [
+            ['original.txt', name, 'unchanged\n'],
+            ['blank', 'lib/blank', ''],
+            ['old.bin', 'lib/new.bin', Buffer.from([0, 255, 1])]
+        ] as const
+        for (const [from, , content] of moves) writeFileSync(join(root, from), content)
+        commitFixture(root)
+        const index = readFileSync(join(root, '.git/index'))
+        mkdirSync(join(root, 'lib'))
+        for (const [from, to] of moves) renameSync(join(root, from), join(root, to))
+        const url = await serveRepositories([root])
+        const [entry] = await repositories(url)
+        const base = `${url}/${entry.id}`
+        const { files } = await (await fetch(`${base}/status`)).json()
+        expect(files).toHaveLength(moves.length)
+        for (const [originalPath, path, content] of moves) {
+            expect(files).toContainEqual({
+                originalPath,
+                path,
+                staged: null,
+                unstaged: 'renamed',
+                unchangedMove: true,
+                untracked: false,
+                conflicted: false
+            })
+            const diff = async (mode: string) =>
+                (await fetch(`${base}/diff?${new URLSearchParams({ path, mode })}`)).json()
+            for (const mode of ['working', 'unstaged'])
+                expect(await diff(mode)).toEqual({
+                    mode,
+                    path,
+                    originalPath,
+                    state: 'metadata',
+                    modeChanged: false,
+                    ...(typeof content === 'string' && {
+                        after: content,
+                        contentId: digest(content)
+                    })
+                })
+            expect(await diff('staged')).toEqual({ mode: 'staged', path, state: 'unchanged' })
+        }
+        // Windows keeps Git's index mode because it has no POSIX execute bit.
+        const modeChanged = process.platform !== 'win32'
+        if (modeChanged) chmodSync(join(root, 'lib/blank'), 0o755)
+        const status = await (await fetch(`${base}/status`)).json()
+        expect(status.files).toContainEqual(
+            expect.objectContaining({
+                path: 'lib/blank',
+                originalPath: 'blank',
+                unchangedMove: !modeChanged
+            })
+        )
+        expect(await (await fetch(`${base}/diff?path=lib/blank`)).json()).toMatchObject({
+            state: 'metadata',
+            modeChanged,
+            after: '',
+            contentId: digest('')
+        })
+        expect(readFileSync(join(root, '.git/index'))).toEqual(index)
+    })
+
+    test('leaves ambiguous, edited, ignored, oversized and redirected moves unpaired', async () => {
+        const root = emptyRepository(join(sandbox.path, 'ambiguous'))
+        const put = (path: string, content: string) => writeFileSync(join(root, path), content)
+        put('one', 'same')
+        put('two', 'same')
+        put('original', 'copied')
+        put('edited', 'line\n')
+        put('private', 'ignored')
+        put('.gitignore', 'ignored\n')
+        put('large', 'x'.repeat(1024 * 1024 + 1))
+        put('old', 'linked')
+        commitFixture(root)
+        for (const path of ['one', 'two', 'original', 'edited', 'old']) unlinkSync(join(root, path))
+        renameSync(join(root, 'private'), join(root, 'ignored'))
+        renameSync(join(root, 'large'), join(root, 'big'))
+        put('destination', 'same')
+        put('copy1', 'copied')
+        put('copy2', 'copied')
+        put('different', 'line\r\n')
+        const outside = join(sandbox.path, 'outside')
+        writeFileSync(outside, 'linked')
+        if (process.platform !== 'win32') symlinkSync(outside, join(root, 'link'))
+        const url = await serveRepositories([root])
+        const [entry] = await repositories(url)
+        const endpoint = `${url}/${entry.id}`
+        const { files } = await (await fetch(`${endpoint}/status`)).json()
+        expect(
+            files.filter((item: { unstaged: string }) => item.unstaged === 'deleted')
+        ).toHaveLength(7)
+        expect(files).not.toContainEqual(
+            expect.objectContaining({ originalPath: expect.any(String) })
+        )
+        expect(await (await fetch(`${endpoint}/diff?path=copy1`)).json()).toMatchObject({
+            before: null,
+            after: 'copied'
+        })
+    })
+
     test('pages through current history and rejects stale cursors after a commit', async () => {
         const root = emptyRepository(join(sandbox.path, 'history project'))
         const url = await serveRepositories([root])
@@ -561,6 +663,32 @@ describe('Express development server', () => {
             expect(key.status).toBe(400)
             expect(await key.text()).not.toContain('PRIVATE KEY')
         }
+    })
+
+    test('excludes the certificate directory before pairing unstaged moves', async () => {
+        const root = emptyRepository(dirname(file))
+        const store = join(root, 'certificates')
+        mkdirSync(store)
+        writeFileSync(join(store, 'protected'), 'first')
+        writeFileSync(join(root, 'visible'), 'second')
+        commitFixture(root)
+        renameSync(join(store, 'protected'), join(root, 'outgoing'))
+        renameSync(join(root, 'visible'), join(store, 'incoming'))
+        const url = await serveRepositories([root])
+        const [entry] = await repositories(url)
+        const base = `${url}/${entry.id}`
+        const status = await (await fetch(`${base}/status`)).json()
+        expect(JSON.stringify(status)).not.toContain('certificates/')
+        expect(status.files).toContainEqual(
+            expect.objectContaining({ path: 'visible', unstaged: 'deleted' })
+        )
+        expect(status.files).toContainEqual(
+            expect.objectContaining({ path: 'outgoing', untracked: true })
+        )
+        expect(await (await fetch(`${base}/diff?path=outgoing`)).json()).toMatchObject({
+            before: null,
+            after: 'first'
+        })
     })
 
     test('hides both sides of historical renames across the certificate boundary', async () => {
@@ -1380,6 +1508,67 @@ describe('Express development server', () => {
                     await new Promise(resolve => setTimeout(resolve, 50))
                     if (find('#commits li') || !more.hidden || notice.textContent !== 'No commits yet.')
                         throw Error('Stale commits after switching repositories')
+                    finish('passed')
+                }
+                run()
+            `
+            )
+        }, 15000)
+
+        test('remembers the move filter, preserves Explorer and reveals edits on live refresh', async () => {
+            const root = emptyRepository(join(sandbox.path, 'move filter'))
+            const moved = join(root, 'new.ts')
+            writeFileSync(join(root, 'old.ts'), 'original')
+            commitFixture(root)
+            renameSync(join(root, 'old.ts'), moved)
+            const base = new URL(await serveRepositories([root])).origin
+            const app = listener!.listeners('request')[0] as Express
+            app.get('/edit-move', (_request, response) => {
+                writeFileSync(moved, 'edited')
+                response.end()
+            })
+            await runBrowser(
+                base,
+                `
+                const find = selector => frames[0].document.querySelector(selector)
+                const wait = async ready => {
+                    while (!ready()) await new Promise(resolve => setTimeout(resolve, 25))
+                }
+                const row = () => find('#files [data-file="new.ts"]')
+                const run = async () => {
+                    await wait(() => row() && find('#tree [data-file="new.ts"]'))
+                    find('#changes-mode').click()
+                    if (row().parentElement.hidden || row().querySelector('.original').textContent !== 'from old.ts' ||
+                        row().querySelector('.change').textContent !== 'Move only') throw Error('Missing move')
+                    row().click()
+                    await wait(() => find('#code .line'))
+                    find('#view-diff').click()
+                    await wait(() => find('#file-message').textContent.includes('Renamed without content changes'))
+                    if (find('#mark-reviewed').disabled) throw Error('Cannot review a move in Diff')
+                    find('#mark-reviewed').click()
+                    await wait(() => find('#review-status').dataset.review === 'Reviewed')
+                    find('#hide-reviewed').click()
+                    if (!row().parentElement.hidden) throw Error('Reviewed move still visible')
+                    find('#clear-checkpoint').click()
+                    await wait(() => !row().parentElement.hidden && !find('#mark-reviewed').disabled)
+                    find('#hide-moves').click()
+                    if (!row().parentElement.hidden || find('#tree [data-file="new.ts"]').closest('li').hidden ||
+                        !find('#files').textContent.includes('hidden by filters')) throw Error('Wrong filter')
+                    frames[0].location.reload()
+                    await wait(() => row() && find('#connection')?.textContent === 'Connected')
+                    if (!find('#hide-moves').checked || !row().parentElement.hidden) throw Error('Lost filter')
+                    await wait(() => find('#code .line'))
+                    find('#view-diff').click()
+                    await wait(() => find('#file-message').textContent.includes('Renamed without content changes'))
+                    await fetch('/edit-move')
+                    await wait(() => row() && !row().parentElement.hidden && find('#files [data-file="old.ts"]'))
+                    if (row().querySelector('.original')) throw Error('Edited file still paired')
+                    find('#mark-reviewed').click()
+                    await wait(() => find('#review-status').dataset.review === 'Changed since review')
+                    const {checkpoints} = await import('/review.js')
+                    const [saved] = await checkpoints(find('#repositories').value)
+                    if (saved.path !== 'new.ts' || saved.content !== 'original' || row().parentElement.hidden)
+                        throw Error('Accepted an unseen edit')
                     finish('passed')
                 }
                 run()

@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { devNull } from 'node:os'
 import { promisify } from 'node:util'
 import { gitEnvironment, rejectPrivateKey } from './repository.ts'
@@ -21,10 +22,11 @@ const changes: Record<string, string | null> = {
  * Decode NUL-delimited status records, including the extra source path after a rename or copy.
  *
  * @param output - Git porcelain v2 output with branch headers and -z.
- * @param detailPath - Retain modes and object IDs only for a single file comparison.
+ * @param detailPath - Retain modes and object IDs for a single file comparison.
+ * @param moves - Keep the other paths and deleted index entries for move detection.
  * @returns The current baseline and the independent index and working-tree changes.
  */
-export function parseStatus(output: string, detailPath?: string) {
+export function parseStatus(output: string, detailPath?: string, moves = false) {
     const records = output.split('\0')
     const files = []
     let branch: string | undefined
@@ -49,17 +51,21 @@ export function parseStatus(output: string, detailPath?: string) {
             const staged = untracked || conflicted ? null : changes[xy[0]]
             const unstaged = untracked || conflicted ? null : changes[xy[1]]
             if (staged === undefined || unstaged === undefined) throw invalid
-            if (detailPath === undefined || path === detailPath) {
+            if (moves || detailPath === undefined || path === detailPath) {
+                const [, , , headMode, indexMode, workMode, headId, indexId] = fields
                 const versions =
-                    detailPath && !untracked && !conflicted
-                        ? {
-                              headMode: fields[3],
-                              indexMode: fields[4],
-                              workMode: fields[5],
-                              headId: fields[6],
-                              indexId: fields[7]
-                          }
+                    !untracked &&
+                    !conflicted &&
+                    (detailPath === path || (moves && unstaged === 'deleted'))
+                        ? { headMode, indexMode, workMode, headId, indexId }
                         : undefined
+                const unchangedMove =
+                    staged === 'renamed' &&
+                    !unstaged &&
+                    headMode.startsWith('100') &&
+                    headMode === indexMode &&
+                    indexMode === workMode &&
+                    headId === indexId
                 files.push({
                     path,
                     originalPath,
@@ -67,6 +73,7 @@ export function parseStatus(output: string, detailPath?: string) {
                     unstaged,
                     untracked,
                     conflicted,
+                    ...(unchangedMove && { unchangedMove: true }),
                     ...(versions && { versions })
                 })
             }
@@ -156,14 +163,79 @@ export async function ignoredPaths(root: string, paths: string[]): Promise<Set<s
     }
 }
 
+type StatusFile = ReturnType<typeof parseStatus>['files'][number]
+
+// Git reports an unstaged move as a working-tree deletion and an untracked file.
+// Only collapse one-to-one matches. A duplicate on either side makes the origin ambiguous.
+const matchMoves = async (root: string, files: StatusFile[]) => {
+    const sources = new Map<string, StatusFile | null>()
+    const tracked = new Set<string>()
+    for (const file of files) {
+        if (!file.untracked) tracked.add(file.path)
+        if (
+            !file.staged &&
+            file.unstaged === 'deleted' &&
+            file.versions?.indexMode.startsWith('100')
+        ) {
+            const id = file.versions.indexId
+            sources.set(id, sources.has(id) ? null : file)
+        }
+    }
+    const first = sources.keys().next().value
+    if (!first) return files
+    // Match the repository's object format without running Git or its filters per file.
+    const algorithm = first.length === 64 ? 'sha256' : 'sha1'
+    const { readFileBytes } = await import('./directory.ts')
+    const matches = new Map<StatusFile, StatusFile | null>()
+    // A staged deletion with a same-path replacement has its own comparison.
+    const candidates = files.filter((file) => file.untracked && !tracked.has(file.path))
+    for (const file of candidates) {
+        // Inaccessible, oversized and unsafe files keep their ordinary Git status.
+        const result = await readFileBytes(root, file.path).catch(() => null)
+        if (result && 'bytes' in result) {
+            const { bytes, mode } = result
+            const id = createHash(algorithm)
+                .update(`blob ${bytes.length}\0`)
+                .update(bytes)
+                .digest('hex')
+            const source = sources.get(id)
+            if (source?.versions) {
+                // Git records only the owner's execute bit for regular files.
+                const executable = mode % 0o200 >= 0o100
+                const diskMode = executable ? '100755' : '100644'
+                const workMode = process.platform === 'win32' ? source.versions.indexMode : diskMode
+                const move = {
+                    ...file,
+                    originalPath: source.path,
+                    untracked: false,
+                    unstaged: 'renamed',
+                    unchangedMove: workMode === source.versions.indexMode,
+                    versions: { ...source.versions, workMode }
+                }
+                matches.set(source, matches.has(source) ? null : move)
+            }
+        }
+    }
+    const destinations = new Set<string>()
+    for (const match of matches.values()) if (match) destinations.add(match.path)
+    return files
+        .filter((file) => !destinations.has(file.path))
+        .map((file) => matches.get(file) ?? file)
+}
+
 /**
  * Inspect only the selected working tree, without walking up to a parent repository.
  *
  * @param root - Absolute working-tree root from the current configuration.
  * @param detailPath - Select a file after Git has detected renames across the whole index.
+ * @param protectedPath - Exclude private paths before inspecting any move candidates.
  * @returns Fresh Git status for this request.
  */
-export async function repositoryStatus(root: string, detailPath?: string) {
+export async function repositoryStatus(
+    root: string,
+    detailPath?: string,
+    protectedPath?: (...parts: string[]) => boolean
+) {
     const args = gitArgs(root)
     const options = gitOptions()
     // Status can run a clean filter when comparing a working file with the index.
@@ -197,15 +269,26 @@ export async function repositoryStatus(root: string, detailPath?: string) {
         return new TextDecoder('utf-8', { fatal: true }).decode(stdout)
     }
     const output = await status(true)
-    const result = parseStatus(output, detailPath)
+    // Ordinary tracked-file diffs need only the requested record.
+    const moves = !detailPath || output.includes(`\0? ${detailPath}\0`)
+    const result = parseStatus(output, detailPath, moves)
     // Git 2.43 rename detection can consume an unrelated deletion matching a conflict
     // stage. Recover those deletions without replacing Git's actual rename records.
-    if (output.includes('\0u ') && (!detailPath || !result.files.length)) {
+    if (output.includes('\0u ') && (moves || !result.files.length)) {
         const known = new Set(result.files.flatMap((file) => [file.path, file.originalPath]))
-        for (const file of parseStatus(await status(false), detailPath).files) {
+        for (const file of parseStatus(await status(false), detailPath, moves).files) {
             if (file.unstaged === 'deleted' && !known.has(file.path)) result.files.push(file)
         }
     }
+    if (protectedPath)
+        result.files = result.files.filter(
+            (file) =>
+                !protectedPath(root, file.path) &&
+                !(file.originalPath && protectedPath(root, file.originalPath))
+        )
+    if (moves) result.files = await matchMoves(root, result.files)
+    if (detailPath) result.files = result.files.filter((file) => file.path === detailPath)
+    else for (const file of result.files) delete file.versions
     return result
 }
 

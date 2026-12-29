@@ -636,6 +636,18 @@ detection enabled. Parse NUL-delimited records, consuming the extra source path 
 copies even when it resembles a header. Fail on invalid UTF-8 instead of silently merging distinct
 filenames. Each Git call has a 15-second timeout and a 16 MiB output limit.
 
+For unstaged moves and renames, pair an unstaged deletion with a non-ignored untracked file only
+when neither path has staged changes and the match is unique in both directions. Use the bounded
+working-file reader and compare the Git blob ID of the raw bytes with the deleted index entry.
+Derive the hash algorithm from the index ID length. Exclude protected paths first. Leave ambiguous,
+inaccessible, non-regular, oversized and edited files separate. Avoid per-file Git commands,
+similarity searches and writes to the index or object database.
+
+Report a match once at the destination with `unstaged: "renamed"` and `originalPath`. Use the
+original blob in the working and unstaged comparisons. Set `unchangedMove` to true only when the
+mode is also unchanged. For staged renames require equal HEAD and index blobs and modes, with no
+unstaged change. Keep mixed changes visible.
+
 Read Git configuration key names to disable external clean and process filters for the request.
 Disable hooks, filesystem monitors and Git transports. Filter-dependent files may therefore differ
 from a developer's local status. Skip upstream distance calculations and changes inside submodule
@@ -773,8 +785,10 @@ repository.
   branch. Include untracked files in both comparisons against disk. Supply `originalPath` when the
   selected comparison crosses a rename.
 - Report `unchanged`, `metadata` (rename or mode only), `binary`, `ignored`, `conflict` or
-  `unsupported` separately. Unresolved index stages have no ordinary two-way comparison. Leave
-  Source available for regular working files.
+  `unsupported` separately. For `metadata` with a UTF-8 text target, include `after` and `contentId`
+  from the comparison so the reviewer can checkpoint that exact version at the destination path
+  without switching to Source. Omit both for binary targets. Unresolved index stages have no
+  ordinary two-way comparison. Leave Source available for regular working files.
 
 ### Historical file comparisons (implemented)
 
@@ -997,6 +1011,10 @@ Explorer, keep unchanged names neutral. Use yellow `M`, green `A` or `U`, red st
 blue `R`, red `!` and muted `I` for modified, added, untracked, deleted, renamed, conflicted and
 ignored paths respectively. Identify staged changes explicitly and keep both markers on mixed files.
 Show a subtle dot next to changed directories.
+
+In Changes, label unchanged renames **Move only**. The **Hide unchanged moves** filter defaults to
+off and persists in `januslens.hideMoves`. Apply it alongside **Hide reviewed files** without
+changing Explorer, summary counts or review state. Reevaluate both filters on live updates.
 
 Select a file in Explorer or Changes to read its working-tree version. Preserve expanded folders and
 list scroll position. Remember the expansion set and selected path per repository ID in

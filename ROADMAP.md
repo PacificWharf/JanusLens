@@ -176,6 +176,8 @@ index hook, external diff driver or text conversion helper ran.
       name, path, branch and `HEAD`, including detached and unborn cases.
 - [x] **3.2.2** Report staged, unstaged and untracked changes. Test mixed staging, additions,
       modifications, deletions, renames and conflicts.
+- [x] **3.2.3** Pair exact, unambiguous unstaged moves and renames in status and working
+      comparisons. Keep ambiguous matches separate and preserve the Git index.
 
 The [status API](DEVELOPMENT.md#repository-status-api-implemented) uses native Git on demand.
 Loopback tests cover disposable unborn repositories, unusual paths, ignore rules, changing
@@ -446,6 +448,8 @@ other platforms remains part of cross-platform validation.
       the base and target and preserve the active document during live changes.
 - [x] **5.1.2.3.4** Choose two commits independently and compare their changed files. Verify
       comparison direction and navigation between comparisons.
+- [x] **5.1.2.4** Identify unchanged moves in Changes and remember the optional filter. Review moved
+      text files from Source or Diff. Verify that later edits reappear and stay unreviewed.
 
 The [status viewer](DEVELOPMENT.md#repository-status-viewer-implemented) supports repository
 switching, saved selection, manual refresh, summary counts and changed files. Chromium checks on

@@ -175,6 +175,18 @@ Look for modified (`M`), added (`A`), untracked (`U`), deleted (`D`), renamed (`
 (`!`) and ignored (`I`) files. On narrow screens, `S·M` means a staged modification and `W·M` means
 an unstaged modification.
 
+After a folder reorganization, turn on **Hide unchanged moves** in **Changes** to focus on edits.
+JanusLens labels a rename with unchanged contents and file mode **Move only** and shows the old
+path. You can mark a moved text file reviewed from **Source** or **Diff**, even when no lines
+changed. The checkpoint is saved under the new path. The filter leaves Explorer, totals and review
+checkpoints alone. Your browser remembers it.
+
+Before staging, JanusLens can pair a deleted file with an untracked file when their bytes match
+exactly. This works for moves, renames or both. Matching requires a unique pair of regular files
+within the 1 MiB viewing limit and no staged changes to either path. If you edit the moved file or
+there are several possible matches, the deletion and new file stay visible separately. Once staged,
+Git can also recognize renames with edits.
+
 ### Live updates
 
 Edits, staging, commits and branch changes update the sidebar and review indicators automatically.
@@ -216,10 +228,10 @@ gutters show old and new line numbers. Expand a gap to read more than three line
 wider screens, try **Side by side**. Diff uses your source size and wrapping settings. The
 comparison stays selected as you move between files. For Markdown, Diff compares the source.
 
-Untracked files appear as additions in both working-tree comparisons. Before the first commit,
-`HEAD` comparisons start from an empty tree. Select a deleted file to see the removed lines.
-Git-detected renames show both paths. Ignored untracked files and unresolved conflicts have an
-explanation in Diff. Use Source to inspect their working files.
+Unpaired untracked files appear as additions in both working-tree comparisons. Before the first
+commit, `HEAD` comparisons start from an empty tree. Select a deleted file to see the removed lines.
+Renames show both paths. Ignored untracked files and unresolved conflicts have an explanation in
+Diff. Use Source to inspect their working files.
 
 In **History**, opening one commit compares it with its first parent. The initial commit starts from
 **Empty tree**.
