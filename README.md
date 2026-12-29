@@ -326,7 +326,8 @@ listener keeps its protocol. HTTPS startup errors never trigger a fallback to HT
 
 **`januslens stop` and `januslens restart` affect every matching process on the machine.** An
 unrelated process with the same name could also be stopped. Check `januslens status` first if you
-share the machine. It lists visible servers across ports, including foreground servers.
+share the machine. It lists visible servers across ports, including foreground servers. Uptime
+appears as elapsed time, for example `42s`, `5m 12s` or `2d 3h 4m 5s`.
 
 `januslens status` reports which servers need a restart to apply a saved host, port or protocol. It
 identifies temporary HTTP overrides and warns if it cannot check the saved settings. For example,

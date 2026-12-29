@@ -123,6 +123,38 @@ test('status lists responsive, unresponsive and listenerless processes without s
     }
 })
 
+const inspectServer = (port: number) => {
+    execute.mockReturnValueOnce(`${first} januslens`)
+    execute.mockReturnValueOnce(
+        process.platform === 'win32'
+            ? `${first} 127.0.0.1 ${port}`
+            : `p${first}\ntIPv4\nn127.0.0.1:${port}`
+    )
+    return dispatch(['status'])
+}
+
+test.each([
+    [0, '0s'],
+    [59, '59s'],
+    [60, '1m 0s'],
+    [3599, '59m 59s'],
+    [3600, '1h 0m 0s'],
+    [86399, '23h 59m 59s'],
+    [86400, '1d 0h 0m 0s'],
+    [31535999, '364d 23h 59m 59s'],
+    [31536000, '1y 0d 0h 0m 0s'],
+    [63255845, '2y 2d 3h 4m 5s']
+])('status formats %i seconds as %s', async (uptime, expected) => {
+    await using server = createServer((_request, response) => {
+        response.end(JSON.stringify({ name: 'januslens', pid: first, version: '1.2.0', uptime }))
+    }).listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const { port } = server.address() as AddressInfo
+    const result = await inspectServer(port)
+    expect(result.code).toBe(0)
+    expect(result.message).toContain(`uptime ${expected}.`)
+})
+
 test('status reports only known pending settings and distinguishes unavailable comparisons', async () => {
     let pendingRestart: string[] | null = ['host', 'port', 'secure', 'unexpected field']
     const server = createServer((_request, response) => {
@@ -140,16 +172,7 @@ test('status reports only known pending settings and distinguishes unavailable c
     try {
         await once(server, 'listening')
         const { port } = server.address() as AddressInfo
-        const inspect = () => {
-            execute.mockReturnValueOnce(`${first} januslens`)
-            execute.mockReturnValueOnce(
-                process.platform === 'win32'
-                    ? `${first} 127.0.0.1 ${port}`
-                    : `p${first}\ntIPv4\nn127.0.0.1:${port}`
-            )
-            return dispatch(['status'])
-        }
-        const pending = await inspect()
+        const pending = await inspectServer(port)
         expect(pending.code).toBe(0)
         expect(pending.message).toContain('Temporary HTTP override (--insecure)')
         expect(pending.message).toContain(
@@ -157,9 +180,9 @@ test('status reports only known pending settings and distinguishes unavailable c
         )
         expect(pending.message).not.toContain('unexpected field')
         pendingRestart = []
-        expect((await inspect()).message).not.toContain('Restart required')
+        expect((await inspectServer(port)).message).not.toContain('Restart required')
         pendingRestart = null
-        const unavailable = await inspect()
+        const unavailable = await inspectServer(port)
         expect(unavailable.message).toContain('running')
         expect(unavailable.message).toContain('Cannot check for a pending restart')
         expect(process.kill).not.toHaveBeenCalled()

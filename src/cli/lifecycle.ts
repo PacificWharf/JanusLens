@@ -4,6 +4,19 @@ import type { Result } from './commands.ts'
 import { discover, listeners } from './processes.ts'
 import { start } from './start.ts'
 
+const formatUptime = (seconds: number) => {
+    const minutes = Math.floor(seconds / 60)
+    const hours = Math.floor(minutes / 60)
+    const days = Math.floor(hours / 24)
+    const parts = []
+    if (days >= 365) parts.push(`${Math.floor(days / 365)}y`)
+    if (days) parts.push(`${days % 365}d`)
+    if (hours) parts.push(`${hours % 24}h`)
+    if (minutes) parts.push(`${minutes % 60}m`)
+    parts.push(`${seconds % 60}s`)
+    return parts.join(' ')
+}
+
 /**
  * Report every server, including processes without a responsive or trusted listener.
  *
@@ -33,7 +46,7 @@ export async function status(): Promise<Result> {
                 }
                 const { address, port } = ports[index]
                 const { version, uptime, pendingRestart, insecureOverride } = info.status
-                let line = `${label} on ${info.protocol}://${endpoint(address, port)}: running, v${version}, uptime ${uptime}s.`
+                let line = `${label} on ${info.protocol}://${endpoint(address, port)}: running, v${version}, uptime ${formatUptime(uptime)}.`
                 if (insecureOverride) line += ' Temporary HTTP override (--insecure).'
                 if (pendingRestart === null) {
                     line += ' Cannot check for a pending restart. Check the saved configuration.'

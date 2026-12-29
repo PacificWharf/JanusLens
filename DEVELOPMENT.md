@@ -354,6 +354,9 @@ optional trailing `--insecure` on the server command line.
 for `/api/status` and report the matching PID's protocol, version and uptime. Include processes with
 no visible listening port or no valid response. OS permissions can restrict discovery.
 
+The CLI formats elapsed seconds as years (365 days), days, hours, minutes and seconds. Omit leading
+zero units and always show seconds, for example `1h 0m 5s`. Keep the API value in seconds.
+
 Each instance reports its own `listener` with the host supplied at startup, port and effective
 `secure` flag. Compare the original host string to the saved host so a hostname resolving to an IP
 does not itself trigger a restart notice. The CLI continues to display the actual OS socket address.
