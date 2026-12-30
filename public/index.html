@@ -46,7 +46,7 @@
                         </svg>
                         <bdi id="header-branch"></bdi>
                     </span>
-                    <span id="connection" role="status">Disconnected</span>
+                    <span id="connection" class="connection" role="status">Disconnected</span>
                 </div>
                 <button
                     id="gear"
@@ -170,7 +170,88 @@
                     </div>
                 </div>
                 <label class="filter">Wrap lines<input id="settings-wrap" type="checkbox" /></label>
-                <span class="version">JanusLens v{{version}}</span>
+                <button id="open-server-info" aria-haspopup="dialog" aria-controls="server-info">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M12 11v5m0-9v.5" />
+                    </svg>
+                    Server information
+                    <span id="restart-indicator" title="Restart required" hidden>
+                        <svg viewBox="0 0 24 24" role="img" aria-label="Restart required">
+                            <path d="M12 3 2 21h20L12 3Zm0 7v4m0 3v.5" />
+                        </svg>
+                    </span>
+                    <span id="server-version">v{{version}}</span>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+                </button>
+            </div>
+        </dialog>
+        <dialog id="server-info" aria-labelledby="server-title">
+            <div class="settings-body">
+                <div class="settings-heading">
+                    <h2 id="server-title">Server information</h2>
+                    <button
+                        class="icon"
+                        id="close-server-info"
+                        aria-label="Close server information"
+                        title="Close server information"
+                    >
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M6 6l12 12M18 6 6 18" />
+                        </svg>
+                    </button>
+                </div>
+                <div class="settings-row">
+                    <strong>JanusLens <span id="info-version"></span></strong>
+                    <span id="server-connection" class="connection" role="status"
+                        >Disconnected</span
+                    >
+                </div>
+                <p id="server-loading" role="status">Loading server information…</p>
+                <div id="server-details" hidden>
+                    <dl>
+                        <dt>Uptime</dt>
+                        <dd id="server-uptime"></dd>
+                        <dt>Tracked repositories</dt>
+                        <dd id="server-count"></dd>
+                    </dl>
+                    <table aria-label="Listener settings">
+                        <thead>
+                            <tr>
+                                <th scope="col">Listener</th>
+                                <th scope="col">Active</th>
+                                <th scope="col">Saved</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <th scope="row">Protocol</th>
+                                <td id="active-secure"></td>
+                                <td id="saved-secure"></td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Address</th>
+                                <td id="active-host"></td>
+                                <td id="saved-host"></td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Port</th>
+                                <td id="active-port"></td>
+                                <td id="saved-port"></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <p id="server-override" hidden>
+                        Temporary HTTP override (<code>--insecure</code>)
+                    </p>
+                    <div role="status">
+                        <p id="restart-needed" hidden>
+                            <strong>Restart required</strong>
+                            Restart JanusLens on the host to apply the saved settings.
+                        </p>
+                        <p id="server-error" hidden></p>
+                    </div>
+                </div>
             </div>
         </dialog>
         <div id="workspace">

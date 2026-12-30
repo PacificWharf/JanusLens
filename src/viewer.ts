@@ -4,6 +4,7 @@ import type { DirectoryEntry } from './directory.ts'
 import type { describeRepository } from './repository.ts'
 import type { Checkpoint, Target, Versions } from './review.ts'
 import type { Notice } from './live.ts'
+import type { Config } from './config.ts'
 
 type Repository = ReturnType<typeof describeRepository> & { id: string }
 type Status = ReturnType<typeof parseStatus> & Repository
@@ -500,6 +501,110 @@ const setupSidebar = (onOpen: () => void) => {
     }
 }
 
+const setupSettings = async () => {
+    const { formatUptime } = await import('./uptime.js')
+    const settings = element('settings') as HTMLDialogElement
+    const info = element('server-info') as HTMLDialogElement
+    const trigger = element('open-server-info')
+    const indicator = element('restart-indicator')
+    const version = element('server-version')
+    const error = element('server-error')
+    let request: AbortController | undefined
+
+    const uptime = element('server-uptime')
+    let uptimeTimer: number
+    const showUptime = (seconds: number) => {
+        window.clearInterval(uptimeTimer)
+        if (!Number.isSafeInteger(seconds) || seconds < 0) {
+            uptime.textContent = '—'
+            return
+        }
+        uptime.textContent = formatUptime(seconds)
+        const received = performance.now()
+        uptimeTimer = window.setInterval(() => {
+            if (!info.open || element('server-connection').dataset.state !== 'Connected') {
+                window.clearInterval(uptimeTimer)
+                return
+            }
+            // Delayed ticks should catch up without accumulating timer drift.
+            const elapsed = Math.round((performance.now() - received) / 1000)
+            uptime.textContent = formatUptime(seconds + elapsed)
+        }, 1000)
+    }
+    info.addEventListener('close', () => {
+        if (!info.open) window.clearInterval(uptimeTimer)
+    })
+
+    const listenerValues = (listener?: Omit<Config, 'tracked'> | null) => {
+        if (typeof listener?.secure !== 'boolean') return { secure: '—', host: '—', port: '—' }
+        return {
+            secure: listener.secure ? 'HTTPS' : 'HTTP',
+            host: listener.host,
+            port: String(listener.port)
+        }
+    }
+    const refreshServer = async () => {
+        if (!settings.open) return
+        request?.abort()
+        request = new AbortController()
+        const { signal } = request
+        // Only the restart indicator needs updating while the details are closed.
+        const [status, saved] = await Promise.all([
+            getJSON('/api/status', signal).catch(() => null),
+            info.open ? getJSON('/api/config', signal).catch(() => null) : null
+        ])
+        if (signal.aborted || !settings.open) return
+        const pending = Array.isArray(status?.pendingRestart) ? status.pendingRestart : null
+        indicator.hidden = !pending?.length
+        if (typeof status?.version === 'string') version.textContent = `v${status.version}`
+        if (!info.open) return
+
+        element('info-version').textContent = version.textContent
+        showUptime(status?.uptime)
+        element('server-count').textContent = Array.isArray(saved?.tracked)
+            ? String(saved.tracked.length)
+            : '—'
+        const active = listenerValues(status?.listener)
+        const configured = listenerValues(saved)
+        for (const key of ['secure', 'host', 'port'] as const) {
+            element(`active-${key}`).textContent = active[key]
+            const value = element(`saved-${key}`)
+            value.textContent = configured[key]
+            value.classList.toggle('pending', !!saved && !!pending?.includes(key))
+        }
+        element('server-override').hidden = !status?.insecureOverride
+        element('restart-needed').hidden = indicator.hidden
+        error.textContent = ''
+        if (!status?.listener)
+            error.textContent = 'Server status unavailable. Reopen this dialog to retry.'
+        else if (!saved || !pending)
+            error.textContent = 'Saved settings unavailable. Check the configuration on the host.'
+        error.hidden = !error.textContent
+        element('server-loading').hidden = true
+        element('server-details').hidden = false
+    }
+    element('gear').addEventListener('click', () => {
+        settings.showModal()
+        indicator.hidden = true
+        void refreshServer()
+    })
+    trigger.addEventListener('click', () => {
+        element('info-version').textContent = version.textContent
+        element('server-loading').hidden = false
+        element('server-details').hidden = true
+        trigger.focus({ preventScroll: true })
+        info.showModal()
+        void refreshServer()
+    })
+    for (const dialog of [settings, info]) {
+        element(`close-${dialog.id}`).addEventListener('click', () => dialog.close())
+        dialog.addEventListener('click', (event) => {
+            if (event.target === dialog) dialog.close()
+        })
+    }
+    return { settings, refreshServer }
+}
+
 const startViewer = async () => {
     const { renderSource, copySource, highlightFence, sourceLines } = await import('./source.js')
     const { isMarkdown, renderMarkdown } = await import('./markdown.js')
@@ -510,12 +615,7 @@ const startViewer = async () => {
     const picker = element('repositories') as HTMLButtonElement
     const selectRepository = setupPicker(picker)
     const refresh = element('refresh') as HTMLButtonElement
-    const settings = element('settings') as HTMLDialogElement
-    element('gear').addEventListener('click', () => settings.showModal())
-    element('close-settings').addEventListener('click', () => settings.close())
-    settings.addEventListener('click', (event) => {
-        if (event.target === settings) settings.close()
-    })
+    const { settings, refreshServer } = await setupSettings()
     const newer = element('new-changes')
     const liveError = element('live-error')
     let entries: Repository[] = []
@@ -1756,7 +1856,8 @@ const startViewer = async () => {
 
     let pending: Notice | undefined
     let updating = false
-    const subscribe = connect(element('connection'), (notice) => {
+    const subscribe = connect([element('connection'), element('server-connection')], (notice) => {
+        if (notice.type !== 'repository') void refreshServer()
         // One follow-up refresh covers all events received during an in-flight request.
         pending = pending ? { type: 'reconnect' } : notice
         void flushUpdates()

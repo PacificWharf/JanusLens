@@ -129,7 +129,7 @@ export async function startServer(
         const script = readFileSync(url)
         app.get(`/${name}.js`, (_request, response) => response.type('js').send(script))
     }
-    for (const name of ['viewer', 'source', 'markdown', 'diff', 'review', 'live']) {
+    for (const name of ['viewer', 'source', 'markdown', 'diff', 'review', 'live', 'uptime']) {
         const script = readFileSync(
             new URL(`./${name}.${source ? 'ts' : 'js'}`, import.meta.url),
             'utf8'

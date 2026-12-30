@@ -65,7 +65,7 @@ h1 {
     margin-left: auto;
 }
 .brand,
-#connection {
+.connection {
     display: flex;
     align-items: center;
     gap: 0.5rem;
@@ -86,23 +86,23 @@ h1 {
 .brand .branch:has(#header-branch:empty) {
     display: none;
 }
-#connection {
+.connection {
     flex: none;
     font-size: 0.75rem;
     color: var(--muted);
     gap: 0.35rem;
 }
-#connection::before {
+.connection::before {
     content: "";
     width: 0.5rem;
     height: 0.5rem;
     border-radius: 50%;
     background: #ff9f9c;
 }
-#connection[data-state="Connected"]::before {
+.connection[data-state="Connected"]::before {
     background: #82dfc4;
 }
-#connection[data-state="Reconnecting"]::before {
+.connection[data-state="Reconnecting"]::before {
     background: #ffc677;
 }
 @media (max-width: 47.99rem) {
@@ -993,7 +993,7 @@ button[aria-current="true"] {
     color: inherit;
     overscroll-behavior: contain;
 }
-#settings::backdrop {
+dialog::backdrop {
     background: #05080eb0;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -1039,18 +1039,129 @@ button[aria-current="true"] {
     gap: 0;
     font-variant-numeric: tabular-nums;
 }
+#settings #refresh {
+    flex-shrink: 0;
+}
 #updated,
-.version,
+#server-version,
 #no-repository {
     font-size: 0.8125rem;
     color: var(--muted);
 }
-.version {
-    display: block;
-    margin-top: 1rem;
-}
 #no-repository {
     margin-bottom: 1rem;
+}
+#open-server-info {
+    width: 100%;
+    padding-inline: 0;
+    margin-top: 0.5rem;
+    font-size: 0.875rem;
+    color: var(--accent);
+}
+#server-version {
+    margin-left: auto;
+    white-space: nowrap;
+}
+@media (max-width: 22rem) {
+    #open-server-info {
+        gap: 0.25rem;
+        font-size: 0.8125rem;
+    }
+    #open-server-info > svg:first-child {
+        display: none;
+    }
+    #server-title {
+        font-size: 1rem;
+    }
+}
+#restart-indicator {
+    display: flex;
+}
+#server-info {
+    width: min(100% - 1.5rem, 25rem);
+    max-width: none;
+    max-height: calc(100dvh - 2rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    padding: 0;
+    border: 1px solid #39445a;
+    border-radius: 0.875rem;
+    color: inherit;
+    background: #191e28;
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+    overscroll-behavior: contain;
+}
+#server-info .settings-row {
+    flex-wrap: wrap;
+}
+#server-info dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.5rem;
+    margin: 0 0 1rem;
+}
+#server-info dd {
+    text-align: right;
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+}
+#server-info table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    text-align: left;
+}
+#server-info :is(th, td) {
+    border-top: 1px solid var(--line);
+    padding: 0.5rem 0;
+}
+#server-info th,
+#server-info dt,
+#server-info p {
+    font-weight: 400;
+    color: var(--muted);
+}
+#server-info thead th {
+    font-weight: 600;
+    color: var(--accent);
+}
+#server-info td {
+    font: 0.8125rem var(--mono);
+    padding-right: 0.375rem;
+}
+#server-override code {
+    white-space: nowrap;
+}
+@media (max-width: 19rem) {
+    #server-info .settings-body {
+        padding-inline: 0.625rem;
+    }
+    #server-info td {
+        font-size: 0.75rem;
+    }
+}
+#server-details p {
+    margin-top: 0.75rem;
+    font-size: 0.8125rem;
+}
+#restart-needed {
+    background: #ffc6770e;
+    padding: 0.625rem 0.75rem;
+    border-radius: 0.5rem;
+}
+#restart-indicator,
+#restart-needed strong,
+#server-info .pending {
+    color: #ffc677;
+}
+#restart-needed strong {
+    display: block;
+    margin-bottom: 0.125rem;
+}
+#server-info .pending {
+    font-weight: 700;
+}
+#server-info #server-error {
+    color: #ffb4af;
 }
 #context {
     padding: 0.5rem 0.875rem 0;

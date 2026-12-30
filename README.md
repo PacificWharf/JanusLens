@@ -399,6 +399,16 @@ the absolute file path. Both work even if the JSON needs repair.
 Only the host operator can change server settings and repository tracking. Anyone who can reach the
 workspace can inspect saved settings and listener status.
 
+Open **Settings → Server information** to see the JanusLens version, connection status, uptime and
+number of tracked repositories. **Active** shows the protocol, address and port in use. **Saved**
+shows what a normal start would use. The dialog also identifies a temporary `--insecure` override.
+Uptime updates every second while connected and resyncs when the browser reconnects.
+
+An amber warning on the button means **Restart required**. Open the dialog to see which saved values
+differ. Restart JanusLens on the host to apply them. Tracking changes take effect live. The dialog
+refreshes when opened, when the configuration changes and when the browser reconnects. If the saved
+settings are unavailable, check the configuration on the host.
+
 - `GET /api/config` returns the saved `host`, `port`, `secure` and `tracked` settings with defaults
   applied, duplicate paths removed and unknown properties omitted.
 - `GET /api/status` shows the active listener, any temporary HTTP override and the names of settings
@@ -580,7 +590,7 @@ architecture, development conventions and testing instructions.
 ## Future work
 
 The [roadmap](https://github.com/PacificWharf/JanusLens/blob/main/ROADMAP.md) includes review
-annotations, bulk review and a read-only server information dialog.
+annotations and bulk review.
 
 Other possibilities include search, checkpoint history, a commit graph and feedback export for
 coding agents.

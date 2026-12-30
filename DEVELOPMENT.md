@@ -183,10 +183,10 @@ code 1.
 
 - `GET /` serves the [repository viewer](#repository-status-viewer-implemented) with the package
   version. Serve only the named assets `/januslens.svg`, `/viewer.css`, `/viewer.js`, `/source.js`,
-  `/diff.js`, `/review.js`, `/live.js` and `/markdown.js`. Serve `/highlight.js`, `/jsdiff.js`,
-  `/marked.js` and `/purify.js` from the installed `@highlightjs/cdn-assets`, `diff`, `marked` and
-  `dompurify` packages. HTTPS also serves the [installation assets](#pwa-installation-implemented).
-  No CDN or browser bundler is required.
+  `/diff.js`, `/review.js`, `/live.js`, `/uptime.js` and `/markdown.js`. Serve `/highlight.js`,
+  `/jsdiff.js`, `/marked.js` and `/purify.js` from the installed `@highlightjs/cdn-assets`, `diff`,
+  `marked` and `dompurify` packages. HTTPS also serves the
+  [installation assets](#pwa-installation-implemented). No CDN or browser bundler is required.
 - TypeScript compiles the viewer modules from `src/` to `dist/`. Use type-only imports for server
   types. For direct source launches, Node strips types before serving the modules. Restart after
   changing assets.
@@ -588,8 +588,8 @@ If the file is missing, unreadable, malformed or invalid, return HTTP 500 with t
 error as repository queries. Never return the configuration file location, unknown properties or raw
 validation errors. Do not create, repair or rewrite the file during a request.
 
-The API is read-only. Use `GET /api/status` for the active listener and pending changes. The planned
-Phase 5 server information panel will display both responses.
+The API is read-only. The [server information dialog](#server-information-implemented) combines
+these settings with the active listener and pending changes from `GET /api/status`.
 
 ### Configuration editing and live updates
 
@@ -602,9 +602,9 @@ Phase 5 server information panel will display both responses.
 - Watch the configuration while running, including replacements by an editor. Apply valid additions
   and removals immediately. Update available repositories, watchers and subscriptions, and stop
   serving removed roots. Report invalid external edits without overwriting the user's file.
-- Host, port and protocol changes require restart. The planned settings UI must distinguish saved
-  settings from the active listener when they differ. Changing the listening address must never
-  automatically configure network access.
+- Host, port and protocol changes require restart. Distinguish saved settings from the active
+  listener when they differ. Changing the listening address must never automatically configure
+  network access.
 
 HTTP and HTTPS have separate browser origins. Leave preferences and review checkpoints at their
 original origin without migration when the listener protocol changes.
@@ -986,6 +986,23 @@ previous status during a switch or error.
 - Distinguish loading, an empty list, an unavailable repository, a clean tree and a failed request.
   Use text nodes for repository values and error messages. Keep labels readable without color. Wrap
   long names and paths, stacking the change and state labels on small screens.
+
+### Server information (implemented)
+
+Opening Settings requests `/api/status` for the version and amber restart indicator. **Server
+information** opens a read-only modal above Settings. Request fresh status and `/api/config`
+together. Show the header's live connection state, [formatted uptime](src/uptime.ts), total tracked
+roots including unavailable ones, and active and saved protocol, address and port. Identify
+`--insecure` independently of the restart warning.
+
+Use `pendingRestart` to highlight affected saved values. An empty list clears the warning. If
+settings cannot be read, keep available listener details and report the failure. While Settings is
+open, refresh on configuration notifications and WebSocket reconnection. Fetch saved settings only
+with the dialog open. While connected, advance uptime once per second using elapsed browser time
+since the last server reading. Pause on disconnect and resync on reconnection. Stop the timer when
+the dialog closes. Do not poll. Discard superseded responses. Closing the dialog with its close
+button, an outside tap or Escape returns focus to the button in Settings without changing the
+workspace.
 
 ### Sidebar navigation (implemented)
 

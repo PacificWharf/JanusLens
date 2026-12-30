@@ -8,11 +8,11 @@ export type Notice =
  * Maintain a single subscription for the visible workspace. The socket only carries
  * invalidations. On recovery the caller reads fresh state over HTTP.
  *
- * @param indicator - Connection status in the application header.
+ * @param indicators - Connection status in the header and server information dialog.
  * @param notify - Queue a workspace update.
  * @returns A function to change the current repository subscription.
  */
-export function connect(indicator: HTMLElement, notify: (notice: Notice) => void) {
+export function connect(indicators: HTMLElement[], notify: (notice: Notice) => void) {
     let socket: WebSocket | undefined
     let selected: string | null = null
     let retry = 500
@@ -21,9 +21,11 @@ export function connect(indicator: HTMLElement, notify: (notice: Notice) => void
     let paused = false
     let recovering = false
     const status = (state: string) => {
-        indicator.textContent = state
-        indicator.title = state
-        indicator.dataset.state = state
+        for (const indicator of indicators) {
+            indicator.textContent = state
+            indicator.title = state
+            indicator.dataset.state = state
+        }
     }
     const subscribe = (id: string | null) => {
         selected = id

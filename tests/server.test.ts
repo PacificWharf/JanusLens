@@ -998,6 +998,197 @@ describe('Express development server', () => {
             )
         }, 15000)
 
+        test('updates read-only server information and restart indicators without disturbing the workspace', async () => {
+            const root = emptyRepository(join(sandbox.path, 'workspace'))
+            writeFileSync(join(root, 'sample.ts'), 'const sample = true')
+            const base = new URL(await serveRepositories([root])).origin
+            const original = readFileSync(file, 'utf8')
+            const app = listener!.listeners('request')[0] as Express
+            app.get('/edit/:change', (request, response) => {
+                const { change } = request.params
+                const saved = JSON.parse(original)
+                if (change === 'listener') {
+                    saved.host = 'localhost'
+                    saved.port = 9000
+                    saved.secure = true
+                }
+                if (change === 'tracking') saved.tracked.push(join(sandbox.path, 'unavailable'))
+                writeFileSync(file, change === 'invalid' ? '{' : JSON.stringify(saved))
+                response.end()
+            })
+            await runBrowser(
+                base,
+                `
+                const frame = document.querySelector('iframe')
+                frame.width = 320
+                frame.height = 640
+                const find = id => frame.contentDocument.getElementById(id)
+                const wait = async ready => {
+                    const start = performance.now()
+                    while (!ready()) {
+                        if (performance.now() - start > 4000) throw Error('Timed out waiting for ' + ready)
+                        await new Promise(resolve => setTimeout(resolve, 25))
+                    }
+                }
+                const run = async () => {
+                    await wait(() => find('connection')?.textContent === 'Connected' && find('files').querySelector('button'))
+                    find('toggle').click()
+                    find('changes-mode').click()
+                    find('files').querySelector('button').click()
+                    await wait(() => find('code').querySelector('.line'))
+                    const line = find('code').querySelector('.line')
+                    const selected = find('repositories').value
+                    find('gear').click()
+                    find('settings-larger').click()
+                    const trigger = find('open-server-info')
+                    const info = find('server-info')
+                    const indicator = find('restart-indicator')
+                    const back = () => {
+                        if (info.open || !find('settings').open || frame.contentDocument.activeElement !== trigger)
+                            throw Error('Did not return to Settings')
+                    }
+                    await fetch('/edit/listener')
+                    await wait(() => !indicator.hidden)
+                    trigger.click()
+                    await wait(() => !find('server-details').hidden)
+                    if (!info.open || info.querySelector('input,select,button:not(.icon)') ||
+                        find('info-version').textContent !== 'v${metadata.version}' ||
+                        find('server-connection').textContent !== 'Connected' ||
+                        !find('server-uptime').textContent.endsWith('s') ||
+                        find('server-count').textContent !== '1' || !find('server-override').hidden ||
+                        find('active-host').textContent !== '${host}' || find('saved-host').textContent !== 'localhost' ||
+                        find('active-port').textContent !== location.port || find('saved-port').textContent !== '9000' ||
+                        find('active-secure').textContent !== 'HTTP' || find('saved-secure').textContent !== 'HTTPS' ||
+                        find('restart-needed').hidden || info.querySelectorAll('.pending').length !== 3)
+                        throw Error('Incorrect server information')
+                    for (const width of [280, 320, 390, 1280]) {
+                        frame.width = width
+                        await wait(() => frames[0].innerWidth === width)
+                        if (info.scrollWidth > info.clientWidth || trigger.scrollWidth > trigger.clientWidth)
+                            throw Error('Overflow at ' + width)
+                    }
+                    await fetch('/edit/tracking')
+                    await wait(() => find('server-count').textContent === '2')
+                    if (!indicator.hidden || !find('restart-needed').hidden || info.querySelector('.pending'))
+                        throw Error('Tracking should not require restart')
+                    await fetch('/edit/invalid')
+                    await wait(() => !find('server-error').hidden)
+                    if (find('active-port').textContent !== location.port || find('saved-port').textContent !== '—' ||
+                        find('server-count').textContent !== '—' || !indicator.hidden)
+                        throw Error('Incorrect unavailable settings')
+                    frames[0].dispatchEvent(new Event('pagehide'))
+                    if (find('server-connection').textContent !== 'Disconnected') throw Error('Stale connection')
+                    await fetch('/edit/restore')
+                    frames[0].dispatchEvent(new Event('pageshow'))
+                    await wait(() => find('server-connection').textContent === 'Connected' &&
+                        find('server-error').hidden && find('server-count').textContent === '1')
+                    find('close-server-info').click()
+                    back()
+                    trigger.click()
+                    info.click()
+                    back()
+                    trigger.click()
+                    info.requestClose()
+                    back()
+                    if (find('repositories').value !== selected || find('code').querySelector('.line') !== line ||
+                        localStorage['januslens.fontSize'] !== '15') throw Error('Changed workspace')
+                    finish('passed')
+                }
+                run()
+                `
+            )
+        }, 15000)
+
+        test('ticks uptime locally, pauses offline and resyncs after a server restart', async () => {
+            const base = new URL(await serveRepositories([])).origin
+            await runBrowser(
+                base,
+                `
+                const frame = frames[0]
+                const find = id => frame.document.getElementById(id)
+                const wait = async ready => {
+                    while (!ready()) await new Promise(resolve => setTimeout(resolve, 25))
+                }
+                const run = async () => {
+                    await wait(() => find('connection')?.textContent === 'Connected')
+                    const request = frame.fetch.bind(frame)
+                    let seconds = 59
+                    let reads = 0
+                    frame.fetch = async (url, options) => {
+                        if (url !== '/api/status') return request(url, options)
+                        reads++
+                        const status = await (await request(url, options)).json()
+                        return Response.json({...status, uptime: seconds})
+                    }
+                    find('gear').click()
+                    find('open-server-info').click()
+                    const uptime = find('server-uptime')
+                    await wait(() => uptime.textContent === '59s')
+                    const initialReads = reads
+                    await wait(() => uptime.textContent === '1m 0s')
+                    if (reads !== initialReads) throw Error('Uptime polled the server')
+                    const checkPaused = async () => {
+                        const last = uptime.textContent
+                        await new Promise(resolve => setTimeout(resolve, 1100))
+                        if (uptime.textContent !== last) throw Error('Uptime kept ticking')
+                    }
+                    frame.dispatchEvent(new Event('pagehide'))
+                    await checkPaused()
+                    seconds = 2
+                    frame.dispatchEvent(new Event('pageshow'))
+                    await wait(() => uptime.textContent === '2s')
+                    await wait(() => uptime.textContent === '3s')
+                    find('close-server-info').click()
+                    await checkPaused()
+                    finish('passed')
+                }
+                run()
+                `
+            )
+        }, 15000)
+
+        test('shows a temporary HTTP override with no repositories and ignores superseded settings', async () => {
+            const port = await reservePort()
+            await listener?.[Symbol.asyncDispose]()
+            listener = await startServer(file, { secure: false })
+            await runBrowser(
+                `http://${host}:${port}`,
+                `
+                const frame = frames[0]
+                const find = id => frame.document.getElementById(id)
+                const wait = async ready => {
+                    while (!ready()) await new Promise(resolve => setTimeout(resolve, 25))
+                }
+                const run = async () => {
+                    await wait(() => find('connection')?.textContent === 'Connected')
+                    const request = frame.fetch.bind(frame)
+                    let release
+                    frame.fetch = async (url, options) => {
+                        if (url === '/api/config' && !release)
+                            return new Promise(resolve => { release = () => resolve(Response.error()) })
+                        return request(url, options)
+                    }
+                    find('gear').click()
+                    await wait(() => !find('restart-indicator').hidden)
+                    if (release) throw Error('Read full configuration before opening dialog')
+                    find('open-server-info').click()
+                    await wait(() => release)
+                    find('close-server-info').click()
+                    find('open-server-info').click()
+                    await wait(() => !find('server-details').hidden)
+                    release()
+                    await new Promise(resolve => setTimeout(resolve, 50))
+                    if (find('server-override').hidden || find('restart-needed').hidden ||
+                        find('server-count').textContent !== '0' || !find('server-error').hidden ||
+                        find('server-info').querySelector('.pending')?.id !== 'saved-secure')
+                        throw Error('Lost temporary override or showed obsolete response')
+                    finish('passed')
+                }
+                run()
+                `
+            )
+        }, 15000)
+
         test('steps through Changes in Source, Rendered and Diff without wrapping or reopening the drawer', async () => {
             const root = emptyRepository(join(sandbox.path, 'navigation'))
             writeFileSync(join(root, 'a.ts'), 'const first = 1')
@@ -2718,7 +2909,16 @@ describe('Express development server', () => {
         expect(page).not.toMatch(/https?:\/\//i)
         expect(page).toContain('src="/viewer.js"')
         expect(page).toContain('src="/highlight.js"')
-        for (const asset of ['marked', 'purify', 'markdown', 'diff', 'jsdiff', 'review', 'live']) {
+        for (const asset of [
+            'marked',
+            'purify',
+            'markdown',
+            'diff',
+            'jsdiff',
+            'review',
+            'live',
+            'uptime'
+        ]) {
             const resource = await fetch(`${base}/${asset}.js`)
             expect(resource.status).toBe(200)
             expect(resource.headers.get('content-type')).toContain('javascript')

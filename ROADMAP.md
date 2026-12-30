@@ -16,7 +16,7 @@ implementing affected behavior. Completing a phase does not authorize the next p
 - **1.1.0** includes Git history and comparisons (3.4.2.1–3.4.2.3 and 5.1.2.3.1–5.1.2.3.4).
   Reviewers can browse commits, inspect changed files and compare any two commits.
 - **1.2.0** covers read-only configuration reporting and diagnostics. The host operator controls
-  listener settings and repository tracking. The read-only server information panel remains in 5.5.
+  listener settings and repository tracking.
 - **1.3.0** completes Phase 5 with changed-file navigation and a read-only server information dialog
   in Settings.
 
@@ -506,7 +506,7 @@ diff.
 Chromium checks of the compact workspace covered 280–1800 CSS pixels, including tablet widths. They
 verified both drawers, focus and dismissal, repository switching, long breadcrumbs, toolbar
 overflow, review actions, manual refresh and diff controls. The Settings drawer keeps browser
-preferences and repository selection separate from the planned server information panel in 5.5.
+preferences and repository selection separate from the read-only server information dialog.
 
 The repository and diff comparison menus use the same scrollable list with a checkmark for the
 current selection. Chromium checks covered narrow screens, long paths, unavailable roots, keyboard
@@ -591,14 +591,20 @@ Broader browser and platform coverage remains in Phase 8.
 
 ### 5.5 Read-only server information
 
-- [ ] **5.5.1** Turn the version label in Settings into a button that opens a read-only server
+- [x] **5.5.1** Turn the version label in Settings into a button that opens a read-only server
       information dialog. Show version, connection state, uptime, repository count, active and saved
       protocol, listening address and port, and temporary HTTP overrides. When a restart is needed,
       show an amber indicator on the button and the affected values in the dialog. Keep changes to
       settings, repository tracking and restarts on the host.
-- [ ] **5.5.2** Refresh on opening, host configuration notifications and reconnection without
+- [x] **5.5.2** Refresh on opening, host configuration notifications and reconnection without
       polling. Handle unavailable settings and verify dismissal by close button, outside tap and
       Escape returns to Settings. Preserve repository selection and browser preferences.
+
+Linux Chromium checks covered mobile and desktop widths, live configuration edits, temporary HTTP
+overrides, invalid settings, reconnection and late responses. Uptime advanced locally without
+polling, paused offline and resynced with a simulated restart. Close, outside tap and Escape
+returned focus to Settings. The selected repository, open document and font preference were
+preserved.
 
 ## Phase 6 — Review checkpoints and review status
 
