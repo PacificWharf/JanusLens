@@ -176,8 +176,10 @@ Look for modified (`M`), added (`A`), untracked (`U`), deleted (`D`), renamed (`
 an unstaged modification.
 
 Open a changed file and use the **Previous changed file** and **Next changed file** arrows in the
-toolbar to move through **Changes** without reopening the sidebar. The arrows follow the full list,
-including rows hidden by filters, and stop at either end. In Diff, your Git comparison stays
+toolbar to move through the visible **Changes** list without reopening the sidebar. Both arrows skip
+files hidden by **Hide reviewed files** or **Hide unchanged moves**. If marking a file reviewed
+hides it, the document stays open. You can still step to the nearest visible file in either
+direction. The arrows disappear when there's nowhere to go. In Diff, your Git comparison stays
 selected. Moving between files never marks them reviewed.
 
 After a folder reorganization, turn on **Hide unchanged moves** in **Changes** to focus on edits.
@@ -576,8 +578,8 @@ architecture, development conventions and testing instructions.
 ## Future work
 
 The [roadmap](https://github.com/PacificWharf/JanusLens/blob/main/ROADMAP.md) includes review
-annotations, bulk review, filter-aware navigation, navigation within historical comparisons and a
-read-only server information dialog.
+annotations, bulk review, navigation within historical comparisons and a read-only server
+information dialog.
 
 Other possibilities include search, checkpoint history, a commit graph and feedback export for
 coding agents.

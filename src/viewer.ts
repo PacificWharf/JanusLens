@@ -564,10 +564,15 @@ const startViewer = async () => {
     const previousFile = element('previous-file') as HTMLButtonElement
     const nextFile = element('next-file') as HTMLButtonElement
     const updateNavigation = () => {
+        // A review can hide the current row. Keep its position and skip hidden destinations.
         const row = element('files').querySelector('[aria-current="true"]')?.parentElement
-        previousFile.value =
-            row?.previousElementSibling?.querySelector('button')?.dataset.file ?? ''
-        nextFile.value = row?.nextElementSibling?.querySelector('button')?.dataset.file ?? ''
+        const adjacent = (direction: 'previousElementSibling' | 'nextElementSibling') => {
+            let sibling = row?.[direction]
+            while (sibling?.hasAttribute('hidden')) sibling = sibling[direction]
+            return sibling?.querySelector('button')?.dataset.file ?? ''
+        }
+        previousFile.value = adjacent('previousElementSibling')
+        nextFile.value = adjacent('nextElementSibling')
         previousFile.disabled = !previousFile.value
         nextFile.disabled = !nextFile.value
         element('file-navigation').hidden = previousFile.disabled && nextFile.disabled
@@ -671,13 +676,19 @@ const startViewer = async () => {
     const updateSidebar = () => {
         const list = element('files')
         const scroll = list.scrollTop
+        // Checkpoint-only rows are rebuilt here. Keep the current one as a hidden
+        // navigation anchor if marking it reviewed just removed it from the list.
+        const currentReview = list.querySelector<HTMLElement>('.personal [aria-current="true"]')
+            ?.dataset.file
         list.querySelectorAll('.personal').forEach((row) => row.remove())
         // A differing commit can leave a clean Git tree with work still to review.
         const gitPaths = new Set(statusFiles.map((file) => file.path))
         for (const path of reviews.keys()) {
             if (
                 !gitPaths.has(path) &&
-                (stateOf(path) !== 'Reviewed' || working.get(path) === null)
+                (stateOf(path) !== 'Reviewed' ||
+                    working.get(path) === null ||
+                    (hideReviewed.checked && currentReview === path))
             ) {
                 const row = renderFile(path)
                 row.querySelector('button')!.setAttribute(

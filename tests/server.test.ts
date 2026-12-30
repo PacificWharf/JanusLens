@@ -1065,6 +1065,86 @@ describe('Express development server', () => {
             )
         }, 15000)
 
+        test('skips reviewed files in both directions and restores navigation when a file changes', async () => {
+            const root = emptyRepository(join(sandbox.path, 'reviewed changes'))
+            writeFileSync(join(root, 'old.ts'), 'unchanged')
+            commitFixture(root)
+            renameSync(join(root, 'old.ts'), join(root, 'moved.ts'))
+            for (const name of ['a.ts', 'b.ts', 'c.ts', 'd.ts'])
+                writeFileSync(join(root, name), name)
+            const base = new URL(await serveRepositories([root])).origin
+            const app = listener!.listeners('request')[0] as Express
+            app.get('/edit-reviewed', (_request, response) => {
+                writeFileSync(join(root, 'b.ts'), 'edited')
+                response.end()
+            })
+            await runBrowser(
+                base,
+                `
+                const frame = document.querySelector('iframe')
+                frame.width = 390
+                frame.height = 640
+                const find = selector => frames[0].document.querySelector(selector)
+                const wait = async ready => {
+                    while (!ready()) await new Promise(resolve => setTimeout(resolve, 25))
+                }
+                const run = async () => {
+                    await wait(() => find('#files button') && find('#sidebar').inert &&
+                        find('#connection').textContent === 'Connected')
+                    find('#toggle').click()
+                    find('#changes-mode').click()
+                    const filter = find('#hide-reviewed')
+                    const mark = find('#mark-reviewed')
+                    const previous = find('#previous-file')
+                    const next = find('#next-file')
+                    const review = async name => {
+                        if (find('#file-name').textContent !== name) throw Error('Expected ' + name)
+                        await wait(() => !mark.disabled && find('#code .line'))
+                        const line = find('#code .line')
+                        mark.click()
+                        await wait(() => find('#review-status').dataset.review === 'Reviewed')
+                        if (line !== find('#code .line')) throw Error('Review advanced the document')
+                    }
+                    find('#hide-moves').click()
+                    filter.click()
+                    find('#files [data-file="b.ts"]').click()
+                    await review('b.ts')
+                    if (previous.disabled || next.disabled) throw Error('Lost neighbors of hidden file')
+                    next.click()
+                    await review('c.ts')
+                    previous.click()
+                    await review('a.ts')
+                    if (!previous.disabled || next.disabled) throw Error('Wrong boundary after review')
+                    next.click()
+                    await review('d.ts')
+                    const line = find('#code .line')
+                    if (previous.offsetWidth || next.offsetWidth) throw Error('Arrows on an empty list')
+                    frame.width = 1280
+                    await wait(() => !find('#sidebar').inert)
+                    filter.click()
+                    if (!previous.offsetWidth || previous.value !== 'c.ts' || !next.disabled)
+                        throw Error('Navigation did not return with the list')
+                    filter.click()
+                    if (previous.offsetWidth || next.offsetWidth || find('#code .line') !== line)
+                        throw Error('Filtering changed the document or left arrows visible')
+                    await fetch('/edit-reviewed')
+                    await wait(() => !find('#files [data-file="b.ts"]').parentElement.hidden)
+                    if (!previous.offsetWidth || previous.disabled || !next.disabled ||
+                        find('#code .line') !== line) throw Error('Live update disrupted navigation')
+                    previous.click()
+                    await wait(() => find('#diff .addition'))
+                    if (find('#file-name').textContent !== 'b.ts' || previous.offsetWidth ||
+                        next.offsetWidth) throw Error('Expected only the newly edited file')
+                    find('#hide-moves').click()
+                    if (previous.value !== 'moved.ts' || !next.disabled)
+                        throw Error('Expected only the move before the edited file')
+                    finish('passed')
+                }
+                run()
+            `
+            )
+        }, 15000)
+
         test('pages through History and refreshes on commit without disturbing the open file', async () => {
             const root = emptyRepository(join(sandbox.path, 'history'))
             const commit = (value: string) => {
@@ -1797,6 +1877,10 @@ describe('Express development server', () => {
                 writeFileSync(path, 'second\n')
                 response.end()
             })
+            app.get('/edit-ignored', (_request, response) => {
+                writeFileSync(join(root, 'private'), 'updated')
+                response.end()
+            })
             await runBrowser(
                 base,
                 `
@@ -1859,6 +1943,15 @@ describe('Express development server', () => {
                     find('#mark-reviewed').click()
                     await wait(() => status('Reviewed'))
                     check((await checkpoints(repo))[0].content === '', 'Empty ignored file not saved')
+                    await fetch('/edit-ignored')
+                    await wait(() => find('#files [data-file="private"]'))
+                    find('#changes-mode').click()
+                    find('#files [data-file="private"]').click()
+                    await wait(() => find('#diff .addition') && !find('#mark-reviewed').disabled)
+                    find('#mark-reviewed').click()
+                    await wait(() => status('Reviewed'))
+                    check(find('#previous-file').value === 'sample.ts' && find('#next-file').disabled,
+                        'Lost navigation after reviewing a change outside Git status')
                     finish('passed')
                 }
                 run()

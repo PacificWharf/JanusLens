@@ -537,7 +537,7 @@ file selection and repository switching and approved the source viewer.
 - [x] **5.3.1.2.1** Add compact previous and next buttons to the working-file toolbar in Source,
       Rendered and Diff. Follow Changes order without wrapping. Keep the selected Git comparison and
       verify mobile and desktop navigation without reopening the sidebar.
-- [ ] **5.3.1.2.2** Respect Hide reviewed files and Hide unchanged moves. Keep navigation usable
+- [x] **5.3.1.2.2** Respect Hide reviewed files and Hide unchanged moves. Keep navigation usable
       when a review hides the current row. Recalculate destinations after live changes without
       advancing automatically or replacing the displayed document.
 - [ ] **5.3.1.2.3** Navigate the changed files of a single commit or two selected commits. Keep the
@@ -552,6 +552,10 @@ sidebar scroll retention and delayed responses during navigation.
 Linux Chromium checks of changed-file navigation covered Source, Rendered and Diff, both ends of the
 list, rapid selections and retaining the unstaged comparison. Touch emulation covered toolbar layout
 at widths from 280 to 1800 CSS pixels.
+
+Chromium checks covered skipping consecutive reviewed files in both directions, combining filters,
+reviewing a checkpoint-only change, hiding the arrows when no destinations remain and restoring
+navigation after a live edit without replacing the open document.
 
 ### 5.4 Live reading and recovery
 

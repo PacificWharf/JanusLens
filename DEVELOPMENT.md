@@ -1027,11 +1027,12 @@ visibility per browser origin. The resizable desktop sidebar and main pane scrol
 Below 48 rem use a drawer with a close button, outside dismissal, Escape and automatic dismissal on
 selection.
 
-In Source, Rendered and Diff, the toolbar arrows follow the full Changes list in display order.
-Disable the unavailable direction at either end. Hide both arrows for a file outside Changes, a
-single entry or a historical comparison. Reuse working-file selection and request cancellation,
-preserve the active Git comparison and leave review state and sidebar scroll position alone.
-Following the review filters and navigating historical comparisons are separate roadmap items.
+In Source, Rendered and Diff, the toolbar arrows follow Changes in display order, skipping rows
+hidden by either filter. When a review hides the current row, keep its position so both directions
+still reach the nearest visible file. Recalculate destinations on filter changes, reviews and live
+updates without advancing or replacing the document. Disable unavailable directions and hide the
+arrows when neither direction is available. Preserve the active Git comparison, review state and
+sidebar scroll position. Navigation within historical comparisons is a separate roadmap item.
 
 **History** reads the [commit history API](#commit-history-api-implemented) only when the tab is
 visible. Show subjects, nine-character hashes, authors and local dates as text. Preserve the list
