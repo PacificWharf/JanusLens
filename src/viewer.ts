@@ -493,7 +493,7 @@ const setupSidebar = (onOpen: () => void) => {
     narrow.addEventListener('change', layout)
     layout()
     return () => {
-        if (narrow.matches) {
+        if (narrow.matches && !sidebar.inert) {
             show(false)
             element('breadcrumb').focus({ preventScroll: true })
         }
@@ -561,6 +561,17 @@ const startViewer = async () => {
     hideMoves.checked = readPreference('hideMoves') === 'true'
     const mark = element('mark-reviewed') as HTMLButtonElement
     const clear = element('clear-checkpoint') as HTMLButtonElement
+    const previousFile = element('previous-file') as HTMLButtonElement
+    const nextFile = element('next-file') as HTMLButtonElement
+    const updateNavigation = () => {
+        const row = element('files').querySelector('[aria-current="true"]')?.parentElement
+        previousFile.value =
+            row?.previousElementSibling?.querySelector('button')?.dataset.file ?? ''
+        nextFile.value = row?.nextElementSibling?.querySelector('button')?.dataset.file ?? ''
+        previousFile.disabled = !previousFile.value
+        nextFile.disabled = !nextFile.value
+        element('file-navigation').hidden = previousFile.disabled && nextFile.disabled
+    }
     let currentHead: string | null | undefined
     let target: Target | undefined
     let displayed:
@@ -688,6 +699,7 @@ const startViewer = async () => {
             )
         else if (!list.children.length) list.append(label('personal note', 'Working tree clean'))
         list.scrollTop = scroll
+        updateNavigation()
     }
     hideReviewed.addEventListener('change', () => {
         savePreference('hideReviewed', String(hideReviewed.checked))
@@ -1295,6 +1307,7 @@ const startViewer = async () => {
         for (const button of sidebar.querySelectorAll<HTMLElement>('[data-file]')) {
             button.setAttribute('aria-current', String(!historical && button.dataset.file === path))
         }
+        updateNavigation()
         for (const button of commitFiles.querySelectorAll('button')) {
             const selected =
                 historical?.target === button.dataset.commit &&
@@ -1635,13 +1648,17 @@ const startViewer = async () => {
      *
      * @param path - Repository-relative file to open.
      * @param range - Pinned commit comparison, independent of the saved working file.
+     * @param opening - Allow the destination's default preview or checkpoint to take precedence.
      */
-    function openFile(path: string, range?: HistoryRange) {
+    function openFile(path: string, range?: HistoryRange, opening = true) {
         showHistoryRange(range)
-        select(path)
+        select(path, undefined, opening)
         if (!range) savePreference(`selected.${repoId}`, path)
         closeDrawer()
     }
+    const step = (button: HTMLButtonElement) => openFile(button.value, undefined, !comparing)
+    previousFile.addEventListener('click', () => step(previousFile))
+    nextFile.addEventListener('click', () => step(nextFile))
     sidebar.addEventListener('click', (event) => {
         const path = (event.target as HTMLElement).closest<HTMLElement>('[data-file]')?.dataset.file
         if (path) openFile(path)

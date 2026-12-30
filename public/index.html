@@ -306,6 +306,26 @@
                     <p id="file-hint">Choose a file in Explorer, Changes or History.</p>
                     <span id="file-status"></span>
                     <div id="tools" role="group" aria-label="File controls">
+                        <div id="file-navigation" role="group" aria-label="Changed files" hidden>
+                            <button
+                                id="previous-file"
+                                aria-label="Previous changed file"
+                                title="Previous changed file"
+                            >
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="m15 5-7 7 7 7" />
+                                </svg>
+                            </button>
+                            <button
+                                id="next-file"
+                                aria-label="Next changed file"
+                                title="Next changed file"
+                            >
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="m9 5 7 7-7 7" />
+                                </svg>
+                            </button>
+                        </div>
                         <div id="view-modes" role="group" aria-label="File view">
                             <span id="markdown-modes" hidden>
                                 <button

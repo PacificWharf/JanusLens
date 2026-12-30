@@ -939,7 +939,8 @@ describe('Express development server', () => {
                     if (frame.contentDocument.title !== 'sample.ts — workspace — JanusLens')
                         throw Error('Incorrect file title')
                     if (find('#code').style.fontSize !== '14px') throw Error('Unexpected default code size')
-                    if (!find('#sidebar').inert || trail.textContent.trim() !== '${directory}/sample.ts' ||
+                    if (!find('#sidebar').inert || !find('#file-navigation').hidden ||
+                        trail.textContent.trim() !== '${directory}/sample.ts' ||
                         trail.scrollWidth - trail.clientWidth - trail.scrollLeft > 1 ||
                         !find('#mark-reviewed').offsetWidth || find('main').scrollWidth > 320)
                         throw Error('Narrow file header')
@@ -994,6 +995,73 @@ describe('Express development server', () => {
                 }
                 run()
             `
+            )
+        }, 15000)
+
+        test('steps through Changes in Source, Rendered and Diff without wrapping or reopening the drawer', async () => {
+            const root = emptyRepository(join(sandbox.path, 'navigation'))
+            writeFileSync(join(root, 'a.ts'), 'const first = 1')
+            writeFileSync(join(root, 'b notes.md'), '# Second')
+            writeFileSync(join(root, 'c.md'), '# Third')
+            writeFileSync(join(root, 'd.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
+            const base = new URL(await serveRepositories([root])).origin
+            await runBrowser(
+                base,
+                `
+                const frame = document.querySelector('iframe')
+                frame.width = 390
+                frame.height = 640
+                const find = selector => frame.contentDocument.querySelector(selector)
+                const wait = async ready => {
+                    while (!ready()) await new Promise(resolve => setTimeout(resolve, 25))
+                }
+                const run = async () => {
+                    await wait(() => find('#files li') && find('#sidebar').inert)
+                    find('#toggle').click()
+                    find('#changes-mode').click()
+                    find('#files button').click()
+                    await wait(() => find('#code .line'))
+                    const previous = find('#previous-file')
+                    const next = find('#next-file')
+                    if (!previous.disabled || next.disabled || !next.offsetWidth)
+                        throw Error('Incorrect first file controls')
+                    next.click()
+                    await wait(() => find('#markdown h1')?.textContent === 'Second')
+                    if (!find('#sidebar').inert || previous.disabled || next.disabled ||
+                        find('#files [aria-current="true"]').dataset.file !== 'b notes.md')
+                        throw Error('Lost selection or reopened drawer')
+                    for (const width of [280, 320, 337, 390, 401, 480, 768, 1280]) {
+                        frame.width = width
+                        await wait(() => frames[0].innerWidth === width && find('#more').hidden === (width === 1280))
+                        const tools = find('#tools')
+                        if (tools.scrollWidth > tools.clientWidth || !find('#mark-reviewed').offsetWidth ||
+                            !previous.offsetWidth || !next.offsetWidth)
+                            throw Error('Toolbar does not fit at ' + width)
+                    }
+                    find('#view-source').click()
+                    next.click()
+                    await wait(() => find('#code').textContent.includes('Third'))
+                    find('#view-diff').click()
+                    await wait(() => find('#diff .addition'))
+                    find('#comparison').click()
+                    find('#comparison-options [value="unstaged"]').click()
+                    await wait(() => find('#diff .addition'))
+                    next.click()
+                    await wait(() => find('#diff').textContent.includes('<svg'))
+                    if (!next.disabled || previous.disabled || find('#comparison').value !== 'unstaged')
+                        throw Error('Lost comparison or wrapped past the last file')
+                    previous.click()
+                    previous.click()
+                    await wait(() => find('#diff').textContent.includes('Second'))
+                    if (find('#file-name').textContent !== 'b notes.md' ||
+                        find('#comparison').value !== 'unstaged' || find('#sidebar').inert ||
+                        find('#review-status').dataset.review !== 'Unreviewed')
+                        throw Error('Incorrect file after rapid navigation')
+                    finish('passed')
+                }
+                run()
+            `,
+                ['--touch-events=enabled']
             )
         }, 15000)
 

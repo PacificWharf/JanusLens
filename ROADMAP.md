@@ -17,6 +17,23 @@ implementing affected behavior. Completing a phase does not authorize the next p
   Reviewers can browse commits, inspect changed files and compare any two commits.
 - **1.2.0** covers read-only configuration reporting and diagnostics. The host operator controls
   listener settings and repository tracking. The read-only server information panel remains in 5.5.
+- **1.3.0** completes Phase 5 with changed-file navigation and a read-only server information dialog
+  in Settings.
+
+### 1.3.0 commit plan
+
+Review each implementation commit independently on mobile and desktop.
+
+| Commit | Roadmap items | Scope                                                    |
+| -----: | ------------- | -------------------------------------------------------- |
+|      1 | 5.3.1.2.1     | Navigate working files in Changes order                  |
+|      2 | 5.3.1.2.2     | Respect review filters and live changes while navigating |
+|      3 | 5.3.1.2.3     | Navigate files within a pinned historical comparison     |
+|      4 | 5.5.1, 5.5.2  | Show live server information and restart indicators      |
+|      5 | Release       | Prepare JanusLens 1.3.0                                  |
+
+Before the version bump, review the integrated workflows, documentation and production audit. Verify
+the final clean build, package contents, isolated install and upgrade from 1.2.0.
 
 ### 1.2.0 commit plan
 
@@ -517,13 +534,24 @@ file selection and repository switching and approved the source viewer.
 
 - [x] **5.3.1.1** Select working-tree, unstaged and staged comparisons. Read unified diffs with
       syntax highlighting, changed words, addition and deletion counts and three lines of context.
-- [ ] **5.3.1.2** Navigate directly to the previous or next changed file.
+- [x] **5.3.1.2.1** Add compact previous and next buttons to the working-file toolbar in Source,
+      Rendered and Diff. Follow Changes order without wrapping. Keep the selected Git comparison and
+      verify mobile and desktop navigation without reopening the sidebar.
+- [ ] **5.3.1.2.2** Respect Hide reviewed files and Hide unchanged moves. Keep navigation usable
+      when a review hides the current row. Recalculate destinations after live changes without
+      advancing automatically or replacing the displayed document.
+- [ ] **5.3.1.2.3** Navigate the changed files of a single commit or two selected commits. Keep the
+      displayed comparison pinned and preserve the working-file selection and checkpoints.
 - [x] **5.3.2** Expand unchanged sections and compare the unified and desktop side-by-side views for
       consistent content and line numbers.
 
 Linux Chromium checks of the [diff viewer](DEVELOPMENT.md#diff-viewer-implemented) covered 320–1366
 px viewports, line wrapping, horizontal scrolling, both layouts, context expansion, manual refresh,
 sidebar scroll retention and delayed responses during navigation.
+
+Linux Chromium checks of changed-file navigation covered Source, Rendered and Diff, both ends of the
+list, rapid selections and retaining the unstaged comparison. Touch emulation covered toolbar layout
+at widths from 280 to 1800 CSS pixels.
 
 ### 5.4 Live reading and recovery
 
@@ -554,10 +582,14 @@ Broader browser and platform coverage remains in Phase 8.
 
 ### 5.5 Read-only server information
 
-- [ ] **5.5.1** Show active and saved listener settings, temporary overrides and pending restarts in
-      Settings. Keep server configuration and repository tracking controls on the host.
-- [ ] **5.5.2** Verify the panel handles unavailable settings and reflects host-side changes.
-      Repository selection and browser preferences must remain independent of server configuration.
+- [ ] **5.5.1** Turn the version label in Settings into a button that opens a read-only server
+      information dialog. Show version, connection state, uptime, repository count, active and saved
+      protocol, listening address and port, and temporary HTTP overrides. When a restart is needed,
+      show an amber indicator on the button and the affected values in the dialog. Keep changes to
+      settings, repository tracking and restarts on the host.
+- [ ] **5.5.2** Refresh on opening, host configuration notifications and reconnection without
+      polling. Handle unavailable settings and verify dismissal by close button, outside tap and
+      Escape returns to Settings. Preserve repository selection and browser preferences.
 
 ## Phase 6 — Review checkpoints and review status
 

@@ -175,6 +175,11 @@ Look for modified (`M`), added (`A`), untracked (`U`), deleted (`D`), renamed (`
 (`!`) and ignored (`I`) files. On narrow screens, `S·M` means a staged modification and `W·M` means
 an unstaged modification.
 
+Open a changed file and use the **Previous changed file** and **Next changed file** arrows in the
+toolbar to move through **Changes** without reopening the sidebar. The arrows follow the full list,
+including rows hidden by filters, and stop at either end. In Diff, your Git comparison stays
+selected. Moving between files never marks them reviewed.
+
 After a folder reorganization, turn on **Hide unchanged moves** in **Changes** to focus on edits.
 JanusLens labels a rename with unchanged contents and file mode **Move only** and shows the old
 path. You can mark a moved text file reviewed from **Source** or **Diff**, even when no lines
@@ -571,8 +576,8 @@ architecture, development conventions and testing instructions.
 ## Future work
 
 The [roadmap](https://github.com/PacificWharf/JanusLens/blob/main/ROADMAP.md) includes review
-annotations, bulk review, previous and next file navigation and a read-only server information
-panel.
+annotations, bulk review, filter-aware navigation, navigation within historical comparisons and a
+read-only server information dialog.
 
 Other possibilities include search, checkpoint history, a commit graph and feedback export for
 coding agents.

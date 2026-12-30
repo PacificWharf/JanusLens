@@ -1161,6 +1161,7 @@ h1,
 
 /* File views and review actions share a single toolbar. */
 .reading #tools,
+#file-navigation,
 #view-modes,
 #viewer-options:not([popover]) {
     display: flex;
@@ -1188,6 +1189,18 @@ h1,
 }
 #tools button:disabled {
     cursor: default;
+}
+#file-navigation {
+    color: var(--accent);
+}
+#file-navigation::after {
+    content: "";
+    height: 1.125rem;
+    border-right: 1px solid var(--line);
+}
+#file-navigation button:disabled {
+    opacity: 0.35;
+    background: none;
 }
 #tools #mark-reviewed {
     color: var(--accent);
@@ -1268,14 +1281,14 @@ h1,
         display: none;
     }
 }
-@container (max-width: 62rem) {
+@container (max-width: 68rem) {
     #view-modes svg,
     #review-status time,
     #language {
         display: none;
     }
 }
-@container (max-width: 36rem) {
+@container (max-width: 40rem) {
     #review-status {
         font-size: 0;
     }
@@ -1293,6 +1306,11 @@ h1,
         content: "?";
     }
 }
+@container (max-width: 33rem) {
+    #file-navigation:not([hidden]) ~ #mark-reviewed span {
+        display: none;
+    }
+}
 @container (max-width: 28rem) {
     #tools:has(#markdown-modes:not([hidden])) #mark-reviewed span {
         display: none;
@@ -1301,15 +1319,20 @@ h1,
         padding-inline: 0.375rem;
     }
 }
-@container (max-width: 22rem) {
-    #mark-reviewed span {
+@container (max-width: 26rem) {
+    #file-navigation:not([hidden]) + #view-modes:has(#markdown-modes:not([hidden])) button span {
         display: none;
+    }
+    #file-navigation:not([hidden]) + #view-modes:has(#markdown-modes:not([hidden])) svg {
+        display: block;
     }
 }
 @container (max-width: 20rem) {
+    #file-navigation:not([hidden]) + #view-modes button span,
     #tools:has(#markdown-modes:not([hidden])) #view-modes button span {
         display: none;
     }
+    #file-navigation:not([hidden]) + #view-modes svg,
     #tools:has(#markdown-modes:not([hidden])) #view-modes svg {
         display: block;
     }
@@ -1318,6 +1341,14 @@ h1,
     #tools button {
         min-height: 44px;
         min-width: 44px;
+    }
+}
+@container (max-width: 22rem) {
+    #mark-reviewed span {
+        display: none;
+    }
+    #tools:has(#file-navigation:not([hidden])) button:not(#viewer-options button) {
+        min-width: clamp(34px, 12cqi, 40px);
     }
 }
 #feedback:not(:empty) {
