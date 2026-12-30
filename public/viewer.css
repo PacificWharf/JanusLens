@@ -997,12 +997,38 @@ dialog::backdrop {
     background: #05080eb0;
 }
 @media (prefers-reduced-motion: no-preference) {
-    #settings[open] {
-        animation: drawer 160ms ease-out;
+    /* Keep native dialogs in the top layer until the exit transition finishes. */
+    dialog,
+    dialog::backdrop {
+        transition-property: transform, opacity, display, overlay;
+        transition-duration: 160ms;
+        transition-timing-function: ease-out;
+        transition-behavior: allow-discrete;
     }
-    @keyframes drawer {
-        from {
+    #settings:not([open]) {
+        transform: translateX(100%);
+    }
+    #server-info:not([open]) {
+        transform: translateY(0.5rem) scale(0.98);
+    }
+    #server-info:not([open]),
+    dialog:not([open])::backdrop {
+        opacity: 0;
+    }
+    #server-details {
+        transition: opacity 160ms ease-out;
+    }
+    @starting-style {
+        #settings[open] {
             transform: translateX(100%);
+        }
+        #server-info[open] {
+            transform: translateY(0.5rem) scale(0.98);
+        }
+        #server-details,
+        #server-info[open],
+        dialog[open]::backdrop {
+            opacity: 0;
         }
     }
 }
@@ -1092,6 +1118,12 @@ dialog::backdrop {
 }
 #server-info .settings-row {
     flex-wrap: wrap;
+}
+/* Reserve space for the uptime, repository count and listener table while loading. */
+#server-loading {
+    display: grid;
+    place-items: center;
+    min-height: 13.375rem;
 }
 #server-info dl {
     display: grid;
