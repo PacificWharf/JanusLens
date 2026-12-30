@@ -1027,12 +1027,12 @@ visibility per browser origin. The resizable desktop sidebar and main pane scrol
 Below 48 rem use a drawer with a close button, outside dismissal, Escape and automatic dismissal on
 selection.
 
-In Source, Rendered and Diff, the toolbar arrows follow Changes in display order, skipping rows
-hidden by either filter. When a review hides the current row, keep its position so both directions
-still reach the nearest visible file. Recalculate destinations on filter changes, reviews and live
-updates without advancing or replacing the document. Disable unavailable directions and hide the
-arrows when neither direction is available. Preserve the active Git comparison, review state and
-sidebar scroll position. Navigation within historical comparisons is a separate roadmap item.
+For working files, the toolbar arrows follow Changes in display order, skipping rows hidden by
+either filter. When a review hides the current row, keep its position so both directions still reach
+the nearest visible file. Recalculate destinations on filter changes, reviews and live updates
+without advancing or replacing the document. Disable unavailable directions and hide the arrows when
+neither direction is available. Preserve the active Git comparison, review state and sidebar scroll
+position.
 
 **History** reads the [commit history API](#commit-history-api-implemented) only when the tab is
 visible. Show subjects, nine-character hashes, authors and local dates as text. Preserve the list
@@ -1103,6 +1103,11 @@ commit on manual refresh. For two chosen commits, pass the same explicit base wh
 list and each file diff. Match the selected file by both revisions and path. Changing the sidebar
 comparison alone must leave the displayed document intact. Report unavailable history without
 falling back to working files.
+
+Pin the ordered file paths alongside the open comparison. Previous and Next follow that list without
+wrapping, independent of Changes filters and subsequent sidebar selections. Disable each arrow at
+its end of the list and hide both for a single file. Keep navigation available across live updates
+and manual refresh.
 
 Historical diffs are read-only. Keep working-file controls and checkpoints separate while review
 semantics for history remain open. Preserve the saved working path and comparison preference. Select

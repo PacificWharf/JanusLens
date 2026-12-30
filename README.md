@@ -175,7 +175,7 @@ Look for modified (`M`), added (`A`), untracked (`U`), deleted (`D`), renamed (`
 (`!`) and ignored (`I`) files. On narrow screens, `S·M` means a staged modification and `W·M` means
 an unstaged modification.
 
-Open a changed file and use the **Previous changed file** and **Next changed file** arrows in the
+Open a working file and use the **Previous changed file** and **Next changed file** arrows in the
 toolbar to move through the visible **Changes** list without reopening the sidebar. Both arrows skip
 files hidden by **Hide reviewed files** or **Hide unchanged moves**. If marking a file reviewed
 hides it, the document stays open. You can still step to the nearest visible file in either
@@ -251,8 +251,10 @@ its path and mode also match.
 
 Choose **Swap** to reverse direction, or tap **Base** or **Target** to replace just that commit.
 Select a file to open its diff. The arrow above the diff shows the direction of the open comparison.
-Changing the list or making new commits leaves that diff in place. Open a file in **Explorer** or
-**Changes** to return to working files and checkpoint controls.
+Use **Previous changed file** and **Next changed file** to step through that commit or comparison in
+list order. The arrows stay with the open comparison even if you browse other commits in the sidebar
+or a new commit arrives. Open a file in **Explorer** or **Changes** to return to working files and
+checkpoint controls.
 
 JanusLens compares raw Git contents with files on disk. Line endings or Git filters can produce
 differences from command-line diffs.
@@ -578,8 +580,7 @@ architecture, development conventions and testing instructions.
 ## Future work
 
 The [roadmap](https://github.com/PacificWharf/JanusLens/blob/main/ROADMAP.md) includes review
-annotations, bulk review, navigation within historical comparisons and a read-only server
-information dialog.
+annotations, bulk review and a read-only server information dialog.
 
 Other possibilities include search, checkpoint history, a commit graph and feedback export for
 coding agents.

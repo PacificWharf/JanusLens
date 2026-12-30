@@ -540,7 +540,7 @@ file selection and repository switching and approved the source viewer.
 - [x] **5.3.1.2.2** Respect Hide reviewed files and Hide unchanged moves. Keep navigation usable
       when a review hides the current row. Recalculate destinations after live changes without
       advancing automatically or replacing the displayed document.
-- [ ] **5.3.1.2.3** Navigate the changed files of a single commit or two selected commits. Keep the
+- [x] **5.3.1.2.3** Navigate the changed files of a single commit or two selected commits. Keep the
       displayed comparison pinned and preserve the working-file selection and checkpoints.
 - [x] **5.3.2** Expand unchanged sections and compare the unified and desktop side-by-side views for
       consistent content and line numbers.
@@ -556,6 +556,11 @@ at widths from 280 to 1800 CSS pixels.
 Chromium checks covered skipping consecutive reviewed files in both directions, combining filters,
 reviewing a checkpoint-only change, hiding the arrows when no destinations remain and restoring
 navigation after a live edit without replacing the open document.
+
+Linux Chromium checks covered historical navigation on mobile and desktop, including root commits,
+reversed comparisons, single-file lists and delayed responses. The open comparison retained its file
+order across sidebar changes, live commits and refresh. Working-file selection and checkpoints were
+preserved.
 
 ### 5.4 Live reading and recovery
 

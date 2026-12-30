@@ -1337,6 +1337,7 @@ describe('Express development server', () => {
                 return commitFixture(root)
             }
             const first = commit(1)
+            writeFileSync(join(root, 'z.txt'), 'other file')
             const second = commit(2)
             writeFileSync(source, 'uncommitted')
             const base = new URL(await serveRepositories([root])).origin
@@ -1394,6 +1395,12 @@ describe('Express development server', () => {
                     if (added().textContent !== 'const value = 2' || !find('#diff.split') ||
                         (await checkpoints(id))[0]?.content !== 'uncommitted')
                         throw Error('Refresh changed the target or the checkpoint')
+                    find('#next-file').click()
+                    await wait(() => added()?.textContent === 'other file')
+                    if (localStorage['januslens.selected.' + id] !== 'sample #1.ts' ||
+                        (await checkpoints(id))[0]?.content !== 'uncommitted' ||
+                        !find('#diff.split') || find('#mark-reviewed').offsetWidth)
+                        throw Error('Historical navigation changed working review state or layout')
                     find('#explorer-mode').click()
                     await wait(() => find('#tree [data-file]'))
                     find('#tree [data-file]').click()
@@ -1409,7 +1416,7 @@ describe('Express development server', () => {
             )
         }, 15000)
 
-        test('opens historical files on mobile and discards superseded comparisons', async () => {
+        test('navigates historical files on mobile and discards superseded comparisons', async () => {
             const root = emptyRepository(join(sandbox.path, 'mobile'))
             const put = (path: string, text: string) => writeFileSync(join(root, path), text)
             put('old', 'same')
@@ -1463,12 +1470,18 @@ describe('Express development server', () => {
                     }
                     open('empty')
                     await wait(() => release)
-                    open('gone')
+                    const previous = find('#previous-file')
+                    const next = find('#next-file')
+                    if (!previous.disabled || next.disabled || !next.offsetWidth)
+                        throw Error('Incorrect first commit file controls')
+                    next.click()
                     await wait(() => find('#diff .deletion'))
                     release()
                     await new Promise(resolve => setTimeout(resolve, 50))
                     if (!message.hidden || find('#diff .deletion .diff-text').textContent !== 'removed' ||
-                        find('#file-status').textContent !== 'Deleted') throw Error('Late diff replaced deletion')
+                        find('#file-status').textContent !== 'Deleted' || !find('#sidebar').inert ||
+                        find('#commit-files [aria-current="true"]').value !== 'gone')
+                        throw Error('Late diff replaced deletion or lost History selection')
                     find('#toggle').click()
                     find('#history-back').click()
                     find('#commits li:last-child button').click()
@@ -1479,11 +1492,26 @@ describe('Express development server', () => {
                         find('#history-target').textContent !== '${first.slice(0, 9)}' ||
                         find('#diff .addition .diff-text').textContent !== 'same' ||
                         find('#tools').scrollWidth > find('#tools').clientWidth ||
-                        !find('#more').offsetWidth) throw Error('Incorrect mobile root comparison')
+                        !find('#more').offsetWidth || !next.disabled || previous.disabled)
+                        throw Error('Incorrect mobile root comparison')
+                    previous.click()
+                    await wait(() => find('#diff .addition')?.textContent.includes('removed'))
+                    if (!previous.disabled || next.disabled || !find('#sidebar').inert)
+                        throw Error('Incorrect root navigation')
+                    for (const width of [280, 320, 360, 390]) {
+                        frame.width = width
+                        await wait(() => frames[0].innerWidth === width)
+                        const tools = find('#tools')
+                        const bar = find('#diff-bar')
+                        if (tools.scrollWidth > tools.clientWidth || bar.scrollWidth > bar.clientWidth ||
+                            !previous.offsetWidth || !next.offsetWidth || !find('#more').offsetWidth)
+                            throw Error('Historical toolbar does not fit at ' + width)
+                    }
                     finish('passed')
                 }
                 run()
-            `
+            `,
+                ['--touch-events=enabled']
             )
         }, 15000)
 
@@ -1493,7 +1521,9 @@ describe('Express development server', () => {
                 writeFileSync(join(root, 'file.txt'), value)
                 return commitFixture(root)
             }
+            writeFileSync(join(root, 'other.txt'), 'before')
             const first = commit('first')
+            writeFileSync(join(root, 'other.txt'), 'after')
             const second = commit('second')
             const third = commit('third')
             const base = new URL(await serveRepositories([root])).origin
@@ -1563,8 +1593,17 @@ describe('Express development server', () => {
                     row('${second}').click()
                     await checkPair('${second}', '${third}')
                     if (file().getAttribute('aria-current') === 'true') throw Error('Stale selection')
+                    click('next-file')
+                    await checkDiff('before', 'after')
+                    if (find('#file-name').textContent !== 'other.txt' || !find('#next-file').disabled ||
+                        find('#history-base').textContent !== '${first.slice(0, 9)}' ||
+                        find('#history-target').textContent !== '${third.slice(0, 9)}')
+                        throw Error('Navigation followed the sidebar instead of the open comparison')
+                    click('previous-file')
+                    await checkDiff('first', 'third')
                     file().click()
                     await checkDiff('second', 'third')
+                    if (!find('#file-navigation').hidden) throw Error('Arrows on a single-file comparison')
                     click('compare-target')
                     row('${first}').click()
                     await checkPair('${second}', '${first}')
@@ -1586,6 +1625,8 @@ describe('Express development server', () => {
                     click('gear')
                     click('refresh')
                     await checkDiff('second', 'first')
+                    click('next-file')
+                    await checkDiff('after', 'before')
                     finish('passed')
                 }
                 run()

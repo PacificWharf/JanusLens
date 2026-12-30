@@ -9,7 +9,7 @@ type Repository = ReturnType<typeof describeRepository> & { id: string }
 type Status = ReturnType<typeof parseStatus> & Repository
 type FileChange = Status['files'][number]
 type Commit = ReturnType<typeof parseHistory>[number]
-type HistoryRange = { base: string | null; target: string; explicit: boolean }
+type HistoryRange = { base: string | null; target: string; explicit: boolean; paths: string[] }
 const states = ['staged', 'unstaged', 'untracked', 'conflicted'] as const
 
 /**
@@ -561,21 +561,30 @@ const startViewer = async () => {
     hideMoves.checked = readPreference('hideMoves') === 'true'
     const mark = element('mark-reviewed') as HTMLButtonElement
     const clear = element('clear-checkpoint') as HTMLButtonElement
+    const fileNavigation = element('file-navigation')
     const previousFile = element('previous-file') as HTMLButtonElement
     const nextFile = element('next-file') as HTMLButtonElement
     const updateNavigation = () => {
-        // A review can hide the current row. Keep its position and skip hidden destinations.
-        const row = element('files').querySelector('[aria-current="true"]')?.parentElement
-        const adjacent = (direction: 'previousElementSibling' | 'nextElementSibling') => {
-            let sibling = row?.[direction]
-            while (sibling?.hasAttribute('hidden')) sibling = sibling[direction]
-            return sibling?.querySelector('button')?.dataset.file ?? ''
+        if (historical) {
+            // The sidebar may already be showing a different comparison.
+            const { paths } = historical
+            const index = paths.indexOf(selection)
+            previousFile.value = paths[index - 1] ?? ''
+            nextFile.value = index < 0 ? '' : (paths[index + 1] ?? '')
+        } else {
+            // A review can hide the current row. Keep its position and skip hidden destinations.
+            const row = element('files').querySelector('[aria-current="true"]')?.parentElement
+            const adjacent = (direction: 'previousElementSibling' | 'nextElementSibling') => {
+                let sibling = row?.[direction]
+                while (sibling?.hasAttribute('hidden')) sibling = sibling[direction]
+                return sibling?.querySelector('button')?.dataset.file ?? ''
+            }
+            previousFile.value = adjacent('previousElementSibling')
+            nextFile.value = adjacent('nextElementSibling')
         }
-        previousFile.value = adjacent('previousElementSibling')
-        nextFile.value = adjacent('nextElementSibling')
         previousFile.disabled = !previousFile.value
         nextFile.disabled = !nextFile.value
-        element('file-navigation').hidden = previousFile.disabled && nextFile.disabled
+        fileNavigation.hidden = previousFile.disabled && nextFile.disabled
     }
     let currentHead: string | null | undefined
     let target: Target | undefined
@@ -1295,7 +1304,7 @@ const startViewer = async () => {
         historyRange.hidden = !range
         if (range) {
             // Use the space normally occupied by working-file modes and checkpoint actions.
-            tools.prepend(diffBar)
+            fileNavigation.after(diffBar)
             const base = range.base ?? 'Empty tree'
             element('history-base').textContent = range.base?.slice(0, 9) ?? base
             element('history-target').textContent = range.target.slice(0, 9)
@@ -1465,9 +1474,10 @@ const startViewer = async () => {
                     : 'Root commit'
             }
             const rows = document.createDocumentFragment()
-            const range = { base, target: hash, explicit: !!from }
+            const range: HistoryRange = { base, target: hash, explicit: !!from, paths: [] }
             for (const file of data.files) {
                 const row = renderCommitFile(file)
+                range.paths.push(file.path)
                 const button = row.querySelector('button')!
                 button.dataset.commit = hash
                 button.dataset.base = base ?? ''
@@ -1667,7 +1677,7 @@ const startViewer = async () => {
         if (!range) savePreference(`selected.${repoId}`, path)
         closeDrawer()
     }
-    const step = (button: HTMLButtonElement) => openFile(button.value, undefined, !comparing)
+    const step = (button: HTMLButtonElement) => openFile(button.value, historical, !comparing)
     previousFile.addEventListener('click', () => step(previousFile))
     nextFile.addEventListener('click', () => step(nextFile))
     sidebar.addEventListener('click', (event) => {
