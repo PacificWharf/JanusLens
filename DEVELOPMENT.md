@@ -1044,11 +1044,12 @@ visibility per browser origin. The resizable desktop sidebar and main pane scrol
 Below 48 rem use a drawer with a close button, outside dismissal, Escape and automatic dismissal on
 selection.
 
-For working files, the toolbar arrows follow Changes in display order, skipping rows hidden by
-either filter. When a review hides the current row, keep its position so both directions still reach
-the nearest visible file. Recalculate destinations on filter changes, reviews and live updates
-without advancing or replacing the document. Disable unavailable directions and hide the arrows when
-neither direction is available. Preserve the active Git comparison, review state and sidebar scroll
+For working files, the toolbar arrows visit each path once in Changes display order, skipping rows
+hidden by either filter. A staged deletion and an untracked replacement at the same path share one
+stop. When a review hides the current row, keep its position so both directions still reach the
+nearest visible file. Recalculate destinations on filter changes, reviews and live updates without
+advancing or replacing the document. Disable unavailable directions and hide the arrows when neither
+direction is available. Preserve the active Git comparison, review state and sidebar scroll
 position.
 
 **History** reads the [commit history API](#commit-history-api-implemented) only when the tab is

@@ -664,24 +664,22 @@ const startViewer = async () => {
     const fileNavigation = element('file-navigation')
     const previousFile = element('previous-file') as HTMLButtonElement
     const nextFile = element('next-file') as HTMLButtonElement
-    const updateNavigation = () => {
-        if (historical) {
-            // The sidebar may already be showing a different comparison.
-            const { paths } = historical
-            const index = paths.indexOf(selection)
-            previousFile.value = paths[index - 1] ?? ''
-            nextFile.value = index < 0 ? '' : (paths[index + 1] ?? '')
-        } else {
-            // A review can hide the current row. Keep its position and skip hidden destinations.
-            const row = element('files').querySelector('[aria-current="true"]')?.parentElement
-            const adjacent = (direction: 'previousElementSibling' | 'nextElementSibling') => {
-                let sibling = row?.[direction]
-                while (sibling?.hasAttribute('hidden')) sibling = sibling[direction]
-                return sibling?.querySelector('button')?.dataset.file ?? ''
-            }
-            previousFile.value = adjacent('previousElementSibling')
-            nextFile.value = adjacent('nextElementSibling')
+    const workingPaths = () => {
+        // A staged deletion and its untracked replacement share one destination.
+        const paths = new Set<string>()
+        for (const button of element('files').querySelectorAll<HTMLElement>('[data-file]')) {
+            const path = button.dataset.file!
+            // Keep the current position even when a review hides its row.
+            if (path === selection || !button.parentElement!.hidden) paths.add(path)
         }
+        return [...paths]
+    }
+    const updateNavigation = () => {
+        // The History sidebar may already be showing a different comparison.
+        const paths = historical?.paths ?? workingPaths()
+        const index = paths.indexOf(selection)
+        previousFile.value = paths[index - 1] ?? ''
+        nextFile.value = index < 0 ? '' : (paths[index + 1] ?? '')
         previousFile.disabled = !previousFile.value
         nextFile.disabled = !nextFile.value
         fileNavigation.hidden = previousFile.disabled && nextFile.disabled
@@ -782,14 +780,14 @@ const startViewer = async () => {
                 (hideReviewed.checked && state === 'Reviewed') ||
                 (hideMoves.checked && button.dataset.unchangedMove === 'true')
     }
-    const updateSidebar = () => {
+    const updateSidebar = (rows?: DocumentFragment) => {
         const list = element('files')
         const scroll = list.scrollTop
-        // Checkpoint-only rows are rebuilt here. Keep the current one as a hidden
-        // navigation anchor if marking it reviewed just removed it from the list.
+        // Remember the selected checkpoint-only row before a live update replaces the list.
         const currentReview = list.querySelector<HTMLElement>('.personal [aria-current="true"]')
             ?.dataset.file
-        list.querySelectorAll('.personal').forEach((row) => row.remove())
+        if (rows) list.replaceChildren(rows)
+        else list.querySelectorAll('.personal').forEach((row) => row.remove())
         // A differing commit can leave a clean Git tree with work still to review.
         const gitPaths = new Set(statusFiles.map((file) => file.path))
         for (const path of reviews.keys()) {
@@ -1846,10 +1844,7 @@ const startViewer = async () => {
             rows.append(row)
         }
         if (!files.length) element('counts').append(label('state staged', 'Working tree clean'))
-        const scroll = element('files').scrollTop
-        element('files').replaceChildren(rows)
-        updateSidebar()
-        element('files').scrollTop = scroll
+        updateSidebar(rows)
         element('overview').hidden = false
         message('')
     }

@@ -201,7 +201,7 @@ describe('Express development server', () => {
         expect((await fetch(requestUrl)).status).toBe(404)
     })
 
-    const commitFixture = (root: string) => {
+    const stageFixture = (root: string) => {
         const options = {
             cwd: root,
             env: {
@@ -214,6 +214,11 @@ describe('Express development server', () => {
             }
         }
         execFileSync('git', ['add', '-A', '--', '.'], options)
+        return options
+    }
+
+    const commitFixture = (root: string) => {
+        const options = stageFixture(root)
         execFileSync(
             'git',
             [
@@ -1256,6 +1261,46 @@ describe('Express development server', () => {
             )
         }, 15000)
 
+        test('visits a staged deletion and its untracked replacement as one navigation stop', async () => {
+            const root = emptyRepository(join(sandbox.path, 'recreated'))
+            writeFileSync(join(root, 'a.ts'), 'original')
+            commitFixture(root)
+            unlinkSync(join(root, 'a.ts'))
+            stageFixture(root)
+            writeFileSync(join(root, 'a.ts'), 'replacement')
+            writeFileSync(join(root, 'b.ts'), 'second')
+            const base = new URL(await serveRepositories([root])).origin
+            await runBrowser(
+                base,
+                `
+                const find = selector => frames[0].document.querySelector(selector)
+                const wait = async ready => {
+                    while (!ready()) await new Promise(resolve => setTimeout(resolve, 25))
+                }
+                const run = async () => {
+                    await wait(() => find('#files button'))
+                    find('#changes-mode').click()
+                    find('#files [data-file="a.ts"]').click()
+                    await wait(() => find('#code').textContent.includes('replacement'))
+                    const previous = find('#previous-file')
+                    const next = find('#next-file')
+                    if (!previous.disabled || next.value !== 'b.ts')
+                        throw Error('Recreated file points back to itself')
+                    next.click()
+                    await wait(() => find('#code').textContent.includes('second'))
+                    if (!next.disabled || previous.value !== 'a.ts')
+                        throw Error('Incorrect last file after a replacement')
+                    previous.click()
+                    await wait(() => find('#code').textContent.includes('replacement'))
+                    if (!previous.disabled || next.value !== 'b.ts')
+                        throw Error('Incorrect reverse navigation')
+                    finish('passed')
+                }
+                run()
+            `
+            )
+        }, 15000)
+
         test('skips reviewed files in both directions and restores navigation when a file changes', async () => {
             const root = emptyRepository(join(sandbox.path, 'reviewed changes'))
             writeFileSync(join(root, 'old.ts'), 'unchanged')
@@ -2113,6 +2158,10 @@ describe('Express development server', () => {
                 writeFileSync(join(root, 'private'), 'updated')
                 response.end()
             })
+            app.get('/add-unrelated', (_request, response) => {
+                writeFileSync(join(root, 'third.ts'), 'another change')
+                response.end()
+            })
             await runBrowser(
                 base,
                 `
@@ -2184,6 +2233,14 @@ describe('Express development server', () => {
                     await wait(() => status('Reviewed'))
                     check(find('#previous-file').value === 'sample.ts' && find('#next-file').disabled,
                         'Lost navigation after reviewing a change outside Git status')
+                    await fetch('/add-unrelated')
+                    await wait(() => find('#files [data-file="third.ts"]'))
+                    check(find('#previous-file').value === 'third.ts' && find('#next-file').disabled &&
+                        !find('#file-navigation').hidden && find('#file-name').textContent === 'private',
+                        'Live status refresh lost the hidden checkpoint position')
+                    find('#previous-file').click()
+                    await wait(() => find('#file-name').textContent === 'third.ts')
+                    check(find('#next-file').disabled, 'Hidden checkpoint became a destination')
                     finish('passed')
                 }
                 run()
